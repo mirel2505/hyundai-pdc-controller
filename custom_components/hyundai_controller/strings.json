@@ -1,1 +1,80 @@
-{"title":"Controller PDC Hyundai","config":{"step":{"user":{"title":"Connect the 3DS bridge","description":"Use the common entity prefix of your existing Hyundai ESPHome bridge.","data":{"prefix":"Entity prefix"}}},"error":{"missing_bridge":"Water outlet sensor not found. Check the prefix."},"abort":{"already_configured":"Controller already configured."}}}
+{
+  "title": "Controller PDC Hyundai",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose the heat pump bridge",
+        "description": "Select the ESPHome bridge connected to your pump. If none appears, enter the common prefix of its 3DS entities.",
+        "data": {
+          "prefix": "ESPHome bridge"
+        }
+      },
+      "reconfigure": {
+        "title": "Choose the heat pump bridge",
+        "description": "Select the ESPHome bridge connected to your pump. If none appears, enter the common prefix of its 3DS entities.",
+        "data": {
+          "prefix": "ESPHome bridge"
+        }
+      }
+    },
+    "error": {
+      "missing_bridge": "Water outlet sensor not found. Check the prefix."
+    },
+    "abort": {
+      "already_configured": "Controller already configured.",
+      "reconfigure_successful": "Bridge updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optional sources",
+        "description": "The pump uses 3DS Modbus. Choose an energy meter and the readings used for the indoor average.",
+        "menu_options": {
+          "meter": "Electricity meter",
+          "temperature": "Add a temperature",
+          "rename": "Rename a source",
+          "remove": "Remove a source from the average"
+        }
+      },
+      "meter": {
+        "title": "Electricity meter",
+        "description": "Leave empty to use 3DS. Select a separate meter to display its energy instead.",
+        "data": {
+          "meter": "Electricity meter"
+        }
+      },
+      "temperature": {
+        "title": "Add a temperature",
+        "data": {
+          "source": "Sensor or thermostat",
+          "name": "Display name (for example, Living room)"
+        },
+        "description": "Each available source has equal weight. Thermostats contribute their measured temperature."
+      },
+      "rename": {
+        "title": "Rename a source",
+        "data": {
+          "source": "Sensor or thermostat",
+          "name": "Display name (for example, Living room)"
+        }
+      },
+      "remove": {
+        "title": "Remove a source from the average",
+        "data": {
+          "source": "Sensor or thermostat"
+        }
+      }
+    },
+    "error": {
+      "energy_unit": "Choose an energy meter in Wh, kWh or MWh.",
+      "duplicate": "This source already contributes to the average.",
+      "empty_name": "Enter a name for this reading.",
+      "self_reference": "Select a measured temperature.",
+      "missing_source": "Source is no longer configured."
+    },
+    "abort": {
+      "no_sources": "No sources configured."
+    }
+  }
+}

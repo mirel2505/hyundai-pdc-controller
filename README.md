@@ -22,3 +22,15 @@ Versiune de test pentru entitățile publicate de configurația 3DStar Hyundai. 
 - Catalogul cuprinde 213 definiții. Panoul prezintă entitățile existente pe instalația configurată. Pentru 47 de setări numerice există intervale de editare documentate. Editarea folosește unitatea entității, limitele și pasul. Restul intrărilor din catalog sunt afișate pentru consultare.
 
 Surse pentru parametri: [configurația 3DStar](https://3dstar.ro/integrare_pompa_de_caldura_prin_modbus_in_home_assistant) și tabelele Hyundai [pagina 52](https://www.sibotherm.com/wp-content/uploads/Hyundai-parametri-setari-1.pdf), [pagina 53](https://www.sibotherm.com/wp-content/uploads/Hyundai-parametri-setari-2.pdf), [pagina 54](https://www.sibotherm.com/wp-content/uploads/Hyundai-parametri-setari-3.pdf).
+
+## Configurare și comenzi în 0.3.0
+
+La configurare poți alege modulul detectat. Dacă sunt mai multe, apar într-o listă. Poți introduce și prefixul manual. Pentru a schimba modulul ulterior, deschide **Settings → Devices & services → Controller PDC Hyundai → ⋮ → Reconfigure**.
+
+În **Acasă**, sub o comandă indisponibilă apare motivul. La modificare poți compara valoarea curentă cu cea propusă înainte să apeși **Aplică**. În **Parametri** apar inițial setările reglabile din catalog. Debifează filtrul pentru a consulta și celelalte valori.
+
+### Surse opționale
+
+În **Settings → Devices & services → Controller PDC Hyundai → Configure** poți alege un contor de energie sau adăuga temperaturi. Contorul separat înlocuiește doar energia electrică afișată pe prima pagină. Diagnosticul și COP-ul cumulativ al pompei folosesc în continuare datele 3DS. Dacă un contor separat devine indisponibil, panoul afișează valoare lipsă. Ștergerea selecției revine la 3DS.
+
+Adaugă pe rând senzorii de temperatură sau termostatele și introdu câte un nume liber. Poți redenumi sau elimina sursele. Integrarea creează un senzor Home Assistant pentru media aritmetică a temperaturilor disponibile, convertite în °C înainte de calcul. Termostatele contribuie cu temperatura măsurată. Sursele indisponibile sunt excluse. Dacă niciuna nu are o valoare, media este necunoscută. Panoul afișează sursele individuale și câte contribuie. Nu se creează și nu se atribuie camere HA.

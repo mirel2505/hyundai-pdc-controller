@@ -1,30 +1,145 @@
-"""Resolve the existing bridge without writing to it."""
+"""Choose the existing 3DS bridge by its device name."""
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr, entity_registry as er, selector
+
 from . import DOMAIN
+
+
+def bridge_options(hass):
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    options = []
+    suffix = "_water_outlet_temperature"
+    for entity_id in sorted(hass.states.async_entity_ids("sensor")):
+        if not entity_id.endswith(suffix):
+            continue
+        prefix = entity_id.split(".", 1)[1].removesuffix(suffix)
+        if hass.states.get(f"select.{prefix}_operational_mode") is None:
+            continue
+        entity = entities.async_get(entity_id)
+        device = devices.async_get(entity.device_id) if entity and entity.device_id else None
+        name = (device.name_by_user or device.name) if device else None
+        options.append({"value": prefix, "label": f"{name} · {prefix}" if name else prefix})
+    return options
 
 
 class HyundaiControllerFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return SourceOptions()
+
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
+        return self._bridge_form("user", user_input)
+
+    async def async_step_reconfigure(self, user_input=None):
+        return self._bridge_form("reconfigure", user_input)
+
+    def _bridge_form(self, step_id, user_input):
+        entry = self._get_reconfigure_entry() if step_id == "reconfigure" else None
+        options = bridge_options(self.hass)
         errors = {}
         if user_input is not None:
             prefix = user_input["prefix"].strip()
-            if self.hass.states.get(f"sensor.{prefix}_water_outlet_temperature"):
+            if prefix and self.hass.states.get(f"sensor.{prefix}_water_outlet_temperature") is not None:
+                if entry:
+                    return self.async_update_reload_and_abort(entry, data_updates={"prefix": prefix})
                 return self.async_create_entry(title="Controller PDC Hyundai", data={"prefix": prefix})
             errors["prefix"] = "missing_bridge"
-        suffix = "_water_outlet_temperature"
-        prefixes = sorted(
-            entity_id.split(".", 1)[1].removesuffix(suffix)
-            for entity_id in self.hass.states.async_entity_ids("sensor")
-            if entity_id.endswith(suffix)
-            and self.hass.states.get("select." + entity_id.split(".", 1)[1].removesuffix(suffix) + "_operational_mode")
-        )
-        default = (user_input or {}).get("prefix", prefixes[0] if len(prefixes) == 1 else "")
-        return self.async_show_form(
-            step_id="user", errors=errors,
-            data_schema=vol.Schema({vol.Required("prefix", default=default): str}),
-        )
+        default = entry.data["prefix"] if entry else None
+        if not default and len(options) == 1:
+            default = options[0]["value"]
+        key = vol.Required("prefix", default=default) if default else vol.Required("prefix")
+        control = selector.SelectSelector(selector.SelectSelectorConfig(
+            options=options, mode=selector.SelectSelectorMode.DROPDOWN, custom_value=True
+        )) if options else str
+        return self.async_show_form(step_id=step_id, errors=errors, data_schema=vol.Schema({key: control}))
+
+
+class SourceOptions(config_entries.OptionsFlowWithReload):
+    """Edit one source per flow, preserving other options."""
+
+    async def async_step_init(self, user_input=None):
+        steps = ["meter", "temperature"]
+        if self.config_entry.options.get("temperatures"):
+            steps.extend(["rename", "remove"])
+        return self.async_show_menu(step_id="init", menu_options=steps)
+
+    def save(self, **updates):
+        return self.async_create_entry(data={**self.config_entry.options, **updates}, title="")
+
+    async def async_step_meter(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            meter = user_input.get("meter", "")
+            state = self.hass.states.get(meter) if meter else None
+            if not meter or (state and state.attributes.get("unit_of_measurement") in ("Wh", "kWh", "MWh")):
+                return self.save(meter=meter)
+            errors["meter"] = "energy_unit"
+        schema = vol.Schema({vol.Optional("meter"): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor",device_class="energy")
+        )})
+        return self.async_show_form(step_id="meter", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options))
+
+    async def async_step_temperature(self, user_input=None):
+        sensors = dict(self.config_entry.options.get("temperatures", {}))
+        errors = {}
+        if user_input is not None:
+            source, name = user_input["source"], user_input["name"].strip()
+            mean_id = er.async_get(self.hass).async_get_entity_id(
+                "sensor", DOMAIN, f"{self.config_entry.entry_id}_indoor_mean"
+            )
+            if source == mean_id:
+                errors["source"] = "self_reference"
+            elif source in sensors:
+                errors["source"] = "duplicate"
+            elif not name:
+                errors["name"] = "empty_name"
+            else:
+                sensors[source] = name
+                return self.save(temperatures=sensors)
+        schema = vol.Schema({
+            vol.Required("source"): selector.EntitySelector(selector.EntitySelectorConfig(
+                filter=[{"domain":"sensor","device_class":"temperature"},{"domain":"climate"}]
+            )),
+            vol.Required("name"): str,
+        })
+        return self.async_show_form(step_id="temperature",errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema,user_input or {}))
+
+    async def async_step_rename(self, user_input=None):
+        return self.modify_source("rename", user_input)
+
+    async def async_step_remove(self, user_input=None):
+        return self.modify_source("remove", user_input)
+
+    def modify_source(self, step, user_input):
+        sensors = dict(self.config_entry.options.get("temperatures", {}))
+        errors = {}
+        if not sensors:
+            return self.async_abort(reason="no_sources")
+        if user_input is not None:
+            source = user_input["source"]
+            if source not in sensors:
+                errors["source"] = "missing_source"
+            elif step == "rename" and not user_input["name"].strip():
+                errors["name"] = "empty_name"
+            else:
+                if step == "rename":
+                    sensors[source] = user_input["name"].strip()
+                else:
+                    del sensors[source]
+                return self.save(temperatures=sensors)
+        choices = [{"value": key, "label": f"{name} · {key}"} for key,name in sensors.items()]
+        schema = {vol.Required("source"): selector.SelectSelector(selector.SelectSelectorConfig(
+            options=choices,mode=selector.SelectSelectorMode.DROPDOWN))}
+        if step == "rename":
+            schema[vol.Required("name")] = str
+        return self.async_show_form(step_id=step,errors=errors,data_schema=vol.Schema(schema))

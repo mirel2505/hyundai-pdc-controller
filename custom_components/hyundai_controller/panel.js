@@ -1,4 +1,4 @@
-import { catalog } from "./catalog-0.2.0.js";
+import { catalog } from "./catalog-0.3.0.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
@@ -9,6 +9,20 @@ const fields = {
   min: ["sensor", "temperature_lower_limit_of_t1s_heating_zone_1"], max: ["sensor", "temperature_upper_limit_of_t1s_heating_zone_1"]
 };
 const labels = {mode:"Mod de funcționare", manual:"Temperatură de tur", weather:"Compensare meteo", curve:"Curba meteo"};
+const guide = {
+  mode: "Alege cum lucrează pompa: încălzire, răcire sau selecție automată.",
+  manual: "Stabilește temperatura apei trimise spre instalație în zona 1.",
+  weather: "Când este activă, pompa calculează turul cerut în funcție de temperatura de afară.",
+  curve: "Selectează curba folosită de pompă pentru încălzirea zonei 1.",
+  t4h1: "Temperatura de afară pentru primul punct. Se citește împreună cu temperatura de tur T1SETH1.",
+  t4h2: "Temperatura de afară pentru al doilea punct. Se citește împreună cu temperatura de tur T1SETH2.",
+  t1seth1: "Turul cerut la temperatura exterioară din primul punct T4H1.",
+  t1seth2: "Turul cerut la temperatura exterioară din al doilea punct T4H2.",
+  dt1sh: "Controllerul folosește diferența dintre turul cerut și turul măsurat pentru a decide repornirea în încălzire.",
+  t4hmin: "Limita exterioară inferioară pentru încălzirea cu pompa. Sursa auxiliară are propriile condiții de pornire.",
+  ambient_temperature_trigger_for_ahs: "Condiția de temperatură exterioară pentru autorizarea sursei auxiliare, de exemplu centrala pe gaz.",
+  temperature_return_difference_for_enabling_the_hydraulic_module_auxiliary_ibh: "Compară turul cerut cu turul măsurat pentru autorizarea rezistenței electrice de rezervă."
+};
 const translate = {Heat:"Încălzire", Cool:"Răcire", Auto:"Automat", on:"Activată", off:"Oprită"};
 const usable = state => state != null && !["","unknown","unavailable"].includes(state);
 const number = state => usable(state) && Number.isFinite(Number(state)) ? Number(state) : null;
@@ -31,10 +45,11 @@ class HyundaiPanel extends HTMLElement {
     .row{justify-content:space-between;min-height:54px}.row+.row{border-top:1px solid var(--divider-color,#ddd)}button,select,input{font:inherit;color:inherit}button{border:0;border-radius:10px;padding:10px 12px;color:var(--primary-color,#05769a);background:var(--secondary-background-color,#eee);cursor:pointer}button:disabled{opacity:.55;cursor:default}
     dialog{color:inherit;max-width:min(360px,85vw);width:100%;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:#0007}input,select{box-sizing:border-box;width:100%;padding:10px;background:var(--card-background-color,white);border:1px solid var(--divider-color,#888);border-radius:7px}.foot{justify-content:flex-end;margin-top:16px}#status{min-height:1.4em} @media(max-width:500px){.grid{grid-template-columns:repeat(2,1fr)}}
     nav{display:flex;gap:4px;margin:18px 0;background:var(--secondary-background-color,#eee);border-radius:12px;padding:4px}nav button{flex:1;background:transparent;color:inherit}nav button[aria-pressed=true]{background:var(--card-background-color,white);font-weight:650}summary{cursor:pointer;padding:14px 0;font-weight:650}details{margin:8px 0}details.surface{padding:0 12px}.item-text{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}.item-text small{display:block}.row button{flex-shrink:0}.reading{max-width:45%;overflow-wrap:anywhere;text-align:right}.catalog input{margin:6px 0 12px}.curve-line{font-variant-numeric:tabular-nums;padding-bottom:12px}#status:empty{display:none}.tile button{font:inherit;color:inherit;background:transparent;padding:0;text-align:left;width:100%}.tile button:focus-visible{outline:2px solid var(--primary-color)}[hidden]{display:none!important}
+    .controls .row{padding-block:5px}.controls small{display:block;font-size:.81rem;line-height:1.35;margin-top:3px}.filter{display:flex;align-items:center;gap:8px;margin:6px 0 12px}.filter input{width:auto;margin:0}#preview{font-weight:600}dialog p{line-height:1.4}dialog{max-height:85vh;overflow:auto;box-sizing:border-box}
     </style><main><header><button id="menu" aria-label="Meniu Home Assistant">☰</button><h1>Controller PDC</h1></header>
     <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="settings">Parametri</button><button data-page="diagnostics">Diagnostic</button></nav><div id="home"><h2>Instalație</h2><section class="surface"><div class="source" id="source"></div><small id="details"></small></section>
-    <div class="grid"></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><div id="groups"></div></section><p id="status" role="status"></p></main>
-    <dialog><h2></h2><label></label><p class="muted" id="hint"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
+    <div class="grid"></div><section class="surface" id="house" hidden><details><summary>Temperatura casei · <span id="house-mean"></span></summary><small id="house-count"></small><div id="house-list"></div></details></section><div class="row"><span>Energie electrică totală<small id="meter-label" style="display:block"></small></span><button id="meter-value" title="Detalii contor"></button></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><label class="filter"><input type="checkbox" id="editable" checked>Doar parametri reglabili în acest catalog</label><div id="groups"></div></section><p id="status" role="status"></p></main>
+    <dialog aria-labelledby="edit-title"><h2 id="edit-title"></h2><p id="explain"></p><label></label><p class="muted" id="hint"></p><p id="preview" aria-live="polite"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
     this.$ = selector => this.shadowRoot.querySelector(selector);
     for(const [key,title] of Object.entries({goal:"Tur cerut",flow:"Tur măsurat",back:"Retur",delta:"Diferență tur–retur",outside:"Exterior",freq:"Compresor"})){
       const tile=document.createElement("section");tile.className="surface tile";
@@ -42,7 +57,10 @@ class HyundaiPanel extends HTMLElement {
     }
     for(const key of Object.keys(labels)){
       const row=document.createElement("div");row.className="row";row.innerHTML="<span></span><button></button>";
-      row.firstChild.textContent=labels[key];row.lastChild.id="edit-"+key;row.lastChild.onclick=()=>this.edit(key);this.$(".controls").append(row);
+      row.firstChild.className="item-text";row.firstChild.textContent=labels[key];
+      const help=document.createElement("small");help.id="help-"+key;row.firstChild.append(help);
+      row.lastChild.setAttribute("aria-describedby",help.id);
+      row.lastChild.setAttribute("aria-label","Modifică: "+labels[key]);row.lastChild.id="edit-"+key;row.lastChild.onclick=()=>this.edit(key);this.$(".controls").append(row);
     }
     this.page="home";
     this.values=new Map();
@@ -50,6 +68,7 @@ class HyundaiPanel extends HTMLElement {
       button.onclick=()=>this.navigate(button.dataset.page);
       button.setAttribute("aria-pressed", String(button.dataset.page==="home"));
     }
+    this.$("#editable").onchange=()=>this.buildCatalog();
     this.$("#search").oninput=()=>this.buildCatalog();
     for(const key of ["flow","back","outside","freq"]){
       const tile=this.$("#"+key).parentElement;
@@ -67,6 +86,7 @@ class HyundaiPanel extends HTMLElement {
     this.page=page;
     this.$("#home").hidden=page!=="home";
     this.$(".catalog").hidden=page==="home";
+    this.$(".filter").hidden=page!=="settings";
     for(const button of this.shadowRoot.querySelectorAll("nav button"))
       button.setAttribute("aria-pressed",String(button.dataset.page===page));
     this.$("#search").value="";
@@ -85,6 +105,7 @@ class HyundaiPanel extends HTMLElement {
     const search=normalize(this.$("#search").value.trim()), groups=new Map();
     for(const item of catalog){
       if(item.tab!==this.page || !this._hass.states[this.catalogId(item)])continue;
+      if(item.tab==="settings" && this.$("#editable").checked && !item.range)continue;
       if(search && !normalize([item.title,item.key,item.menu,item.register,item.group].join(" ")).includes(search))continue;
       if(!groups.has(item.group)){
         const box=document.createElement("details");
@@ -107,7 +128,7 @@ class HyundaiPanel extends HTMLElement {
       if(interactive)value.onclick=()=>item.range?this.edit(item.key):this.moreInfo(this.catalogId(item));
       row.append(text,value);box.append(row);this.values.set(item,value);
     }
-    if(!groups.size)root.textContent="Nicio entitate găsită.";
+    if(!groups.size)root.textContent=this.page==="settings" && this.$("#editable").checked?"Niciun parametru reglabil găsit. Debifează filtrul pentru a vedea și valorile de consultat.":"Nicio entitate găsită.";
     this.refreshCatalog();
   }
   refreshCatalog(){
@@ -156,16 +177,61 @@ class HyundaiPanel extends HTMLElement {
     return [];
   }
   allowed(key){
-    if(!usable(this.state(key)))return false;
-    const [low,high]=this.limits();
-    if(serviceSettings.has(key)){const [lo,hi]=this.bounds(key);return number(this.state(key))!==null && lo!==null && hi!==null && lo<=hi;}
-    if(key==="manual")return this.state("mode")==="Heat" && this.state("weather")==="off" && low!==null && high!==null && low<=high;
-    if(key==="curve")return this.state("mode")==="Heat" && this.state("weather")==="on";
-    if(key==="weather")return this.state("mode")==="Heat" && ["on","off"].includes(this.state(key));
-    return this.options(key).length>0;
+    return !this.lockReason(key);
+  }
+  lockReason(key){
+    if(!usable(this.state(key)))return "Entitatea nu raportează o valoare disponibilă.";
+    if(serviceSettings.has(key)){
+      const [lo,hi]=this.bounds(key);
+      return number(this.state(key))!==null && lo!==null && hi!==null && lo<=hi ? "" : "Verifică unitatea și limitele raportate de modul.";
+    }
+    if(key==="mode")return this.options(key).length?"":"Modulul nu raportează modurile disponibile.";
+    if(this.state("mode")!=="Heat")return "Disponibil în modul Încălzire.";
+    const weather=this.state("weather");
+    if(!["on","off"].includes(weather))return "Starea compensării meteo este indisponibilă.";
+    if(key==="curve" && weather==="off")return "Activează compensarea meteo pentru a alege curba.";
+    if(key==="manual"){
+      if(weather==="on")return "Curba meteo stabilește turul. Oprește compensarea pentru a regla manual.";
+      const [lo,hi]=this.limits();
+      if(lo===null || hi===null || lo>hi)return "Modulul nu raportează limite valide pentru tur.";
+    }
+    return "";
+  }
+  refreshSources(){
+    const config=this._panel.config,states=this._hass.states;
+    const external=config.meter;
+    const meterId=external || "sensor."+config.prefix+"_electricity_consumption";
+    const meter=states[meterId],value=number(meter?.state);
+    this.$("#meter-label").textContent=external?(meter?.attributes?.friendly_name || "Contor separat"):"3DS Modbus";
+    const meterButton=this.$("#meter-value");
+    meterButton.textContent=display(value,meter?.attributes?.unit_of_measurement || "");
+    meterButton.disabled=!meter;
+    meterButton.onclick=()=>this.moreInfo(meterId);
+    const sources=Object.entries(config.temperatures || {});
+    this.$("#house").hidden=!sources.length;
+    if(!sources.length)return;
+    const mean=states[config.mean];
+    this.$("#house-mean").textContent=display(number(mean?.state),mean?.attributes?.unit_of_measurement || "°C");
+    this.$("#house-count").textContent=(mean?.attributes?.valid_sources ?? "—")+" din "+sources.length+" surse în medie";
+    const list=this.$("#house-list");
+    for(let i=0;i<sources.length;i++){
+      const [id,name]=sources[i],state=states[id];
+      let row=list.children[i];
+      if(!row){
+        row=document.createElement("div");row.className="row";
+        row.append(document.createElement("span"), document.createElement("button"));list.append(row);
+      }
+      const climate=id.startsWith("climate.");
+      const raw=usable(state?.state)?(climate?state.attributes.current_temperature:state.state):null;
+      const unit=climate?this._hass.config.unit_system.temperature:state?.attributes?.unit_of_measurement;
+      row.firstChild.textContent=name;row.lastChild.textContent=display(number(raw),unit||"");
+      row.lastChild.disabled=!state;row.lastChild.onclick=()=>this.moreInfo(id);
+    }
+    while(list.children.length>sources.length)list.lastChild.remove();
   }
   refresh(){
     if(!this._hass || !this._panel?.config?.prefix)return;
+    this.refreshSources();
     if(this.page!=="home")this.refreshCatalog();
     const n=k=>number(this.state(k)), txt=(id,v)=>{this.$("#"+id).textContent=v;};
     const weather=this.state("weather"), [low,high]=this.limits();
@@ -181,7 +247,9 @@ class HyundaiPanel extends HTMLElement {
     txt("details",missing.length?"Semnal indisponibil: "+missing.join(", "):"Semnale raportate de controllerul Hyundai");
     for(const key of Object.keys(labels)){
       const btn=this.$("#edit-"+key),s=this.state(key);
-      btn.disabled=!!this.busy||!this.allowed(key);
+      const reason=this.lockReason(key);
+      btn.disabled=!!this.busy||!!reason;
+      txt("help-"+key,reason || (key==="manual"?"Ținta apei în modul manual.":key==="weather"?guide.weather:""));
       btn.textContent=key==="manual"?display(n(key),"°C"):key==="curve"?(n(key)??"—"):(translate[s]??"—");
     }
   }
@@ -197,8 +265,17 @@ class HyundaiPanel extends HTMLElement {
     }else{
       for(const value of this.options(key))el.add(new Option(translate[value]??value,value));
       el.value=key==="curve"?String(Number(this.original)):this.original;
-      this.$("#hint").textContent=key==="curve"?"Curba de încălzire pentru zona 1.":"";
+      this.$("#hint").textContent="";
     }
+    this.$("#explain").textContent=guide[key] || "";
+    const format=value=>numeric?display(number(value),this.bounds(key)[3]):(translate[value]??value);
+    const preview=()=>{
+      const changed=numeric || key==="curve"?number(el.value)!==number(this.original):el.value!==this.original;
+      const valid=numeric?this.validNumber(key,el.value):this.options(key).includes(el.value);
+      this.$("#apply").disabled=!changed || !valid;
+      this.$("#preview").textContent=!valid?"Alege o valoare din interval, respectând pasul permis.":changed?format(this.original)+" → "+format(el.value):"";
+    };
+    el.oninput=preview;el.onchange=preview;preview();
     this.$("dialog label").replaceChildren(el);this.$("dialog").showModal();
   }
   async apply(){

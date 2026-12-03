@@ -1,1 +1,80 @@
-{"title":"Controller PDC Hyundai","config":{"step":{"user":{"title":"Conectare la modulul 3DS","description":"Introdu prefixul comun al entităților ESPHome. Dacă este detectat un singur modul compatibil, prefixul se completează automat.","data":{"prefix":"Prefixul entităților"}}},"error":{"missing_bridge":"Senzorul de tur nu a fost găsit. Verifică prefixul."},"abort":{"already_configured":"Controllerul este deja configurat."}}}
+{
+  "title": "Controller PDC Hyundai",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Alege modulul pompei",
+        "description": "Selectează modulul ESPHome conectat la pompă. Dacă lista este goală, introdu prefixul comun al entităților 3DS.",
+        "data": {
+          "prefix": "Modul ESPHome"
+        }
+      },
+      "reconfigure": {
+        "title": "Alege modulul pompei",
+        "description": "Selectează modulul ESPHome conectat la pompă. Dacă lista este goală, introdu prefixul comun al entităților 3DS.",
+        "data": {
+          "prefix": "Modul ESPHome"
+        }
+      }
+    },
+    "error": {
+      "missing_bridge": "Senzorul de tur nu a fost găsit. Verifică prefixul."
+    },
+    "abort": {
+      "already_configured": "Controllerul este deja configurat.",
+      "reconfigure_successful": "Modulul a fost actualizat."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Surse opționale",
+        "description": "Pompa folosește 3DS Modbus. Aici poți alege un contor de energie și temperaturile care intră în media casei.",
+        "menu_options": {
+          "meter": "Contor electric",
+          "temperature": "Adaugă o temperatură",
+          "rename": "Redenumește o sursă",
+          "remove": "Elimină o sursă din medie"
+        }
+      },
+      "meter": {
+        "title": "Contor electric",
+        "description": "Lasă câmpul gol pentru contorul 3DS. Dacă alegi un contor separat, panoul afișează energia acestuia.",
+        "data": {
+          "meter": "Contor electric"
+        }
+      },
+      "temperature": {
+        "title": "Adaugă o temperatură",
+        "data": {
+          "source": "Senzor sau termostat",
+          "name": "Nume afișat (de exemplu, Living)"
+        },
+        "description": "Fiecare sursă validă are aceeași pondere. Pentru un termostat folosim temperatura măsurată."
+      },
+      "rename": {
+        "title": "Redenumește o sursă",
+        "data": {
+          "source": "Senzor sau termostat",
+          "name": "Nume afișat (de exemplu, Living)"
+        }
+      },
+      "remove": {
+        "title": "Elimină o sursă din medie",
+        "data": {
+          "source": "Senzor sau termostat"
+        }
+      }
+    },
+    "error": {
+      "energy_unit": "Alege un contor de energie în Wh, kWh sau MWh.",
+      "duplicate": "Această sursă este deja inclusă în medie.",
+      "empty_name": "Introdu un nume pentru această temperatură.",
+      "self_reference": "Alege o temperatură măsurată.",
+      "missing_source": "Sursa nu mai este configurată."
+    },
+    "abort": {
+      "no_sources": "Nu există surse configurate."
+    }
+  }
+}

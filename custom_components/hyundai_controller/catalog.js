@@ -1,9 +1,4 @@
 export const catalog = [
-  {"domain": "sensor", "key": "consum_pdc_orar", "title": "Consum electric orar", "group": "Energie și debit", "tab": "diagnostics"},
-  {"domain": "sensor", "key": "consum_pdc_zilnic", "title": "Consum electric zilnic", "group": "Energie și debit", "tab": "diagnostics"},
-  {"domain": "sensor", "key": "consum_pdc_lunar", "title": "Consum electric lunar", "group": "Energie și debit", "tab": "diagnostics"},
-  {"domain": "sensor", "key": "consum_pdc_anual", "title": "Consum electric anual", "group": "Energie și debit", "tab": "diagnostics"},
-  {"domain": "sensor", "key": "consum_pdc_saptamanal", "title": "Consum electric saptamanal", "group": "Energie și debit", "tab": "diagnostics"},
   {"domain": "select", "key": "operational_mode", "title": "Selectează modul cerut (încălzire, răcire sau automat)", "group": "Configurare modul", "tab": "settings", "register": 1},
   {"domain": "select", "key": "power_input_limitation_type", "title": "Selectează schema de limitare a puterii absorbite", "group": "Limitare putere", "tab": "settings", "menu": "14.1", "register": 269},
   {"domain": "select", "key": "zone_1_end_heating_mode_emission_type", "title": "Tipul emițătorului pentru încălzire, zona 1", "group": "Încălzire", "tab": "settings", "menu": "3.12", "register": 272},
