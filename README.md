@@ -48,3 +48,9 @@ Integrarea citește entitățile deja disponibile în HA. Ascultă tranzițiile 
 În **Acasă**, apasă pe numele auriu al pompei ca să introduci marca și puterea nominală de pe etichetă. Sub contor găsești **Adaugă senzor interior** și **Configurează contorul**. Salvarea acestor opțiuni necesită un cont administrator. Media apare sub **Diferență tur–retur (ΔT)**. Pentru redenumirea sau eliminarea unei surse folosește **Settings → Devices & services → Controller PDC Hyundai → Configure**.
 
 În **Învățare**, ora ultimei citiri se actualizează la eșantionare inclusiv când datele Modbus sunt incomplete. Versiunea corectează conflictul cu proprietatea HA pentru stările enumerate ale unui senzor.
+
+## 0.4.2 · Puterea nominală și senzorii interiori
+
+Pentru o pompă aer-apă R32 recunoscută de 3DS, titlul adaugă capacitatea nominală din registrul 123 atunci când valoarea este între 4 și 30 kW. Un nume care include deja puterea se păstrează. Poți edita titlul atingându-l.
+
+În **Parametri → Senzori interiori** poți vedea toate sursele configurate, inclusiv cele indisponibile, poți adăuga senzori și poți elimina individual o sursă din medie. Eliminarea păstrează entitatea în Home Assistant. Pe ecranul principal rămâne media în cadran.
