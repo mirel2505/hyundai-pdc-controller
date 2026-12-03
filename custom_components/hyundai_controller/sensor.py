@@ -8,10 +8,15 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 
+from .learning import LearningSensor
+
+
 async def async_setup_entry(hass, entry, async_add_entities):
     sources = entry.options.get("temperatures", {})
+    entities = [LearningSensor(entry)] if entry.options.get("learning", True) else []
     if sources:
-        async_add_entities([HouseTemperature(entry.entry_id, sources)])
+        entities.append(HouseTemperature(entry.entry_id, sources))
+    async_add_entities(entities)
 
 
 class HouseTemperature(SensorEntity):

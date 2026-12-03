@@ -34,7 +34,8 @@
           "meter": "Contor electric",
           "temperature": "Adaugă o temperatură",
           "rename": "Redenumește o sursă",
-          "remove": "Elimină o sursă din medie"
+          "remove": "Elimină o sursă din medie",
+          "learning": "Învățare locală"
         }
       },
       "meter": {
@@ -63,6 +64,14 @@
         "title": "Elimină o sursă din medie",
         "data": {
           "source": "Senzor sau termostat"
+        }
+      },
+      "learning": {
+        "title": "Învățare locală",
+        "description": "Istoricul este păstrat local maximum 30 de zile active. Oprirea învățării șterge istoricul modelului. Ținta de confort este folosită doar pentru estimări.",
+        "data": {
+          "learning": "Învățare locală",
+          "comfort": "Țintă de confort (°C)"
         }
       }
     },

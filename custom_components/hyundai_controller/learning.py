@@ -1,0 +1,126 @@
+"""Read-only local learning sensor; no networking or service calls."""
+from datetime import timedelta
+from hashlib import sha256
+from math import isfinite
+from time import time
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util.unit_conversion import TemperatureConverter
+
+from .model import LocalModel
+
+
+class LearningSensor(SensorEntity):
+    _attr_name = "Controller PDC Învățare locală"
+    _attr_should_poll = False
+    _attr_icon = "mdi:chart-timeline-variant"
+    _unrecorded_attributes = frozenset({"insights", "trend"})
+
+    def __init__(self, entry):
+        self.entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_learning"
+        self.prefix = entry.data["prefix"]
+        self.options = dict(entry.options)
+        self.last_analysis = 0
+
+    def eid(self, domain, suffix):
+        return f"{domain}.{self.prefix}_{suffix}"
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.store = Store(self.hass, 1, f"hyundai_controller.{self.entry.entry_id}.learning", private=True)
+        self.model = LocalModel(await self.store.async_load() or {})
+        transitions = [self.eid("binary_sensor", s) for s in (
+            "status_bit_1_defrosting","compressor_running","load_output_auxiliary_heat_source")]
+        transitions += [self.eid("switch","weather_compensation_zone_1"),self.eid("select","operational_mode"),
+                        self.eid("number","weather_compensation_curve_zone_1")]
+        self.async_on_remove(async_track_state_change_event(self.hass, transitions, self.transition))
+        self.async_on_remove(async_track_time_interval(self.hass, self.tick, timedelta(minutes=1)))
+        self.update_model(False)
+
+    async def async_will_remove_from_hass(self):
+        await self.store.async_save(self.model.snapshot())
+        await super().async_will_remove_from_hass()
+
+    @callback
+    def transition(self, event):
+        self.update_model(False)
+        self.async_write_ha_state()
+
+    @callback
+    def tick(self, now):
+        self.update_model(True)
+        self.async_write_ha_state()
+
+    def sample(self):
+        now=time()
+        def read(domain,suffix):
+            return self.hass.states.get(self.eid(domain,suffix))
+        def raw(domain,suffix):
+            state=read(domain,suffix)
+            return state.state if state else None
+        def numeric(state, max_age=None, temp=False):
+            if not state or (max_age and now-state.last_reported.timestamp()>max_age):
+                return None
+            try:
+                value=float(state.state)
+                if temp:
+                    value=TemperatureConverter.convert(value,state.attributes["unit_of_measurement"],UnitOfTemperature.CELSIUS)
+                return value if isfinite(value) else None
+            except (TypeError,ValueError,KeyError):
+                return None
+        def sensor(suffix,temp=False):
+            return numeric(read("sensor",suffix),900,temp)
+        flags=[raw("binary_sensor",s) for s in ("compressor_running","status_bit_1_defrosting","load_output_auxiliary_heat_source")]
+        outdoor=sensor("outdoor_ambient_temperature",True)
+        flow=sensor("water_outlet_temperature",True)
+        water=sensor("water_flow")
+        hz=sensor("compressor_operating_frequency")
+        weather=raw("switch","weather_compensation_zone_1")
+        target=(sensor("climate_curve_t1s_calculated_value_1",True) if weather=="on" else
+                numeric(read("number","set_water_temperature_t1s_zone_1"),temp=True) if weather=="off" else None)
+        meter=self.options.get("meter") or self.eid("sensor","electricity_consumption")
+        energy=self.hass.states.get(meter)
+        kwh=numeric(energy)
+        factor=({"Wh":0.001,"kWh":1,"MWh":1000}.get(energy.attributes.get("unit_of_measurement")) if energy else None)
+        room_values=[]
+        contributors=[]
+        for entity in sorted(self.options.get("temperatures",{})):
+            state=self.hass.states.get(entity)
+            if not state or state.state in ("unknown","unavailable") or now-state.last_reported.timestamp()>7200:
+                continue
+            if entity.startswith("climate."):
+                try:
+                    value=TemperatureConverter.convert(float(state.attributes["current_temperature"]), self.hass.config.units.temperature_unit,UnitOfTemperature.CELSIUS)
+                except (KeyError,TypeError,ValueError):
+                    continue
+            else:
+                value=numeric(state,temp=True)
+            if value is not None and isfinite(value):
+                contributors.append(entity)
+                room_values.append(value)
+        key=sha256("|".join([self.prefix,meter,*contributors]).encode()).hexdigest()[:16]
+        curve="Manual" if weather=="off" else "Curba "+str(raw("number","weather_compensation_curve_zone_1"))
+        if weather=="on" and numeric(read("number","weather_compensation_curve_zone_1"))==9:
+            curve+=" ("+", ".join(str(raw("number",s)) for s in ("t4h1","t1seth1","t4h2","t1seth2"))+")"
+        return dict(t=now,valid=all(v is not None for v in (outdoor,flow,water,hz)) and all(f in ("on","off") for f in flags),
+            key=key,curve=curve,mode=raw("select","operational_mode"),outside=outdoor,flow=flow,back=sensor("water_inlet_temperature",True),hz=hz,water=water,
+            compressor=flags[0]=="on",defrost=flags[1]=="on",ahs=flags[2]=="on",
+            target=target if target is not None and 5<=target<=70 else None,
+            energy=kwh*factor if kwh is not None and factor is not None else None,
+            room=sum(room_values)/len(room_values) if room_values else None)
+
+    @callback
+    def update_model(self, minute):
+        sample=self.sample()
+        self.model.observe(sample,minute,self.options.get("comfort",22.0))
+        if not minute or sample["t"]-self.last_analysis>=295:
+            self.last_analysis=sample["t"]
+            self._attr_native_value="Observare" if sample["valid"] else "Date incomplete"
+            self._attr_extra_state_attributes={"insights":self.model.insights(sample,self.options.get("comfort",22.0)),
+                                               "trend": list(self.model.trend)}
+            self.store.async_delay_save(self.model.snapshot,10)

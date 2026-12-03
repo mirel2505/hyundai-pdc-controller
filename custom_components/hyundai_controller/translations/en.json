@@ -34,7 +34,8 @@
           "meter": "Electricity meter",
           "temperature": "Add a temperature",
           "rename": "Rename a source",
-          "remove": "Remove a source from the average"
+          "remove": "Remove a source from the average",
+          "learning": "Local learning"
         }
       },
       "meter": {
@@ -63,6 +64,14 @@
         "title": "Remove a source from the average",
         "data": {
           "source": "Sensor or thermostat"
+        }
+      },
+      "learning": {
+        "title": "Local learning",
+        "description": "History is stored locally for up to 30 days of operation. Turning learning off clears the local model history. The comfort target is used only for predictions.",
+        "data": {
+          "learning": "Local learning",
+          "comfort": "Comfort target (°C)"
         }
       }
     },

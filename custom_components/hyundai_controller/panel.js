@@ -1,4 +1,4 @@
-import { catalog } from "./catalog-0.3.0.js";
+import { catalog } from "./catalog-0.4.0.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
@@ -46,9 +46,10 @@ class HyundaiPanel extends HTMLElement {
     dialog{color:inherit;max-width:min(360px,85vw);width:100%;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:#0007}input,select{box-sizing:border-box;width:100%;padding:10px;background:var(--card-background-color,white);border:1px solid var(--divider-color,#888);border-radius:7px}.foot{justify-content:flex-end;margin-top:16px}#status{min-height:1.4em} @media(max-width:500px){.grid{grid-template-columns:repeat(2,1fr)}}
     nav{display:flex;gap:4px;margin:18px 0;background:var(--secondary-background-color,#eee);border-radius:12px;padding:4px}nav button{flex:1;background:transparent;color:inherit}nav button[aria-pressed=true]{background:var(--card-background-color,white);font-weight:650}summary{cursor:pointer;padding:14px 0;font-weight:650}details{margin:8px 0}details.surface{padding:0 12px}.item-text{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}.item-text small{display:block}.row button{flex-shrink:0}.reading{max-width:45%;overflow-wrap:anywhere;text-align:right}.catalog input{margin:6px 0 12px}.curve-line{font-variant-numeric:tabular-nums;padding-bottom:12px}#status:empty{display:none}.tile button{font:inherit;color:inherit;background:transparent;padding:0;text-align:left;width:100%}.tile button:focus-visible{outline:2px solid var(--primary-color)}[hidden]{display:none!important}
     .controls .row{padding-block:5px}.controls small{display:block;font-size:.81rem;line-height:1.35;margin-top:3px}.filter{display:flex;align-items:center;gap:8px;margin:6px 0 12px}.filter input{width:auto;margin:0}#preview{font-weight:600}dialog p{line-height:1.4}dialog{max-height:85vh;overflow:auto;box-sizing:border-box}
+    .console{--accent:#fac381;background:radial-gradient(ellipse at top,#344247,#15232a 75%);color:#eff7f4;padding:18px;border-radius:22px;margin-top:16px}.console small{color:#c0cfd1}.console[data-phase="defrost"]{--accent:#90d3fa}.console[data-phase="ahs"]{--accent:#d9b6ff}.console header{justify-content:space-between}.dial{width:152px;height:152px;border-radius:50%;border:4px solid #51636a;border-top-color:var(--accent);border-right-color:var(--accent);margin:14px auto;display:grid;align-content:center;justify-items:center;gap:4px}.dial strong{font-size:35px;font-variant-numeric:tabular-nums}.console .source{color:var(--accent)}.console .grid{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #506066;padding-top:10px;gap:4px}.console .tile{border:0;background:transparent;padding:4px;box-shadow:none}.console .tile strong{font-size:19px}.console .tile button{color:inherit}.console .tile:first-child{display:none}.console[data-secondary="true"] .tile:first-child{display:block}.console[data-secondary="true"] .tile:nth-child(2){display:none}.graph{display:block;width:100%;height:145px}.periods{display:flex;gap:6px;flex-wrap:wrap}.periods button[aria-pressed=true]{font-weight:bold;outline:1px solid currentColor}.key{display:inline-block;margin:4px 14px 0 0}.key::before{content:"";display:inline-block;width:16px;height:3px;margin:0 6px 3px 0;background:var(--ink)}.insights p{line-height:1.55}.insights h3{margin-bottom:3px;font-size:1rem}.insights section{margin:12px 0}nav{flex-wrap:wrap}nav button{padding-inline:6px}.console button:focus-visible{outline:2px solid white}
     </style><main><header><button id="menu" aria-label="Meniu Home Assistant">☰</button><h1>Controller PDC</h1></header>
-    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="settings">Parametri</button><button data-page="diagnostics">Diagnostic</button></nav><div id="home"><h2>Instalație</h2><section class="surface"><div class="source" id="source"></div><small id="details"></small></section>
-    <div class="grid"></div><section class="surface" id="house" hidden><details><summary>Temperatura casei · <span id="house-mean"></span></summary><small id="house-count"></small><div id="house-list"></div></details></section><div class="row"><span>Energie electrică totală<small id="meter-label" style="display:block"></small></span><button id="meter-value" title="Detalii contor"></button></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><label class="filter"><input type="checkbox" id="editable" checked>Doar parametri reglabili în acest catalog</label><div id="groups"></div></section><p id="status" role="status"></p></main>
+    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="settings">Parametri</button><button data-page="diagnostics">Diagnostic</button><button data-page="learning">Învățare</button></nav><div id="home"><section class="console"><div class="source" id="source"></div><small id="details"></small><div class="dial"><small id="dial-label"></small><strong id="dial-value"></strong><small id="dial-mode"></small></div>
+    <div class="grid"></div></section><section class="surface" id="house" hidden><details><summary>Temperatura casei · <span id="house-mean"></span></summary><small id="house-count"></small><div id="house-list"></div></details></section><div class="row"><span>Energie electrică totală<small id="meter-label" style="display:block"></small></span><button id="meter-value" title="Detalii contor"></button></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="insights" hidden><h2>Ce a învățat pompa</h2><p id="quality"></p><section class="surface" id="chart"><h3>Evoluția temperaturilor</h3><div class="periods"><button>6 h</button><button>24 h</button><button>48 h</button></div><canvas class="graph" aria-label="Temperaturi istorice în grade Celsius"></canvas><div><span class="key" style="--ink:#d28d22">Țintă</span><span class="key" style="--ink:#da704b">Tur</span><span class="key" style="--ink:#3babb0">Retur</span></div><small id="chart-note"></small></section><div id="findings"></div><details><summary>Pe ce se bazează?</summary><p>Comparația folosește ore în regim de încălzire, la exterior apropiat (±2 °C). Pentru abaterea turului contează și ținta, debitul și frecvența. Estimarea pentru casă compară aceeași combinație de senzori și temperaturi de pornire apropiate. Minimul este de trei intervale complete. Media orei și valorile trecute nu garantează evoluția următoare.</p></details></section><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><label class="filter"><input type="checkbox" id="editable" checked>Doar parametri reglabili în acest catalog</label><div id="groups"></div></section><p id="status" role="status"></p></main>
     <dialog aria-labelledby="edit-title"><h2 id="edit-title"></h2><p id="explain"></p><label></label><p class="muted" id="hint"></p><p id="preview" aria-live="polite"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
     this.$ = selector => this.shadowRoot.querySelector(selector);
     for(const [key,title] of Object.entries({goal:"Tur cerut",flow:"Tur măsurat",back:"Retur",delta:"Diferență tur–retur",outside:"Exterior",freq:"Compresor"})){
@@ -61,6 +62,10 @@ class HyundaiPanel extends HTMLElement {
       const help=document.createElement("small");help.id="help-"+key;row.firstChild.append(help);
       row.lastChild.setAttribute("aria-describedby",help.id);
       row.lastChild.setAttribute("aria-label","Modifică: "+labels[key]);row.lastChild.id="edit-"+key;row.lastChild.onclick=()=>this.edit(key);this.$(".controls").append(row);
+    }
+    this.hours=6;
+    for(const button of this.shadowRoot.querySelectorAll(".periods button")){
+      button.onclick=()=>{this.hours=parseInt(button.textContent);this.renderLearning(true);};
     }
     this.page="home";
     this.values=new Map();
@@ -85,7 +90,9 @@ class HyundaiPanel extends HTMLElement {
   navigate(page){
     this.page=page;
     this.$("#home").hidden=page!=="home";
-    this.$(".catalog").hidden=page==="home";
+    this.$(".catalog").hidden=!["settings","diagnostics"].includes(page);
+    this.$(".insights").hidden=page!=="learning";
+    if(page==="learning")this.renderLearning(true);
     this.$(".filter").hidden=page!=="settings";
     for(const button of this.shadowRoot.querySelectorAll("nav button"))
       button.setAttribute("aria-pressed",String(button.dataset.page===page));
@@ -101,7 +108,7 @@ class HyundaiPanel extends HTMLElement {
     const root=this.$("#groups");
     root.replaceChildren();
     this.values.clear();
-    if(this.page==="home" || !this._panel?.config?.prefix || !this._hass)return;
+    if(!["settings","diagnostics"].includes(this.page) || !this._panel?.config?.prefix || !this._hass)return;
     const search=normalize(this.$("#search").value.trim()), groups=new Map();
     for(const item of catalog){
       if(item.tab!==this.page || !this._hass.states[this.catalogId(item)])continue;
@@ -197,6 +204,45 @@ class HyundaiPanel extends HTMLElement {
     }
     return "";
   }
+  renderLearning(force=false){
+    const id=this._panel?.config?.learning_entity;
+    const entity=this._hass?.states?.[id];
+    if(!force && this.learningState===entity)return;
+    this.learningState=entity;
+    const data=entity?.attributes?.insights||{};
+    this.$("#quality").textContent=data.quality || (id?"Se așteaptă date locale.":"Învățarea este oprită sau senzorul este indisponibil.");
+    this.$("#chart").hidden=!entity;
+    const root=this.$("#findings");root.replaceChildren();
+    for(const [key,title] of Object.entries({gap:"Cum urmărește pompa ținta?",room:"Când ajunge casa la confort?",measured:"Cât a durat în trecut?",error:"Cât de exacte au fost estimările?",defrost:"Cât durează degivrarea?",drop:"Cu cât scade turul?",recovery:"Când revine turul?",curves:"Consum și confort pe reglaj"})){
+      if(!data[key])continue;
+      const section=document.createElement("section");section.className="surface";
+      const heading=document.createElement("h3");heading.textContent=title;
+      const text=document.createElement("p");text.textContent=data[key];
+      section.append(heading,text);root.append(section);
+    }
+    for(const b of this.shadowRoot.querySelectorAll(".periods button"))b.setAttribute("aria-pressed",String(parseInt(b.textContent)===this.hours));
+    if(entity)this.drawTrend(entity.attributes.trend||[]);
+  }
+  drawTrend(points){
+    const canvas=this.$("canvas"), width=Math.max(240,canvas.clientWidth), height=145;
+    const ratio=window.devicePixelRatio||1;canvas.width=width*ratio;canvas.height=height*ratio;
+    const ctx=canvas.getContext("2d");ctx.scale(ratio,ratio);
+    const end=Date.now()/1000,start=end-this.hours*3600;
+    const rows=points.filter(row=>row[0]>=start && row[0]<=end);
+    const values=rows.flatMap(row=>row.slice(1)).filter(Number.isFinite);
+    this.$("#chart-note").textContent=values.length?"Ultimele "+this.hours+" ore · punct la 15 minute · °C":"Se așteaptă primele temperaturi valide.";
+    if(!values.length)return;
+    const lo=Math.floor(Math.min(...values))-1,hi=Math.ceil(Math.max(...values))+1;
+    const x=t=>30+(t-start)/(end-start)*(width-37),y=v=>10+(hi-v)/(hi-lo)*(height-23);
+    ctx.font="11px system-ui";ctx.fillStyle=getComputedStyle(this).color;
+    for(const val of [hi,(hi+lo)/2,lo]){ctx.fillText(String(Math.round(val)),0,y(val)+4);ctx.strokeStyle="#80808055";ctx.beginPath();ctx.moveTo(28,y(val));ctx.lineTo(width,y(val));ctx.stroke();}
+    for(const [col,color] of [[1,"#d28d22"],[2,"#da704b"],[3,"#3babb0"]]){
+      ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;let prev=null;
+      for(const row of rows){const val=row[col];if(!Number.isFinite(val)){prev=null;continue;}
+        if(prev && row[0]-prev[0]<1200){ctx.beginPath();ctx.moveTo(x(prev[0]),y(prev[col]));ctx.lineTo(x(row[0]),y(val));ctx.stroke();}
+        ctx.fillRect(x(row[0])-1,y(val)-1,2,2);prev=row;}
+    }
+  }
   refreshSources(){
     const config=this._panel.config,states=this._hass.states;
     const external=config.meter;
@@ -232,11 +278,18 @@ class HyundaiPanel extends HTMLElement {
   refresh(){
     if(!this._hass || !this._panel?.config?.prefix)return;
     this.refreshSources();
+    if(this.page==="learning")this.renderLearning();
     if(this.page!=="home")this.refreshCatalog();
     const n=k=>number(this.state(k)), txt=(id,v)=>{this.$("#"+id).textContent=v;};
     const weather=this.state("weather"), [low,high]=this.limits();
     const target=weather==="on"?n("calculated"):weather==="off"?n("manual"):null;
     const valid=this.state("mode")==="Heat" && low!==null && high!==null && target!==null && target>=low && target<=high;
+    const phase=this.state("defrost")==="on"?"defrost":this.state("ahs")==="on"?"ahs":"normal";
+    const consoleFace=this.$(".console");consoleFace.dataset.phase=phase;
+    consoleFace.dataset.secondary=String(phase!=="normal");
+    txt("dial-label",phase==="normal"?"Tur cerut":"Tur măsurat");
+    txt("dial-value",display(phase==="normal"?(valid?target:null):n("flow"),"°C"));
+    txt("dial-mode",phase==="defrost"?"Degivrare":phase==="ahs"?"Cerere auxiliară":weather==="on"?"Compensare meteo":weather==="off"?"Reglare manuală":"Mod indisponibil");
     txt("goal",display(valid?target:null,"°C"));
     for(const key of ["flow","back","outside","freq"])txt(key,display(n(key),key==="freq"?"Hz":"°C"));
     txt("delta",display(n("flow")===null||n("back")===null?null:n("flow")-n("back"),"°C"));

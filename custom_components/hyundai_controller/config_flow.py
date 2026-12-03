@@ -66,10 +66,20 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
     """Edit one source per flow, preserving other options."""
 
     async def async_step_init(self, user_input=None):
-        steps = ["meter", "temperature"]
+        steps = ["meter", "temperature", "learning"]
         if self.config_entry.options.get("temperatures"):
             steps.extend(["rename", "remove"])
         return self.async_show_menu(step_id="init", menu_options=steps)
+
+    async def async_step_learning(self, user_input=None):
+        if user_input is not None:
+            return self.save(**user_input)
+        schema = vol.Schema({
+            vol.Required("learning",default=self.config_entry.options.get("learning",True)): bool,
+            vol.Required("comfort",default=self.config_entry.options.get("comfort",22.0)):
+                vol.All(vol.Coerce(float),vol.Range(min=10,max=30)),
+        })
+        return self.async_show_form(step_id="learning",data_schema=schema)
 
     def save(self, **updates):
         return self.async_create_entry(data={**self.config_entry.options, **updates}, title="")
