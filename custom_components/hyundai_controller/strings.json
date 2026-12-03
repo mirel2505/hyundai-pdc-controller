@@ -1,0 +1,1 @@
+{"title":"Controller PDC Hyundai","config":{"step":{"user":{"title":"Connect the 3DS bridge","description":"Use the common entity prefix of your existing Hyundai ESPHome bridge.","data":{"prefix":"Entity prefix"}}},"error":{"missing_bridge":"Water outlet sensor not found. Check the prefix."},"abort":{"already_configured":"Controller already configured."}}}
