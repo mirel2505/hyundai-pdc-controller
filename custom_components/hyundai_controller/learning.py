@@ -24,7 +24,7 @@ class LearningSensor(SensorEntity):
         self.entry = entry
         self._attr_unique_id = f"{entry.entry_id}_learning"
         self.prefix = entry.data["prefix"]
-        self.options = dict(entry.options)
+        self.source_options = dict(entry.options)
         self.last_analysis = 0
 
     def eid(self, domain, suffix):
@@ -83,13 +83,13 @@ class LearningSensor(SensorEntity):
         weather=raw("switch","weather_compensation_zone_1")
         target=(sensor("climate_curve_t1s_calculated_value_1",True) if weather=="on" else
                 numeric(read("number","set_water_temperature_t1s_zone_1"),temp=True) if weather=="off" else None)
-        meter=self.options.get("meter") or self.eid("sensor","electricity_consumption")
+        meter=self.source_options.get("meter") or self.eid("sensor","electricity_consumption")
         energy=self.hass.states.get(meter)
         kwh=numeric(energy)
         factor=({"Wh":0.001,"kWh":1,"MWh":1000}.get(energy.attributes.get("unit_of_measurement")) if energy else None)
         room_values=[]
         contributors=[]
-        for entity in sorted(self.options.get("temperatures",{})):
+        for entity in sorted(self.source_options.get("temperatures",{})):
             state=self.hass.states.get(entity)
             if not state or state.state in ("unknown","unavailable") or now-state.last_reported.timestamp()>7200:
                 continue
@@ -117,10 +117,14 @@ class LearningSensor(SensorEntity):
     @callback
     def update_model(self, minute):
         sample=self.sample()
-        self.model.observe(sample,minute,self.options.get("comfort",22.0))
+        self.model.observe(sample,minute,self.source_options.get("comfort",22.0))
+        self._attr_native_value = "Observare" if sample["valid"] else "Date incomplete"
+        self._attr_extra_state_attributes = {
+            **(getattr(self, "_attr_extra_state_attributes", None) or {}),
+            "last_sample": int(sample["t"]),
+        }
         if not minute or sample["t"]-self.last_analysis>=295:
             self.last_analysis=sample["t"]
-            self._attr_native_value="Observare" if sample["valid"] else "Date incomplete"
-            self._attr_extra_state_attributes={"insights":self.model.insights(sample,self.options.get("comfort",22.0)),
-                                               "trend": list(self.model.trend)}
+            self._attr_extra_state_attributes.update({"insights":self.model.insights(sample,self.source_options.get("comfort",22.0)),
+                                               "trend": list(self.model.trend)})
             self.store.async_delay_save(self.model.snapshot,10)

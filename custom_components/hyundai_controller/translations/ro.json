@@ -35,7 +35,8 @@
           "temperature": "Adaugă o temperatură",
           "rename": "Redenumește o sursă",
           "remove": "Elimină o sursă din medie",
-          "learning": "Învățare locală"
+          "learning": "Învățare locală",
+          "pump": "Numele pompei"
         }
       },
       "meter": {
@@ -72,6 +73,12 @@
         "data": {
           "learning": "Învățare locală",
           "comfort": "Țintă de confort (°C)"
+        }
+      },
+      "pump": {
+        "title": "Numele pompei",
+        "data": {
+          "pump_name": "Marcă și putere nominală (kW)"
         }
       }
     },

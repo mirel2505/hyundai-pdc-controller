@@ -7,13 +7,13 @@ from homeassistant.components.http import StaticPathConfig
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.4.0.js"
+MODULE = "/hyundai_controller/panel-0.4.1.js"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
-        StaticPathConfig("/hyundai_controller/catalog-0.4.0.js", str(Path(__file__).with_name("catalog.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.4.1.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 
@@ -25,7 +25,7 @@ async def async_setup_entry(hass, entry):
     registry = er.async_get(hass)
     mean = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_indoor_mean")
     learning = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_learning")
-    config = {**entry.data, **entry.options, "mean": mean, "learning_entity": learning if entry.options.get("learning", True) else None}
+    config = {**entry.data, **entry.options, "entry_id": entry.entry_id, "mean": mean, "learning_entity": learning if entry.options.get("learning", True) else None}
     await panel_custom.async_register_panel(
         hass, PATH, "hyundai-pdc-panel", sidebar_title="Controller PDC",
         sidebar_icon="mdi:heat-pump", module_url=MODULE, config=config,

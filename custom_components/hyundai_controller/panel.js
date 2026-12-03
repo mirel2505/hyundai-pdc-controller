@@ -1,4 +1,4 @@
-import { catalog } from "./catalog-0.4.0.js";
+import { catalog } from "./catalog-0.4.1.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
@@ -46,13 +46,14 @@ class HyundaiPanel extends HTMLElement {
     dialog{color:inherit;max-width:min(360px,85vw);width:100%;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:#0007}input,select{box-sizing:border-box;width:100%;padding:10px;background:var(--card-background-color,white);border:1px solid var(--divider-color,#888);border-radius:7px}.foot{justify-content:flex-end;margin-top:16px}#status{min-height:1.4em} @media(max-width:500px){.grid{grid-template-columns:repeat(2,1fr)}}
     nav{display:flex;gap:4px;margin:18px 0;background:var(--secondary-background-color,#eee);border-radius:12px;padding:4px}nav button{flex:1;background:transparent;color:inherit}nav button[aria-pressed=true]{background:var(--card-background-color,white);font-weight:650}summary{cursor:pointer;padding:14px 0;font-weight:650}details{margin:8px 0}details.surface{padding:0 12px}.item-text{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}.item-text small{display:block}.row button{flex-shrink:0}.reading{max-width:45%;overflow-wrap:anywhere;text-align:right}.catalog input{margin:6px 0 12px}.curve-line{font-variant-numeric:tabular-nums;padding-bottom:12px}#status:empty{display:none}.tile button{font:inherit;color:inherit;background:transparent;padding:0;text-align:left;width:100%}.tile button:focus-visible{outline:2px solid var(--primary-color)}[hidden]{display:none!important}
     .controls .row{padding-block:5px}.controls small{display:block;font-size:.81rem;line-height:1.35;margin-top:3px}.filter{display:flex;align-items:center;gap:8px;margin:6px 0 12px}.filter input{width:auto;margin:0}#preview{font-weight:600}dialog p{line-height:1.4}dialog{max-height:85vh;overflow:auto;box-sizing:border-box}
-    .console{--accent:#fac381;background:radial-gradient(ellipse at top,#344247,#15232a 75%);color:#eff7f4;padding:18px;border-radius:22px;margin-top:16px}.console small{color:#c0cfd1}.console[data-phase="defrost"]{--accent:#90d3fa}.console[data-phase="ahs"]{--accent:#d9b6ff}.console header{justify-content:space-between}.dial{width:152px;height:152px;border-radius:50%;border:4px solid #51636a;border-top-color:var(--accent);border-right-color:var(--accent);margin:14px auto;display:grid;align-content:center;justify-items:center;gap:4px}.dial strong{font-size:35px;font-variant-numeric:tabular-nums}.console .source{color:var(--accent)}.console .grid{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #506066;padding-top:10px;gap:4px}.console .tile{border:0;background:transparent;padding:4px;box-shadow:none}.console .tile strong{font-size:19px}.console .tile button{color:inherit}.console .tile:first-child{display:none}.console[data-secondary="true"] .tile:first-child{display:block}.console[data-secondary="true"] .tile:nth-child(2){display:none}.graph{display:block;width:100%;height:145px}.periods{display:flex;gap:6px;flex-wrap:wrap}.periods button[aria-pressed=true]{font-weight:bold;outline:1px solid currentColor}.key{display:inline-block;margin:4px 14px 0 0}.key::before{content:"";display:inline-block;width:16px;height:3px;margin:0 6px 3px 0;background:var(--ink)}.insights p{line-height:1.55}.insights h3{margin-bottom:3px;font-size:1rem}.insights section{margin:12px 0}nav{flex-wrap:wrap}nav button{padding-inline:6px}.console button:focus-visible{outline:2px solid white}
+    .console{--accent:#fac381;background:radial-gradient(ellipse at top,#344247,#15232a 75%);color:#eff7f4;padding:18px;border-radius:22px;margin-top:16px}.console small{color:#c0cfd1}.console[data-phase="defrost"]{--accent:#90d3fa}.console[data-phase="ahs"]{--accent:#d9b6ff}.console header{justify-content:space-between}.dial{width:152px;height:152px;border-radius:50%;border:4px solid #51636a;border-top-color:var(--accent);border-right-color:var(--accent);margin:14px auto;display:grid;align-content:center;justify-items:center;gap:4px}.dial strong{font-size:35px;font-variant-numeric:tabular-nums}.console .source{display:block;color:var(--accent);background:transparent;padding:0;text-align:left}.console .grid{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #506066;padding-top:10px;gap:4px}.console .tile{border:0;background:transparent;padding:4px;box-shadow:none}.console .tile strong{font-size:19px}.console .tile button{color:inherit}.console .tile:first-child{display:none}.console[data-secondary="true"] .tile:first-child{display:block}.console[data-secondary="true"] .tile:nth-child(2){display:none}.graph{display:block;width:100%;height:145px}.periods{display:flex;gap:6px;flex-wrap:wrap}.periods button[aria-pressed=true]{font-weight:bold;outline:1px solid currentColor}.key{display:inline-block;margin:4px 14px 0 0}.key::before{content:"";display:inline-block;width:16px;height:3px;margin:0 6px 3px 0;background:var(--ink)}.insights p{line-height:1.55}.insights h3{margin-bottom:3px;font-size:1rem}.insights section{margin:12px 0}nav{flex-wrap:wrap}nav button{padding-inline:6px}.console button:focus-visible{outline:2px solid white}
     </style><main><header><button id="menu" aria-label="Meniu Home Assistant">☰</button><h1>Controller PDC</h1></header>
-    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="settings">Parametri</button><button data-page="diagnostics">Diagnostic</button><button data-page="learning">Învățare</button></nav><div id="home"><section class="console"><div class="source" id="source"></div><small id="details"></small><div class="dial"><small id="dial-label"></small><strong id="dial-value"></strong><small id="dial-mode"></small></div>
-    <div class="grid"></div></section><section class="surface" id="house" hidden><details><summary>Temperatura casei · <span id="house-mean"></span></summary><small id="house-count"></small><div id="house-list"></div></details></section><div class="row"><span>Energie electrică totală<small id="meter-label" style="display:block"></small></span><button id="meter-value" title="Detalii contor"></button></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="insights" hidden><h2>Ce a învățat pompa</h2><p id="quality"></p><section class="surface" id="chart"><h3>Evoluția temperaturilor</h3><div class="periods"><button>6 h</button><button>24 h</button><button>48 h</button></div><canvas class="graph" aria-label="Temperaturi istorice în grade Celsius"></canvas><div><span class="key" style="--ink:#d28d22">Țintă</span><span class="key" style="--ink:#da704b">Tur</span><span class="key" style="--ink:#3babb0">Retur</span></div><small id="chart-note"></small></section><div id="findings"></div><details><summary>Pe ce se bazează?</summary><p>Comparația folosește ore în regim de încălzire, la exterior apropiat (±2 °C). Pentru abaterea turului contează și ținta, debitul și frecvența. Estimarea pentru casă compară aceeași combinație de senzori și temperaturi de pornire apropiate. Minimul este de trei intervale complete. Media orei și valorile trecute nu garantează evoluția următoare.</p></details></section><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><label class="filter"><input type="checkbox" id="editable" checked>Doar parametri reglabili în acest catalog</label><div id="groups"></div></section><p id="status" role="status"></p></main>
-    <dialog aria-labelledby="edit-title"><h2 id="edit-title"></h2><p id="explain"></p><label></label><p class="muted" id="hint"></p><p id="preview" aria-live="polite"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
+    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="settings">Parametri</button><button data-page="diagnostics">Diagnostic</button><button data-page="learning">Învățare</button></nav><div id="home"><section class="console"><button type="button" class="source" id="source" data-setup="pump" title="Modifică numele pompei"></button><small id="details"></small><div class="dial"><small id="dial-label"></small><strong id="dial-value"></strong><small id="dial-mode"></small></div>
+    <div class="grid"></div></section><section class="surface" id="house" hidden><details><summary>Temperatura casei · <span id="house-mean"></span></summary><small id="house-count"></small><div id="house-list"></div></details></section><div class="row"><span>Energie electrică totală<small id="meter-label" style="display:block"></small></span><button id="meter-value" title="Detalii contor"></button></div><div class="setup-actions"><button data-setup="temperature">Adaugă senzor interior</button> <button data-setup="meter">Configurează contorul</button></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="insights" hidden><h2>Ce a învățat pompa</h2><p id="quality"></p><section class="surface" id="chart"><h3>Evoluția temperaturilor</h3><div class="periods"><button>6 h</button><button>24 h</button><button>48 h</button></div><canvas class="graph" aria-label="Temperaturi istorice în grade Celsius"></canvas><div><span class="key" style="--ink:#d28d22">Țintă</span><span class="key" style="--ink:#da704b">Tur</span><span class="key" style="--ink:#3babb0">Retur</span></div><small id="chart-note"></small></section><div id="findings"></div><details><summary>Pe ce se bazează?</summary><p>Comparația folosește ore în regim de încălzire, la exterior apropiat (±2 °C). Pentru abaterea turului contează și ținta, debitul și frecvența. Estimarea pentru casă compară aceeași combinație de senzori și temperaturi de pornire apropiate. Minimul este de trei intervale complete. Media orei și valorile trecute nu garantează evoluția următoare.</p></details></section><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><label class="filter"><input type="checkbox" id="editable" checked>Doar parametri reglabili în acest catalog</label><div id="groups"></div></section><p id="status" role="status"></p></main>
+    <dialog id="setup"><form><h2></h2><label id="choice-label"></label><select id="choice"></select><label id="name-label" for="custom-name"></label><input id="custom-name" maxlength="80"><p role="status"></p><div class="foot"><button type="button" id="close-setup">Renunță</button><button type="submit">Salvează</button></div></form></dialog>
+    <dialog id="editor" aria-labelledby="edit-title"><h2 id="edit-title"></h2><p id="explain"></p><label></label><p class="muted" id="hint"></p><p id="preview" aria-live="polite"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
     this.$ = selector => this.shadowRoot.querySelector(selector);
-    for(const [key,title] of Object.entries({goal:"Tur cerut",flow:"Tur măsurat",back:"Retur",delta:"Diferență tur–retur",outside:"Exterior",freq:"Compresor"})){
+    for(const [key,title] of Object.entries({goal:"Tur cerut",flow:"Tur măsurat",back:"Retur",delta:"Diferență tur–retur (ΔT)",outside:"Exterior",freq:"Compresor",indoor:"Temperatură interioară"})){
       const tile=document.createElement("section");tile.className="surface tile";
       tile.innerHTML='<small></small><strong></strong>';tile.firstChild.textContent=title;tile.lastChild.id=key;this.$(".grid").append(tile);
     }
@@ -63,6 +64,11 @@ class HyundaiPanel extends HTMLElement {
       row.lastChild.setAttribute("aria-describedby",help.id);
       row.lastChild.setAttribute("aria-label","Modifică: "+labels[key]);row.lastChild.id="edit-"+key;row.lastChild.onclick=()=>this.edit(key);this.$(".controls").append(row);
     }
+    for (const button of this.shadowRoot.querySelectorAll("[data-setup]")) {
+      button.onclick = () => this.openSetup(button.dataset.setup);
+    }
+    this.$("#close-setup").onclick = () => this.$("#setup").close();
+    this.$("#setup form").onsubmit = event => { event.preventDefault(); this.saveSetup(); };
     this.hours=6;
     for(const button of this.shadowRoot.querySelectorAll(".periods button")){
       button.onclick=()=>{this.hours=parseInt(button.textContent);this.renderLearning(true);};
@@ -84,8 +90,61 @@ class HyundaiPanel extends HTMLElement {
       button.onclick=()=>this.moreInfo(this.id(key));
     }
     this.$("#menu").onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
-    this.$("#cancel").onclick=()=>this.$("dialog").close();
+    this.$("#cancel").onclick=()=>this.$("#editor").close();
     this.$("#apply").onclick=()=>this.apply();
+  }
+  openSetup(kind) {
+    const dlg = this.$("#setup"), config = this._panel.config;
+    const choice = this.$("#choice"), name = this.$("#custom-name");
+    const isPump = kind === "pump", isMeter = kind === "meter";
+    this.setupKind = kind;
+    dlg.querySelector("h2").textContent = isPump ? "Numele pompei" : isMeter ? "Contor de energie" : "Adaugă senzor interior";
+    dlg.querySelector("p").textContent = "";
+    choice.hidden = this.$("#choice-label").hidden = isPump;
+    choice.required = kind === "temperature";
+    this.$("#choice-label").htmlFor = "choice";
+    this.$("#choice-label").textContent = isMeter ? "Sursa energiei electrice" : "Temperatura măsurată";
+    choice.replaceChildren(new Option(isMeter ? "Contorul 3DS Modbus" : "Alege senzorul sau termostatul", ""));
+    if (!isPump) {
+      for (const [id, state] of Object.entries(this._hass.states).sort(([a],[b]) => a.localeCompare(b))) {
+        const unit = state.attributes.unit_of_measurement;
+        const eligible = isMeter ? id.startsWith("sensor.") && ["Wh","kWh","MWh"].includes(unit)
+          : id !== config.mean && !Object.hasOwn(config.temperatures || {}, id) &&
+            (id.startsWith("climate.") || (id.startsWith("sensor.") && ["°C","°F","K"].includes(unit)));
+        if (eligible || (isMeter && id === config.meter)) choice.add(new Option(state.attributes.friendly_name || id, id));
+      }
+      if (isMeter && config.meter && ![...choice.options].some(o => o.value === config.meter)) choice.add(new Option(config.meter, config.meter));
+      choice.value = isMeter ? config.meter || "" : "";
+    }
+    name.hidden = this.$("#name-label").hidden = isMeter;
+    name.required = !isMeter;
+    this.$("#name-label").textContent = isPump ? "Marcă și putere nominală" : "Nume afișat";
+    name.placeholder = isPump ? "De exemplu, Hyundai 6 kW" : "De exemplu, Living";
+    name.value = isPump ? config.pump_name || "Hyundai" : "";
+    dlg.showModal();
+  }
+  async saveSetup() {
+    const dlg = this.$("#setup"), form = dlg.querySelector("form");
+    const submit = form.querySelector("[type=submit]");
+    if (submit.disabled || !form.reportValidity()) return;
+    const kind = this.setupKind, choice = this.$("#choice").value, name = this.$("#custom-name").value.trim();
+    const payload = kind === "meter" ? (choice ? {meter: choice} : {}) :
+      kind === "pump" ? {pump_name: name} : {source: choice, name};
+    const endpoint = "config/config_entries/options/flow";
+    submit.disabled = true;
+    try {
+      const flow = await this._hass.callApi("POST", endpoint, {handler: this._panel.config.entry_id});
+      if (flow.type !== "menu") throw new Error("Configurarea nu este disponibilă.");
+      const path = endpoint + "/" + flow.flow_id;
+      const step = await this._hass.callApi("POST", path, {next_step_id: kind});
+      if (step.step_id !== kind) throw new Error("Verifică versiunea integrării.");
+      const result = await this._hass.callApi("POST", path, payload);
+      if (result.type !== "create_entry") throw new Error("Verifică selecția și numele introdus.");
+      dlg.close();
+      window.location.reload();
+    } catch (error) {
+      dlg.querySelector("p").textContent = error.message || "Salvarea a eșuat. Verifică accesul de administrator.";
+    } finally { submit.disabled = false; }
   }
   navigate(page){
     this.page=page;
@@ -211,6 +270,7 @@ class HyundaiPanel extends HTMLElement {
     this.learningState=entity;
     const data=entity?.attributes?.insights||{};
     this.$("#quality").textContent=data.quality || (id?"Se așteaptă date locale.":"Învățarea este oprită sau senzorul este indisponibil.");
+    if(entity?.attributes?.last_sample) this.$("#quality").textContent += " Ultima citire: "+new Date(entity.attributes.last_sample*1000).toLocaleTimeString("ro-RO")+".";
     this.$("#chart").hidden=!entity;
     const root=this.$("#findings");root.replaceChildren();
     for(const [key,title] of Object.entries({gap:"Cum urmărește pompa ținta?",room:"Când ajunge casa la confort?",measured:"Cât a durat în trecut?",error:"Cât de exacte au fost estimările?",defrost:"Cât durează degivrarea?",drop:"Cu cât scade turul?",recovery:"Când revine turul?",curves:"Consum și confort pe reglaj"})){
@@ -255,8 +315,9 @@ class HyundaiPanel extends HTMLElement {
     meterButton.onclick=()=>this.moreInfo(meterId);
     const sources=Object.entries(config.temperatures || {});
     this.$("#house").hidden=!sources.length;
-    if(!sources.length)return;
     const mean=states[config.mean];
+    this.$("#indoor").textContent = sources.length ? display(number(mean?.state),mean?.attributes?.unit_of_measurement || "°C") : "—";
+    if(!sources.length)return;
     this.$("#house-mean").textContent=display(number(mean?.state),mean?.attributes?.unit_of_measurement || "°C");
     this.$("#house-count").textContent=(mean?.attributes?.valid_sources ?? "—")+" din "+sources.length+" surse în medie";
     const list=this.$("#house-list");
@@ -296,8 +357,8 @@ class HyundaiPanel extends HTMLElement {
     const signals=[["compressor","Compresor PDC"],["ahs","Cerere sursă auxiliară"],["defrost","Degivrare"]];
     const active=signals.filter(([k])=>this.state(k)==="on").map(([,s])=>s);
     const missing=signals.filter(([k])=>!["on","off"].includes(this.state(k))).map(([,s])=>s);
-    txt("source",active.join(" · ") || (missing.length?"Stare incompletă":"Compresor oprit · fără cerere auxiliară"));
-    txt("details",missing.length?"Semnal indisponibil: "+missing.join(", "):"Semnale raportate de controllerul Hyundai");
+    txt("source",this._panel.config.pump_name || "Hyundai");
+    txt("details",[...active, ...(missing.length ? ["Semnal indisponibil: "+missing.join(", ")] : active.length ? [] : ["Compresor oprit"])].join(" · "));
     for(const key of Object.keys(labels)){
       const btn=this.$("#edit-"+key),s=this.state(key);
       const reason=this.lockReason(key);
@@ -311,7 +372,7 @@ class HyundaiPanel extends HTMLElement {
     this.key=key;this.original=this.state(key);
     const setting=serviceSettings.get(key);
     const numeric=key==="manual" || !!setting, el=document.createElement(numeric?"input":"select");
-    this.$("dialog h2").textContent=setting?.title??labels[key];el.setAttribute("aria-label",setting?.title??labels[key]);
+    this.$("#editor h2").textContent=setting?.title??labels[key];el.setAttribute("aria-label",setting?.title??labels[key]);
     if(numeric){
       const [min,max,step,unit]=this.bounds(key);el.type="number";el.min=min;el.max=max;el.step=step;el.required=true;el.value=Number(this.original);
       this.$("#hint").textContent="Valoare curentă: "+display(number(this.original),unit)+". "+(setting?"Meniu "+setting.menu+" · ":"")+"Interval "+min+"…"+max+" "+unit+" · pas "+step+".";
@@ -329,12 +390,12 @@ class HyundaiPanel extends HTMLElement {
       this.$("#preview").textContent=!valid?"Alege o valoare din interval, respectând pasul permis.":changed?format(this.original)+" → "+format(el.value):"";
     };
     el.oninput=preview;el.onchange=preview;preview();
-    this.$("dialog label").replaceChildren(el);this.$("dialog").showModal();
+    this.$("#editor label").replaceChildren(el);this.$("#editor").showModal();
   }
   async apply(){
-    const key=this.key,el=this.$("dialog label").firstChild,value=el.value;
+    const key=this.key,el=this.$("#editor label").firstChild,value=el.value;
     if(this.busy||!el.reportValidity())return;
-    this.$("dialog").close();const report=s=>this.$("#status").textContent=s;
+    this.$("#editor").close();const report=s=>this.$("#status").textContent=s;
     if(!this.allowed(key)||this.original!==this.state(key)){report("Starea pompei s-a schimbat. Redeschide comanda.");return;}
     if((key==="manual" || serviceSettings.has(key)) ? !this.validNumber(key,value) : !this.options(key).includes(value)){report("Valoare în afara opțiunilor disponibile.");return;}
     const id=this.id(key);let domain=fields[key][0],action,data={entity_id:id};

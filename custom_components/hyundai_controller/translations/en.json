@@ -35,7 +35,8 @@
           "temperature": "Add a temperature",
           "rename": "Rename a source",
           "remove": "Remove a source from the average",
-          "learning": "Local learning"
+          "learning": "Local learning",
+          "pump": "Heat pump name"
         }
       },
       "meter": {
@@ -72,6 +73,12 @@
         "data": {
           "learning": "Local learning",
           "comfort": "Comfort target (°C)"
+        }
+      },
+      "pump": {
+        "title": "Heat pump name",
+        "data": {
+          "pump_name": "Brand and rated output (kW)"
         }
       }
     },
