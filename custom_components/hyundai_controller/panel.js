@@ -1,3 +1,4 @@
+import { catalog } from "./catalog-0.2.0.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
@@ -13,6 +14,11 @@ const usable = state => state != null && !["","unknown","unavailable"].includes(
 const number = state => usable(state) && Number.isFinite(Number(state)) ? Number(state) : null;
 const display = (value, unit) => value === null ? "—" : value.toLocaleString("ro-RO",{maximumFractionDigits:1})+" "+unit;
 
+const serviceSettings = new Map(catalog.filter(item => item.range).map(item => [item.key, item]));
+const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const aligned = (value, base, step) => Math.abs((value-base)/step-Math.round((value-base)/step)) < 0.000001;
+for (const item of serviceSettings.values()) fields[item.key] = [item.domain, item.key];
+
 class HyundaiPanel extends HTMLElement {
   constructor() {
     super();
@@ -24,9 +30,10 @@ class HyundaiPanel extends HTMLElement {
     .surface{padding:16px}.source{font-size:19px;font-weight:650;margin-bottom:7px}.muted,small{color:var(--secondary-text-color)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.tile{padding:14px}.tile strong{display:block;margin-top:7px;font-size:23px}
     .row{justify-content:space-between;min-height:54px}.row+.row{border-top:1px solid var(--divider-color,#ddd)}button,select,input{font:inherit;color:inherit}button{border:0;border-radius:10px;padding:10px 12px;color:var(--primary-color,#05769a);background:var(--secondary-background-color,#eee);cursor:pointer}button:disabled{opacity:.55;cursor:default}
     dialog{color:inherit;max-width:min(360px,85vw);width:100%;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:#0007}input,select{box-sizing:border-box;width:100%;padding:10px;background:var(--card-background-color,white);border:1px solid var(--divider-color,#888);border-radius:7px}.foot{justify-content:flex-end;margin-top:16px}#status{min-height:1.4em} @media(max-width:500px){.grid{grid-template-columns:repeat(2,1fr)}}
+    nav{display:flex;gap:4px;margin:18px 0;background:var(--secondary-background-color,#eee);border-radius:12px;padding:4px}nav button{flex:1;background:transparent;color:inherit}nav button[aria-pressed=true]{background:var(--card-background-color,white);font-weight:650}summary{cursor:pointer;padding:14px 0;font-weight:650}details{margin:8px 0}details.surface{padding:0 12px}.item-text{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}.item-text small{display:block}.row button{flex-shrink:0}.reading{max-width:45%;overflow-wrap:anywhere;text-align:right}.catalog input{margin:6px 0 12px}.curve-line{font-variant-numeric:tabular-nums;padding-bottom:12px}#status:empty{display:none}.tile button{font:inherit;color:inherit;background:transparent;padding:0;text-align:left;width:100%}.tile button:focus-visible{outline:2px solid var(--primary-color)}[hidden]{display:none!important}
     </style><main><header><button id="menu" aria-label="Meniu Home Assistant">☰</button><h1>Controller PDC</h1></header>
-    <h2>Instalație</h2><section class="surface"><div class="source" id="source"></div><small id="details"></small></section>
-    <div class="grid"></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section><p id="status" role="status"></p></main>
+    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="settings">Parametri</button><button data-page="diagnostics">Diagnostic</button></nav><div id="home"><h2>Instalație</h2><section class="surface"><div class="source" id="source"></div><small id="details"></small></section>
+    <div class="grid"></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section class="catalog" hidden><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><div id="groups"></div></section><p id="status" role="status"></p></main>
     <dialog><h2></h2><label></label><p class="muted" id="hint"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
     this.$ = selector => this.shadowRoot.querySelector(selector);
     for(const [key,title] of Object.entries({goal:"Tur cerut",flow:"Tur măsurat",back:"Retur",delta:"Diferență tur–retur",outside:"Exterior",freq:"Compresor"})){
@@ -37,25 +44,121 @@ class HyundaiPanel extends HTMLElement {
       const row=document.createElement("div");row.className="row";row.innerHTML="<span></span><button></button>";
       row.firstChild.textContent=labels[key];row.lastChild.id="edit-"+key;row.lastChild.onclick=()=>this.edit(key);this.$(".controls").append(row);
     }
+    this.page="home";
+    this.values=new Map();
+    for(const button of this.shadowRoot.querySelectorAll("nav button")){
+      button.onclick=()=>this.navigate(button.dataset.page);
+      button.setAttribute("aria-pressed", String(button.dataset.page==="home"));
+    }
+    this.$("#search").oninput=()=>this.buildCatalog();
+    for(const key of ["flow","back","outside","freq"]){
+      const tile=this.$("#"+key).parentElement;
+      const button=document.createElement("button");
+      button.title="Detalii și istoric";
+      button.append(...Array.from(tile.childNodes));
+      tile.append(button);
+      button.onclick=()=>this.moreInfo(this.id(key));
+    }
     this.$("#menu").onclick=()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
     this.$("#cancel").onclick=()=>this.$("dialog").close();
     this.$("#apply").onclick=()=>this.apply();
   }
-  set panel(value){this._panel=value;this.refresh();}
-  set hass(value){this._hass=value;this.refresh();}
+  navigate(page){
+    this.page=page;
+    this.$("#home").hidden=page!=="home";
+    this.$(".catalog").hidden=page==="home";
+    for(const button of this.shadowRoot.querySelectorAll("nav button"))
+      button.setAttribute("aria-pressed",String(button.dataset.page===page));
+    this.$("#search").value="";
+    this.buildCatalog();
+  }
+  moreInfo(entityId){
+    if(this._hass?.states[entityId])
+      this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId},bubbles:true,composed:true}));
+  }
+  catalogId(item){return item.domain+"."+this._panel.config.prefix+"_"+item.key;}
+  buildCatalog(){
+    const root=this.$("#groups");
+    root.replaceChildren();
+    this.values.clear();
+    if(this.page==="home" || !this._panel?.config?.prefix || !this._hass)return;
+    const search=normalize(this.$("#search").value.trim()), groups=new Map();
+    for(const item of catalog){
+      if(item.tab!==this.page || !this._hass.states[this.catalogId(item)])continue;
+      if(search && !normalize([item.title,item.key,item.menu,item.register,item.group].join(" ")).includes(search))continue;
+      if(!groups.has(item.group)){
+        const box=document.createElement("details");
+        box.className="surface";box.open=!!search;
+        const summary=document.createElement("summary");summary.textContent=item.group;box.append(summary);root.append(box);
+        if(item.group==="Curbă meteo · încălzire"){
+          const line=document.createElement("p");line.className="curve-line";line.id="curve-points";
+          box.append(line);
+        }
+        groups.set(item.group,box);
+      }
+      const box=groups.get(item.group),row=document.createElement("div");
+      row.className="row";
+      const text=document.createElement("span");text.className="item-text";text.textContent=item.title;
+      const info=document.createElement("small");
+      info.textContent=[item.menu&&"Meniu "+item.menu,item.register!=null&&"Reg. "+item.register].filter(Boolean).join(" · ");
+      text.append(info);
+      const interactive=item.range || this.page==="diagnostics";
+      const value=document.createElement(interactive?"button":"span");value.className="reading";
+      if(interactive)value.onclick=()=>item.range?this.edit(item.key):this.moreInfo(this.catalogId(item));
+      row.append(text,value);box.append(row);this.values.set(item,value);
+    }
+    if(!groups.size)root.textContent="Nicio entitate găsită.";
+    this.refreshCatalog();
+  }
+  refreshCatalog(){
+    const points=this.$("#curve-points");
+    if(points){
+      const pair=(x,y)=>display(number(this.state(x)),"°C")+" afară → "+display(number(this.state(y)),"°C")+" pe tur";
+      points.textContent=[pair("t4h1","t1seth1"),pair("t4h2","t1seth2")].join("  /  ");
+    }
+    for(const [item,node] of this.values){
+      const state=this._hass.states[this.catalogId(item)];
+      const raw=state?.state,unit=state?.attributes?.unit_of_measurement||"";
+      const value=number(raw);
+      const label=value!==null?display(value,unit).trim():!usable(raw)?"—":raw==="on"?"Activ":raw==="off"?"Oprit":raw;
+      if(node.textContent!==label)node.textContent=label;
+      if(item.range)node.disabled=!!this.busy||!this.allowed(item.key);
+    }
+  }
+  bounds(key){
+    const item=serviceSettings.get(key);
+    if(!item){const [lo,hi]=this.limits();return [lo,hi,1,"°C"];}
+    const [min,max,step,unit]=item.range;
+    const attrs=this.entity(key)?.attributes||{};
+    const lo=number(attrs.min),hi=number(attrs.max);
+    if(attrs.unit_of_measurement!==unit)return [null,null,step,unit];
+    return [lo===null?min:Math.max(lo,min),hi===null?max:Math.min(hi,max),step,unit];
+  }
+  validNumber(key,value){
+    const v=number(value),[lo,hi,step]=this.bounds(key);
+    if(v===null || lo===null || hi===null || v<lo || v>hi)return false;
+    const definition=serviceSettings.get(key);
+    if(!aligned(v,definition?.range[0]??lo,step))return false;
+    const attrs=this.entity(key)?.attributes||{},entityStep=number(attrs.step);
+    return !entityStep || aligned(v,number(attrs.min)??lo,entityStep);
+  }
+  set panel(value){const changed=this._panel?.config?.prefix!==value?.config?.prefix;this._panel=value;if(changed && this.page!=="home")this.buildCatalog();this.refresh();}
+  set hass(value){const first=!this._hass;this._hass=value;if(first && this.page!=="home")this.buildCatalog();this.refresh();}
   id(key){const [domain,suffix]=fields[key];return domain+"."+this._panel.config.prefix+"_"+suffix;}
   entity(key){return this._hass.states[this.id(key)];}
   state(key){return this.entity(key)?.state;}
   limits(){return ["min","max"].map(key=>number(this.state(key)));}
   options(key){
     if(key==="weather")return ["on","off"];
-    if(key==="mode")return (this.entity(key)?.attributes.options || []).filter(x=>Object.hasOwn(translate,x));
+    const inputOptions=this.entity(key)?.attributes.options;
+    if(key==="mode")return (Array.isArray(inputOptions)?inputOptions:[]).filter(x=>Object.hasOwn(translate,x));
     if(key==="curve")return Array.from({length:9},(_,i)=>String(i+1));
     return [];
   }
   allowed(key){
     if(!usable(this.state(key)))return false;
     const [low,high]=this.limits();
+    if(serviceSettings.has(key)){const [lo,hi]=this.bounds(key);return number(this.state(key))!==null && lo!==null && hi!==null && lo<=hi;}
     if(key==="manual")return this.state("mode")==="Heat" && this.state("weather")==="off" && low!==null && high!==null && low<=high;
     if(key==="curve")return this.state("mode")==="Heat" && this.state("weather")==="on";
     if(key==="weather")return this.state("mode")==="Heat" && ["on","off"].includes(this.state(key));
@@ -63,6 +166,7 @@ class HyundaiPanel extends HTMLElement {
   }
   refresh(){
     if(!this._hass || !this._panel?.config?.prefix)return;
+    if(this.page!=="home")this.refreshCatalog();
     const n=k=>number(this.state(k)), txt=(id,v)=>{this.$("#"+id).textContent=v;};
     const weather=this.state("weather"), [low,high]=this.limits();
     const target=weather==="on"?n("calculated"):weather==="off"?n("manual"):null;
@@ -84,11 +188,12 @@ class HyundaiPanel extends HTMLElement {
   edit(key){
     if(this.busy||!this.allowed(key))return;
     this.key=key;this.original=this.state(key);
-    const numeric=key==="manual", el=document.createElement(numeric?"input":"select");
-    this.$("dialog h2").textContent=labels[key];el.setAttribute("aria-label",labels[key]);
+    const setting=serviceSettings.get(key);
+    const numeric=key==="manual" || !!setting, el=document.createElement(numeric?"input":"select");
+    this.$("dialog h2").textContent=setting?.title??labels[key];el.setAttribute("aria-label",setting?.title??labels[key]);
     if(numeric){
-      const [min,max]=this.limits();el.type="number";el.min=min;el.max=max;el.step=1;el.required=true;el.value=Number(this.original);
-      this.$("#hint").textContent="Interval raportat de pompă: "+min+"–"+max+" °C.";
+      const [min,max,step,unit]=this.bounds(key);el.type="number";el.min=min;el.max=max;el.step=step;el.required=true;el.value=Number(this.original);
+      this.$("#hint").textContent="Valoare curentă: "+display(number(this.original),unit)+". "+(setting?"Meniu "+setting.menu+" · ":"")+"Interval "+min+"…"+max+" "+unit+" · pas "+step+".";
     }else{
       for(const value of this.options(key))el.add(new Option(translate[value]??value,value));
       el.value=key==="curve"?String(Number(this.original)):this.original;
@@ -101,8 +206,7 @@ class HyundaiPanel extends HTMLElement {
     if(this.busy||!el.reportValidity())return;
     this.$("dialog").close();const report=s=>this.$("#status").textContent=s;
     if(!this.allowed(key)||this.original!==this.state(key)){report("Starea pompei s-a schimbat. Redeschide comanda.");return;}
-    const [low,high]=this.limits();
-    if(key==="manual" ? (!Number.isInteger(number(value))||Number(value)<low||Number(value)>high) : !this.options(key).includes(value)){report("Valoare în afara opțiunilor disponibile.");return;}
+    if((key==="manual" || serviceSettings.has(key)) ? !this.validNumber(key,value) : !this.options(key).includes(value)){report("Valoare în afara opțiunilor disponibile.");return;}
     const id=this.id(key);let domain=fields[key][0],action,data={entity_id:id};
     if(domain==="number"){action="set_value";data.value=Number(value);}
     if(domain==="select"){action="select_option";data.option=value;}

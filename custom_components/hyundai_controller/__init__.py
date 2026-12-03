@@ -5,12 +5,13 @@ from homeassistant.components.http import StaticPathConfig
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.1.0.js"
+MODULE = "/hyundai_controller/panel-0.2.0.js"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
-        StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True)
+        StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.2.0.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 

@@ -13,3 +13,12 @@ Panou Home Assistant pentru pompe de căldură Hyundai cu modul ESPHome 3DStar. 
 ## Compatibilitate
 
 Versiune de test pentru entitățile publicate de configurația 3DStar Hyundai. Comenzile de temperatură și curbă vizează zona 1 în modul Heat. Comenzile folosesc permisiunile utilizatorului Home Assistant. Verificarea pe echipament fizic este în curs.
+
+## Versiunea 0.2.0
+
+- **Acasă** păstrează comenzile zonei 1. Atinge turul, returul, temperatura exterioară sau frecvența pentru detaliile și istoricul disponibile în Home Assistant.
+- **Parametri** grupează setările pe funcții. Caută după descriere, sufixul entității, numărul de meniu Hyundai sau registru. În secțiunea curbei de încălzire vezi ambele perechi exterior–tur și poți modifica punctele individual.
+- **Diagnostic** afișează senzorii și stările disponibile pe modul, inclusiv debitul, energia, frecvența solicitată, erorile și ieșirile auxiliare. COP-ul cumulativ este etichetat separat.
+- Catalogul cuprinde 213 definiții. Panoul prezintă entitățile existente pe instalația configurată. Pentru 47 de setări numerice există intervale de editare documentate. Editarea folosește unitatea entității, limitele și pasul. Restul intrărilor din catalog sunt afișate pentru consultare.
+
+Surse pentru parametri: [configurația 3DStar](https://3dstar.ro/integrare_pompa_de_caldura_prin_modbus_in_home_assistant) și tabelele Hyundai [pagina 52](https://www.sibotherm.com/wp-content/uploads/Hyundai-parametri-setari-1.pdf), [pagina 53](https://www.sibotherm.com/wp-content/uploads/Hyundai-parametri-setari-2.pdf), [pagina 54](https://www.sibotherm.com/wp-content/uploads/Hyundai-parametri-setari-3.pdf).
