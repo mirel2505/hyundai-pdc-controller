@@ -1,4 +1,4 @@
-import { catalog } from "./catalog-0.5.0-beta.1.js";
+import { catalog } from "./catalog-0.5.0.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
