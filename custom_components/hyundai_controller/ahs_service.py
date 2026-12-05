@@ -3,7 +3,7 @@ import asyncio
 import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
-from .ahs import Transition, MIN, AHS, HEAT, WEATHER, CURVE, MANUAL, MODE, DEFROST, OUT, MAX, BOILER
+from .ahs import Transition, MIN, AHS, HEAT, MODE, DEFROST, OUT, MAX
 
 DOMAIN="hyundai_controller"
 STATUS="sensor.homeheat_control_ahs_transition"
@@ -14,14 +14,14 @@ def register(hass, prefix):
     task=None
     def resolve():
         roots=[i.removeprefix("sensor.").removesuffix("_ch_flow_temp") for i in hass.states.async_entity_ids("sensor") if i.endswith("_ariston_ch_flow_temp")]
-        if len(roots)!=1: raise HomeAssistantError("Asociere Ariston indisponibilă sau ambiguă")
-        root=roots[0]
+        root=roots[0] if len(roots)==1 else None
         def boiler(suffix, domain):
+            if root is None: return None
             matches=[i for i in hass.states.async_entity_ids(domain) if i.endswith(root+"_"+suffix)]
             return matches[0] if len(matches)==1 else None
-        ids={k:f"number.{prefix}_{k}" for k in (MIN,AHS,CURVE,MANUAL,MAX)}
-        ids.update({k:f"switch.{prefix}_{k}" for k in (HEAT,WEATHER)})
-        ids.update({MODE:f"select.{prefix}_{MODE}",DEFROST:f"binary_sensor.{prefix}_{DEFROST}",OUT:f"sensor.{prefix}_{OUT}",BOILER:boiler("automatic_thermoregulation","switch"),"flame":boiler("is_flame_on","binary_sensor"),"heat_request":boiler("ch_heat_request_1","binary_sensor"),"ahs_signal":f"binary_sensor.{prefix}_load_output_auxiliary_heat_source","compressor":f"binary_sensor.{prefix}_compressor_running"})
+        ids={k:f"number.{prefix}_{k}" for k in (MIN,AHS,MAX)}
+        ids[HEAT]=f"switch.{prefix}_{HEAT}"
+        ids.update({MODE:f"select.{prefix}_{MODE}",DEFROST:f"binary_sensor.{prefix}_{DEFROST}",OUT:f"sensor.{prefix}_{OUT}","flame":boiler("is_flame_on","binary_sensor"),"heat_request":boiler("ch_heat_request_1","binary_sensor"),"ahs_signal":f"binary_sensor.{prefix}_load_output_auxiliary_heat_source","compressor":f"binary_sensor.{prefix}_compressor_running"})
         return ids
 
     async def handle(call):
@@ -41,12 +41,13 @@ def register(hass, prefix):
         def publish(state,message):
             hass.states.async_set(STATUS,state,{"friendly_name":"HomeHeat · comutare AHS","message":message,"mode":call.data["mode"],"t4hmin":read(MIN),"ahs":read(AHS),"heating":read(HEAT)})
         async def write(k,v):
+            if k not in (MIN,AHS,HEAT) or (k==HEAT and v!="on"):
+                raise HomeAssistantError("Comandă nepermisă în AHS")
             entity_id=ids.get(k)
             if not entity_id: raise HomeAssistantError("Entitate indisponibilă: "+k)
             domain=entity_id.split(".")[0]
-            if domain=="number": service,data="set_value",{"value":v}
-            elif domain=="switch": service,data=("turn_on" if v=="on" else "turn_off"),{}
-            else: raise HomeAssistantError("Comandă nepermisă")
+            if k in (MIN,AHS): service,data="set_value",{"value":v}
+            else: service,data="turn_on",{}
             await hass.services.async_call(domain,service,{"entity_id":entity_id,**data},blocking=True,context=call.context)
         async def run():
             try: await Transition(read,write,publish).run(call.data["mode"],call.data["threshold"])

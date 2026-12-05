@@ -51,27 +51,30 @@ class Transition:
 
     def snapshot(self):
         r=self.read
-        values={k:r(k) for k in (MIN,AHS,HEAT,WEATHER,CURVE,MANUAL,BOILER)}
-        for k in (MIN,AHS,CURVE,MANUAL): values[k]=numeric(values[k])
+        values={k:r(k) for k in (MIN,AHS,HEAT)}
+        for k in (MIN,AHS): values[k]=numeric(values[k])
         if values[MIN] is None or values[AHS] is None: raise ValueError("Praguri indisponibile")
-        if values[WEATHER] not in ("on","off") or values[BOILER] not in ("on","off"): raise ValueError("Compensare meteo indisponibilă")
-        if values[CURVE if values[WEATHER]=="on" else MANUAL] is None: raise ValueError("Reglajul Hyundai activ indisponibil")
         return values
 
     async def set(self,key,value,timeout=45):
+        if key not in (MIN,AHS,HEAT) or (key==HEAT and value!="on"):
+            raise ValueError("Comandă interzisă în comutarea AHS")
         if equal(self.read(key),value): return
-        await asyncio.wait_for(self.write(key,value),timeout=15)
+        try:
+            await asyncio.wait_for(self.write(key,value),timeout=45)
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"Serviciul HA nu a răspuns în 45 s: {key} → {value}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"Serviciul HA a eșuat: {key} → {value}: {type(exc).__name__}: {exc}") from exc
         for _ in range(timeout):
             if equal(self.read(key),value): return
             await self.sleep(1)
-        if not equal(self.read(key),value): raise TimeoutError("Comandă neconfirmată: "+key)
+        if not equal(self.read(key),value): raise TimeoutError(f"Scriere neconfirmată în 45 s: {key} → {value}; citit {self.read(key)}")
 
-    def verify(self,target,weather,initial,boiler,require_on=False):
+    def verify(self,target,require_on=False):
         r=self.read
-        if not all(equal(r(k),target) for k in (MIN,AHS)): raise ValueError("Praguri diferite sau neconfirmate")
-        if r(MODE)!="Heat" or r(WEATHER)!=weather or r(BOILER)!=boiler: raise ValueError("Regim termic modificat în timpul comutării")
-        key=CURVE if weather=="on" else MANUAL
-        if initial[key] is not None and not equal(r(key),initial[key]): raise ValueError("Reglaj Hyundai schimbat în timpul comutării")
+        if not all(equal(r(k),target) for k in (MIN,AHS)): raise ValueError(f"Praguri neconfirmate: 3.4={r(MIN)}, 7.6={r(AHS)}, cerut={target}")
+        if r(MODE)!="Heat": raise ValueError("Modul Heat nu mai este activ")
         if require_on and r(HEAT)!="on": raise ValueError("Încălzire Hyundai neconfirmată")
 
     async def run(self,mode,threshold):
@@ -82,14 +85,7 @@ class Transition:
             initial=self.snapshot()
             target,ops=plan(mode,threshold,initial[MIN],initial[AHS])
             self.safety(target,mode)
-            weather="on" if mode=="weather" else initial[WEATHER]
-            boiler="on" if mode=="weather" else "off" if mode=="gas" else initial[BOILER]
-            for k,v in [(BOILER,boiler),(WEATHER,weather)]:
-                if not equal(self.read(k),v):
-                    self.safety(target,mode)
-                    attempted.append(k)
-                    self.publish("applying","Compensare: "+k)
-                    await self.set(k,v,240 if k==BOILER else 45)
+            # Source selection never changes temperature, curve or AUTO/manual.
             for k,v in ops:
                 self.safety(target,mode)
                 attempted.append(k)
@@ -99,15 +95,15 @@ class Transition:
             self.publish("applying","Stabilizare 15 secunde")
             await self.sleep(15)
             self.safety(target,mode)
-            self.verify(target,weather,initial,boiler)
+            self.verify(target)
             if self.read(HEAT)=="off":
                 self.publish("applying","Reactivare încălzire Hyundai")
                 await self.set(HEAT,"on")
             await self.sleep(10)
             self.safety(target,mode)
-            self.verify(target,weather,initial,boiler,True)
+            self.verify(target,True)
         except Exception as exc:
-            message="Comutare neconfirmată: "+str(exc)
+            message="Comutare neconfirmată: "+(str(exc) or type(exc).__name__)
             # Never restore an originally incoherent pair. If recovery is unsafe,
             # report exact live values and stop rather than forcing equipment.
             if initial and attempted:
@@ -120,18 +116,16 @@ class Transition:
                         self.safety(old,"weather")
                         await self.set(k,v)
                         await self.sleep(5)
-                    for k in (WEATHER,BOILER):
-                        if k in attempted: await self.set(k,initial[k],240 if k==BOILER else 45)
                     await self.sleep(15)
                     self.safety(old,"weather")
-                    self.verify(old,initial[WEATHER],initial,initial[BOILER])
+                    self.verify(old)
                     if initial[HEAT]=="on" and self.read(HEAT)=="off": await self.set(HEAT,"on")
                     message+=" · Configurație inițială restaurată"
                 except Exception as rollback_error:
                     message+=" · Revenire neconfirmată: "+str(rollback_error)
-            self.publish("error",message)
+            self.publish("error",message+f" · 3.4={self.read(MIN)} · 7.6={self.read(AHS)} · Încălzire={self.read(HEAT)}")
             return
-        self.publish("configured","Praguri egale și Hyundai ON. Controlerul gestionează sursa.")
+        self.publish("configured","Praguri egale și Hyundai ON. Reglajele meteo/manual nu au fost comandate. Controlerul gestionează sursa.")
         if mode=="weather": return
         for _ in range(600):
             if not all(equal(self.read(k),target) for k in (MIN,AHS)) or self.read(HEAT)!="on":

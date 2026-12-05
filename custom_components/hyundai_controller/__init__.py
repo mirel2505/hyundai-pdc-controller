@@ -8,13 +8,13 @@ from .ahs_service import register
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.5.1.js"
+MODULE = "/hyundai_controller/panel-0.5.2.js"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
-        StaticPathConfig("/hyundai_controller/catalog-0.5.1.js", str(Path(__file__).with_name("catalog.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.5.2.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 

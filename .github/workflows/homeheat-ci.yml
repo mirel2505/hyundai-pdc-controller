@@ -45,7 +45,7 @@ jobs:
   release:
     name: Publish HomeHeat Control release
     needs: [models, mobile]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development/homeheat-control' && github.event.head_commit.message == 'Publish HomeHeat Control v0.5.1 after CI'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development/homeheat-control' && github.event.head_commit.message == 'Publish HomeHeat Control v0.5.2 after CI'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -54,15 +54,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Publish v0.5.1
+      - name: Publish v0.5.2
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          test "$(python -c 'import json;print(json.load(open("custom_components/hyundai_controller/manifest.json"))["version"])')" = "0.5.1"
-          if gh release view v0.5.1 >/dev/null 2>&1; then
+          test "$(python -c 'import json;print(json.load(open("custom_components/hyundai_controller/manifest.json"))["version"])')" = "0.5.2"
+          if gh release view v0.5.2 >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite."
             exit 1
           fi
-          gh release create v0.5.1 --target "$GITHUB_SHA" --latest --title "HomeHeat Control v0.5.1" --notes-file RELEASE-0.5.1.md
+          gh release create v0.5.2 --target "$GITHUB_SHA" --latest --title "HomeHeat Control v0.5.2" --notes-file RELEASE-0.5.2.md

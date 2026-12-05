@@ -1,4 +1,4 @@
-import { catalog } from "./catalog-0.5.1.js";
+import { catalog } from "./catalog-0.5.2.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
@@ -245,10 +245,11 @@ class HyundaiPanel extends HTMLElement {
     const dial=this.$(".console .dial");
     const dialAllowed=!this.busy&&!this.transitionBusy()&&this.allowed("manual");
     dial.setAttribute("aria-disabled",String(!dialAllowed));dial.tabIndex=dialAllowed?0:-1;
-    set("pdc-preserved","Configurație Hyundai păstrată la comutarea manuală: "+(pweather==="on"?"curba "+(number(this.state("curve"))??"—"):pweather==="off"?"tur fix "+display(number(this.state("manual")),"°C"):"indisponibilă"));
+    set("pdc-preserved","Reglaje independente · Hyundai: "+(pweather==="on"?"curba "+(number(this.state("curve"))??"—"):pweather==="off"?"tur fix "+display(number(this.state("manual")),"°C"):"indisponibilă")+" · Ariston: "+(weather==="on"?"AUTO":weather==="off"?"manual":"indisponibil"));
     const min=number(this.state("t4hmin")),a=number(this.state("ambient_temperature_trigger_for_ahs"));
     const source=this.state("ahs")==="on"?"Cerere Ariston":this.state("compressor")==="on"?"Compresor Hyundai activ":"Așteptare / tranziție";
-    set("ahs-state",source+" · T4HMIN "+display(min,"°C")+" · Prag AHS "+display(a,"°C"));
+    const actual=min===null||a===null?"Necunoscut":min!==a?"Praguri diferite":a===10?"Centrală":a===-15?"PDC":"Automat";
+    set("ahs-state","Configurat: "+actual+" · "+source+" · 3.4 "+display(min,"°C")+" · 7.6 "+display(a,"°C"));
     if(!this.ahsInitialized&&min!==null&&min===a){
       this.$("#ahs-mode").value=a===10?"gas":a===-15?"pdc":"weather";
       if(a!==10&&a!==-15)this.$("#ahs-threshold").value=a;
@@ -269,7 +270,6 @@ class HyundaiPanel extends HTMLElement {
       if(!this.$("#ahs-threshold").value.trim())throw Error("Introdu pragul automat.");
       const operations=planAhs(mode,outside,Number(this.$("#ahs-threshold").value),min,a);
       if(operations.some(op=>!this.validNumber(op.key,String(op.value))))throw Error("Limitele raportate de Hyundai nu permit această comandă.");
-      if(!root||!["on","off"].includes(weather)||!["on","off"].includes(pweather))throw Error("Stările compensării meteo nu sunt disponibile.");
       if(this.state("mode")!=="Heat")throw Error("AHS se configurează numai în modul încălzire.");
       if(this.state("defrost")!=="off")throw Error("Degivrare activă sau indisponibilă.");
       if(!["on","off"].includes(heat))throw Error("Starea încălzirii zonei 1 este indisponibilă.");
@@ -277,7 +277,7 @@ class HyundaiPanel extends HTMLElement {
       if(ceiling===null||outside>=ceiling||(mode==="weather"?Number(this.$("#ahs-threshold").value):mode==="gas"?10:-15)>=ceiling)throw Error("Limită T4HMAX indisponibilă sau depășită.");
     }catch(e){reason=e.message;}
     this.$("#ahs-apply").disabled=!!this.busy||running||!!reason;
-    set("ahs-note",reason||(min!==a?"Atenție: praguri diferite. Alege sursa și confirmă sincronizarea.":"Hyundai rămâne ON. Compresorul și AHS sunt gestionate de controler."));
+    set("ahs-note",reason||(min!==a?"Atenție: praguri diferite. Alege sursa și confirmă sincronizarea.":"Hyundai rămâne ON. Comutarea nu schimbă niciun reglaj manual sau meteo."));
     if(this.page==="learning"){
       const area=this.$("#learning-boiler"),model=this._hass.states[this._panel.config.learning_entity]?.attributes?.system_insights;
       area.replaceChildren();
@@ -351,7 +351,7 @@ class HyundaiPanel extends HTMLElement {
     if(this.busy||this.$("#ahs-apply").disabled)return;
     const mode=this.$("#ahs-mode").value,threshold=Number(this.$("#ahs-threshold").value);
     const report=t=>{this.$("#status").textContent=t;};
-    if(!window.confirm("Aplici "+this.$("#ahs-mode").selectedOptions[0].textContent+"? Hyundai rămâne ON."))return;
+    if(!window.confirm("Aplici "+this.$("#ahs-mode").selectedOptions[0].textContent+"? Hyundai rămâne ON. Curbele, AUTO/manual și turul nu se modifică."))return;
     this.busy=true;this.refreshHomeHeat();
     try{
       await this._hass.callService("hyundai_controller","select_heat_source",{mode,threshold});

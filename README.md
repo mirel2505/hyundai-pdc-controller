@@ -79,3 +79,7 @@ Curba Ariston se stabilește manual la centrală; din interfață se controleaz�
 ## 0.5.1 — remediere AHS
 
 Selector grafic și comutare serializată în backend, independentă de telefon. Preia ordinea, pauzele, confirmările și protecțiile din scriptul verificat de utilizator. Pragurile diferite pot fi sincronizate explicit; încălzirea Hyundai este reactivată numai după verificările de siguranță. Starea de configurare este distinctă de funcționarea efectivă. Cadranele separă ținta manuală și turul efectiv; actualizările externe depind de raportarea integrărilor native Ariston/3DS. Nu se scriu automat temperaturile din controler. Validarea fizică rămâne necesară.
+
+## 0.5.2 — comutare independentă
+
+Înlocuiește comportamentul AUTO al versiunilor precedente: selectorul sursei nu comandă compensarea meteo, curbele, decalarea sau țintele niciunei surse. Singurele scrieri permise sunt 3.4, 7.6 și reactivarea zonei 1 pe ON. Ariston NET indisponibil nu mai împiedică aplicarea pragurilor. Confirmarea funcționării rămâne distinctă de aplicarea configurației. Testele simulează cele șase tranziții în toate cele patru combinații AUTO/manual, recuperarea pragurilor diferite și protecțiile. Validarea pe echipament rămâne necesară.

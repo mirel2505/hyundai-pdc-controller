@@ -47,3 +47,49 @@ class TestAhs(unittest.IsolatedAsyncioTestCase):
         await t.run("pdc",-5)
         self.assertNotIn((m.HEAT,"on"),w)
         self.assertEqual(r[-1][0],"error")
+
+    async def test_all_transitions_preserve_independent_regulation(self):
+        for start in (-15,-5,10):
+            for mode,target in (("pdc",-15),("weather",-5),("gas",10)):
+                if start==target: continue
+                for pweather in ("on","off"):
+                    for bweather in ("on","off"):
+                        with self.subTest(start=start,target=target,pdc=pweather,boiler=bweather):
+                            t,s,w,r=self.fixture({m.MIN:start,m.AHS:start,m.WEATHER:pweather,m.BOILER:bweather,m.CURVE:3,m.MANUAL:37,"boiler_target":42,"boiler_offset":-2})
+                            before={k:s[k] for k in (m.WEATHER,m.BOILER,m.CURVE,m.MANUAL,"boiler_target","boiler_offset")}
+                            await t.run(mode,-5)
+                            self.assertEqual((s[m.MIN],s[m.AHS],s[m.HEAT]),(target,target,"on"))
+                            self.assertEqual({k:s[k] for k in before},before)
+                            self.assertEqual(set(k for k,v in w),{m.MIN,m.AHS,m.HEAT})
+                            self.assertTrue(all(v=="on" for k,v in w if k==m.HEAT))
+                            self.assertIn(r[-1][0],("configured","confirmed"))
+
+    async def test_ariston_and_meteo_unavailable_do_not_block(self):
+        t,s,w,r=self.fixture({m.WEATHER:None,m.BOILER:None,m.CURVE:None,m.MANUAL:None,"flame":None,"heat_request":None})
+        await t.run("pdc",-5)
+        self.assertEqual((s[m.MIN],s[m.AHS],s[m.HEAT]),(-15,-15,"on"))
+        self.assertEqual(r[-1][0],"configured")
+
+    async def test_repair_mismatch_to_each_mode(self):
+        for mode,target in (("pdc",-15),("weather",-5),("gas",10)):
+            t,s,w,r=self.fixture({m.MIN:10,m.AHS:-5})
+            await t.run(mode,-5)
+            self.assertEqual((s[m.MIN],s[m.AHS],s[m.HEAT]),(target,target,"on"))
+
+    async def test_turn_on_only_after_both_registers_match(self):
+        t,s,w,r=self.fixture()
+        original=t.write
+        async def write(k,v):
+            if k==m.HEAT:
+                self.assertEqual((s[m.MIN],s[m.AHS]),(10,10))
+            await original(k,v)
+            if k in (m.MIN,m.AHS): s[m.HEAT]="off"
+        t.write=write
+        await t.run("gas",-5)
+        self.assertEqual(s[m.HEAT],"on")
+
+    async def test_write_guard(self):
+        t,s,w,r=self.fixture()
+        for k,v in [(m.WEATHER,"on"),(m.BOILER,"off"),(m.MANUAL,40),(m.HEAT,"off")]:
+            with self.assertRaises(ValueError): await t.set(k,v)
+        self.assertEqual(w,[])
