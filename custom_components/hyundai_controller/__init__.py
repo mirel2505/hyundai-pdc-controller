@@ -4,16 +4,17 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
+from .ahs_service import register
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.5.0.js"
+MODULE = "/hyundai_controller/panel-0.5.1.js"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
-        StaticPathConfig("/hyundai_controller/catalog-0.5.0.js", str(Path(__file__).with_name("catalog.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.5.1.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 
@@ -30,6 +31,7 @@ async def async_setup_entry(hass, entry):
         hass, PATH, "hyundai-pdc-panel", sidebar_title="HomeHeat Control",
         sidebar_icon="mdi:heat-pump", module_url=MODULE, config=config,
     )
+    entry.async_on_unload(register(hass, config["prefix"]))
     return True
 
 

@@ -7,9 +7,9 @@ const catalog=new Function(fs.readFileSync(path.join(dir,"catalog.js"),"utf8").r
 const code=fs.readFileSync(path.join(dir,"panel.js"),"utf8").replace(/^import[^\n]*\n/,"");
 const {planAhs,HyundaiPanel}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel};")(catalog,class {},{get:()=>true});
 test("AHS uses tested thresholds and safe ordering",()=>{
-  assert.deepEqual(planAhs("gas",4,-5,-5,-5),[{key:"t4hmin",value:10},{key:"ambient_temperature_trigger_for_ahs",value:10}]);
-  assert.deepEqual(planAhs("weather",4,-5,10,10),[{key:"ambient_temperature_trigger_for_ahs",value:-5},{key:"t4hmin",value:-5}]);
-  assert.deepEqual(planAhs("pdc",4,-5,10,10),[{key:"ambient_temperature_trigger_for_ahs",value:-15},{key:"t4hmin",value:-15}]);
+  assert.deepEqual(planAhs("gas",4,-5,-5,-5),[{key:"ambient_temperature_trigger_for_ahs",value:10},{key:"t4hmin",value:10}]);
+  assert.deepEqual(planAhs("weather",4,-5,10,10),[{key:"t4hmin",value:-5},{key:"ambient_temperature_trigger_for_ahs",value:-5}]);
+  assert.deepEqual(planAhs("pdc",4,-5,10,10),[{key:"t4hmin",value:-15},{key:"ambient_temperature_trigger_for_ahs",value:-15}]);
   assert.deepEqual(planAhs("weather",4,-5,-5,-5),[]);
 });
 test("unavailable and unsupported conditions fail closed",()=>{
@@ -52,20 +52,11 @@ test("Ariston dial only edits manual target and curve is distinct from offset",(
   assert.ok(panel.boilerControl("offset"));
   assert.equal(panel.boilerControl("curve"),null);
 });
-test("manual AHS and return to PDC do not write curve or manual temperature",async()=>{
-  const panel=Object.create(HyundaiPanel.prototype);
-  const nodes={"#ahs-apply":{disabled:false},"#ahs-mode":{value:"gas",selectedOptions:[{textContent:"manual"}]},"#ahs-threshold":{value:"-5"},"#ahs-note":{},"#status":{}};
-  const states={outside:"4",t4hmin:"-5",ambient_temperature_trigger_for_ahs:"-5",weather:"off",manual:"35",curve:"1"};
-  const calls=[];
-  panel.$=id=>nodes[id];panel.state=k=>states[k];panel.id=k=>k;panel.boilerId=()=>"boiler_weather";
-  panel.refreshHomeHeat=()=>{};panel.refresh=()=>{};panel.validNumber=()=>true;
-  panel.confirmedWrite=async(id,value)=>{calls.push([id,value]);states[id]=String(value);};
-  global.window={confirm:()=>true};
-  try{
-    await panel.applyAhs();
-    nodes["#ahs-mode"].value="pdc";
-    await panel.applyAhs();
-    assert.deepEqual(calls.map(x=>x[0]),["boiler_weather","t4hmin","ambient_temperature_trigger_for_ahs","ambient_temperature_trigger_for_ahs","t4hmin"]);
-    assert.equal(states.weather,"off");assert.equal(states.manual,"35");assert.equal(states.curve,"1");
-  }finally{delete global.window;}
+test("AHS delegates one explicit request to HA backend",async()=>{
+ const panel=Object.create(HyundaiPanel.prototype);
+ const nodes={"#ahs-apply":{disabled:false},"#ahs-mode":{value:"gas",selectedOptions:[{textContent:"manual"}]},"#ahs-threshold":{value:"-5"},"#status":{}};
+ const calls=[];panel.$=id=>nodes[id];panel.refreshHomeHeat=()=>{};panel.refresh=()=>{};
+ panel._hass={callService:async(...args)=>calls.push(args)};
+ global.window={confirm:()=>true};
+ try{await panel.applyAhs();assert.deepEqual(calls,[["hyundai_controller","select_heat_source",{mode:"gas",threshold:-5}]]);}finally{delete global.window;}
 });

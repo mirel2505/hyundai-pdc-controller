@@ -75,3 +75,7 @@ GitHub Actions verifică sintaxa Python, testele modelelor, logica AHS și inter
 ### Decizie finală pentru beta
 
 Curba Ariston se stabilește manual la centrală; din interfață se controlează AUTO și decalarea curbei. Comutarea AHS manuală folosește numai pragurile native validate, fără M1/M2. Versiunea beta se publică separat, după trecerea testelor, fără modificarea ramurii main și fără înlocuirea release-ului stabil.
+
+## 0.5.1 — remediere AHS
+
+Selector grafic și comutare serializată în backend, independentă de telefon. Preia ordinea, pauzele, confirmările și protecțiile din scriptul verificat de utilizator. Pragurile diferite pot fi sincronizate explicit; încălzirea Hyundai este reactivată numai după verificările de siguranță. Starea de configurare este distinctă de funcționarea efectivă. Cadranele separă ținta manuală și turul efectiv; actualizările externe depind de raportarea integrărilor native Ariston/3DS. Nu se scriu automat temperaturile din controler. Validarea fizică rămâne necesară.
