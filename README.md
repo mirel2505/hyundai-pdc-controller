@@ -83,3 +83,7 @@ Selector grafic și comutare serializată în backend, independentă de telefon.
 ## 0.5.2 — comutare independentă
 
 Înlocuiește comportamentul AUTO al versiunilor precedente: selectorul sursei nu comandă compensarea meteo, curbele, decalarea sau țintele niciunei surse. Singurele scrieri permise sunt 3.4, 7.6 și reactivarea zonei 1 pe ON. Ariston NET indisponibil nu mai împiedică aplicarea pragurilor. Confirmarea funcționării rămâne distinctă de aplicarea configurației. Testele simulează cele șase tranziții în toate cele patru combinații AUTO/manual, recuperarea pragurilor diferite și protecțiile. Validarea pe echipament rămâne necesară.
+
+## 0.5.3 — două carduri, cadrane manuale
+
+Acasă afișează numai cele două carduri, cu selectorul AHS integrat în Hyundai și confirmare directă. Cadranele folosesc intervalul raportat de echipament, pasul numeric și confirmarea explicită înainte de scriere. În AUTO glisorul este ascuns. Stările compresor/AHS și flacără sunt afișate prin simboluri. Setarea compensării meteo are stare de așteptare separată și apeluri cu timeout, fără blocarea întregii interfețe. Logica backend AHS din 0.5.2 rămâne neschimbată. Testele sunt simulate.

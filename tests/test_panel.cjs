@@ -5,7 +5,7 @@ const path=require("node:path");
 const dir=path.join(__dirname,"../custom_components/hyundai_controller");
 const catalog=new Function(fs.readFileSync(path.join(dir,"catalog.js"),"utf8").replace("export const catalog","const catalog")+"\nreturn catalog;")();
 const code=fs.readFileSync(path.join(dir,"panel.js"),"utf8").replace(/^import[^\n]*\n/,"");
-const {planAhs,HyundaiPanel}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel};")(catalog,class {},{get:()=>true});
+const {planAhs,HyundaiPanel,snapDial}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial};")(catalog,class {},{get:()=>true});
 test("AHS uses tested thresholds and safe ordering",()=>{
   assert.deepEqual(planAhs("gas",4,-5,-5,-5),[{key:"ambient_temperature_trigger_for_ahs",value:10},{key:"t4hmin",value:10}]);
   assert.deepEqual(planAhs("weather",4,-5,10,10),[{key:"t4hmin",value:-5},{key:"ambient_temperature_trigger_for_ahs",value:-5}]);
@@ -54,9 +54,15 @@ test("Ariston dial only edits manual target and curve is distinct from offset",(
 });
 test("AHS delegates one explicit request to HA backend",async()=>{
  const panel=Object.create(HyundaiPanel.prototype);
- const nodes={"#ahs-apply":{disabled:false},"#ahs-mode":{value:"gas",selectedOptions:[{textContent:"manual"}]},"#ahs-threshold":{value:"-5"},"#status":{}};
- const calls=[];panel.$=id=>nodes[id];panel.refreshHomeHeat=()=>{};panel.refresh=()=>{};
+ const nodes={"#ahs-threshold":{value:"-5"},"#status":{}};
+ const calls=[];panel.$=id=>nodes[id];panel.refresh=()=>{};panel.ahsReason=()=>"";panel.transitionBusy=()=>false;
  panel._hass={callService:async(...args)=>calls.push(args)};
- global.window={confirm:()=>true};
- try{await panel.applyAhs();assert.deepEqual(calls,[["hyundai_controller","select_heat_source",{mode:"gas",threshold:-5}]]);}finally{delete global.window;}
+ await panel.applyAhs("gas");assert.deepEqual(calls,[["hyundai_controller","select_heat_source",{mode:"gas",threshold:-5}]]);
+});
+test("dial clamps and aligns to actual device range",()=>{
+ assert.equal(snapDial(90,25,55,1),55);assert.equal(snapDial(2,23,45,1),23);assert.equal(snapDial(34.6,25,55,1),35);assert.equal(snapDial(28.7,23,45,.5),28.5);
+});
+test("weather pending clears after errors without global UI lock",async()=>{
+ const panel=Object.create(HyundaiPanel.prototype);panel.$=()=>({});panel.refresh=()=>{};panel.confirmedWrite=async()=>{assert.equal(panel.busy,undefined);throw Error("synthetic");};
+ await panel.writeWeather("pdc","switch.synthetic_weather","on","off");assert.equal(panel.weatherPending.pdc,undefined);assert.equal(panel.busy,undefined);
 });
