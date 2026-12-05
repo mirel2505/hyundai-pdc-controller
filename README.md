@@ -1,4 +1,4 @@
-# Controller PDC Hyundai
+# HomeHeat Control
 
 Panou Home Assistant pentru pompe de căldură Hyundai cu modul ESPHome 3DStar. Afișează temperaturile de tur și retur, frecvența compresorului, degivrarea și cererea sursei auxiliare. Pentru zona 1 permite selectarea modului, temperaturii manuale de tur și curbei meteo.
 
@@ -54,3 +54,8 @@ Integrarea citește entitățile deja disponibile în HA. Ascultă tranzițiile 
 Pentru o pompă aer-apă R32 recunoscută de 3DS, titlul adaugă capacitatea nominală din registrul 123 atunci când valoarea este între 4 și 30 kW. Un nume care include deja puterea se păstrează. Poți edita titlul atingându-l.
 
 În **Parametri → Senzori interiori** poți vedea toate sursele configurate, inclusiv cele indisponibile, poți adăuga senzori și poți elimina individual o sursă din medie. Eliminarea păstrează entitatea în Home Assistant. Pe ecranul principal rămâne media în cadran.
+
+
+## 0.5.0-beta.1 — dezvoltare, nu instalație validată
+
+Interfață Acasă cu două carduri, acces la Parametri/Diagnostic pentru fiecare sursă, configurarea AHS și învățarea în Setări. Identitatea domeniului și a entităților existente rămâne neschimbată. Ariston este detectat numai dacă există o singură centrală compatibilă în HA. Curba Ariston este marcată indisponibilă dacă API-ul nu o publică. Reglarea manuală a temperaturii se deschide din cadran doar când compensarea este oprită. Modurile AHS folosesc registrele native T4HMIN și T4_AHS_ON; comanda este explicită, cu confirmare și citire după scriere, fără a garanta activarea imediată. Manual: limita AHS +10 °C și limita PDC −15 °C fac imposibilă forțarea necondiționată prin registrele disponibile. Nu se trimite comanda în afara domeniului suportat. Nu sunt publicate entități private, date reale sau credențiale. Învățarea PDC este păstrată, iar Ariston este momentan afișat separat; modelul comun nu este încă validat.
