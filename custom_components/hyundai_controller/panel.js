@@ -61,11 +61,11 @@ class HyundaiPanel extends HTMLElement {
     nav{display:flex;gap:4px;margin:18px 0;background:var(--secondary-background-color,#eee);border-radius:12px;padding:4px}nav button{flex:1;background:transparent;color:inherit}nav button[aria-pressed=true]{background:var(--card-background-color,white);font-weight:650}summary{cursor:pointer;padding:14px 0;font-weight:650}details{margin:8px 0}details.surface{padding:0 12px}.item-text{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}.item-text small{display:block}.row button{flex-shrink:0}.reading{max-width:45%;overflow-wrap:anywhere;text-align:right}.catalog input{margin:6px 0 12px}.curve-line{font-variant-numeric:tabular-nums;padding-bottom:12px}#status:empty{display:none}.tile button{font:inherit;color:inherit;background:transparent;padding:0;text-align:left;width:100%}.tile button:focus-visible{outline:2px solid var(--primary-color)}[hidden]{display:none!important}
     .controls .row{padding-block:5px}.controls small{display:block;font-size:.81rem;line-height:1.35;margin-top:3px}.filter{display:flex;align-items:center;gap:8px;margin:6px 0 12px}.filter input{width:auto;margin:0}#preview{font-weight:600}dialog p{line-height:1.4}dialog{max-height:85vh;overflow:auto;box-sizing:border-box}
     .console{--accent:#fac381;background:radial-gradient(ellipse at top,#344247,#15232a 75%);color:#eff7f4;padding:18px;border-radius:22px;margin-top:16px}.console small{color:#c0cfd1}.console[data-phase="defrost"]{--accent:#90d3fa}.console[data-phase="ahs"]{--accent:#d9b6ff}.console header{justify-content:space-between}.dial{width:152px;height:152px;border-radius:50%;border:4px solid #51636a;border-top-color:var(--accent);border-right-color:var(--accent);margin:14px auto;display:grid;align-content:center;justify-items:center;gap:4px}.dial strong{font-size:35px;font-variant-numeric:tabular-nums}.console .source{display:block;color:var(--accent);background:transparent;padding:0;text-align:left}.console .grid{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #506066;padding-top:10px;gap:4px}.console .tile{border:0;background:transparent;padding:4px;box-shadow:none}.console .tile strong{font-size:19px}.console .tile button{color:inherit}.console .tile:first-child{display:none}.console[data-secondary="true"] .tile:first-child{display:block}.console[data-secondary="true"] .tile:nth-child(2){display:none}.graph{display:block;width:100%;height:145px}.periods{display:flex;gap:6px;flex-wrap:wrap}.periods button[aria-pressed=true]{font-weight:bold;outline:1px solid currentColor}.key{display:inline-block;margin:4px 14px 0 0}.key::before{content:"";display:inline-block;width:16px;height:3px;margin:0 6px 3px 0;background:var(--ink)}.insights p{line-height:1.55}.insights h3{margin-bottom:3px;font-size:1rem}.insights section{margin:12px 0}nav{flex-wrap:wrap}nav button{padding-inline:6px}.console button:focus-visible{outline:2px solid white}
-    #house{margin-bottom:18px}#house h2{margin-top:0}#house-list .row>span{min-width:0;overflow-wrap:anywhere;flex:1}.boiler{--accent:#f3a979}.boiler .grid .tile:first-child{display:block}.boiler .dial{color:inherit;background:transparent;padding:0}.dial[role=button]{cursor:pointer}.console .row button{color:#eef8f7;background:#40545c}.console .row button:disabled{opacity:.55}.console .dial:disabled{opacity:1;cursor:default}#ahs-card h2{margin-bottom:6px}#ahs-note{font-size:.85rem}#boiler-settings-list .row{gap:8px}#boiler-settings-list button{white-space:normal;text-align:right}#hub h2{margin-top:18px}</style><main><header><button id="menu" aria-label="Meniu Home Assistant">☰</button><h1>HomeHeat Control</h1></header>
-    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="hub">Setări</button></nav><div id="home"><section class="surface" id="ahs-card"><h2 style="margin-top:0">Sursă de căldură · AHS</h2><p id="ahs-state" aria-live="polite"></p><label for="ahs-mode">Mod AHS</label><select id="ahs-mode"><option value="weather">AHS cu compensare meteo</option><option value="gas">AHS manual · centrală</option><option value="pdc">AHS manual · pompă de căldură</option></select><button id="ahs-apply" style="margin-top:10px">Aplică modul</button><p class="muted" id="ahs-note"></p></section><section class="console"><button type="button" class="source" id="source" data-setup="pump" title="Modifică numele pompei"></button><small id="details"></small><div class="dial"><small id="dial-label"></small><strong id="dial-value"></strong><small id="dial-mode"></small></div>
+    #status:not(:empty){position:sticky;bottom:8px;z-index:5;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#888);border-radius:12px;padding:12px;box-shadow:0 3px 14px #0002;overflow-wrap:anywhere}#ahs-card select{min-height:44px}#ahs-card button{min-height:44px;width:100%}.console .row{flex-wrap:wrap;gap:6px}.console .row button{min-height:44px;flex:1;white-space:normal}.console .dial[aria-disabled=true]{cursor:default}.console .dial[aria-disabled=false],.boiler .dial:enabled{outline:2px solid #ffffff38;outline-offset:3px}#house{margin-bottom:18px}#house h2{margin-top:0}#house-list .row>span{min-width:0;overflow-wrap:anywhere;flex:1}.boiler{--accent:#f3a979}.boiler .grid .tile:first-child{display:block}.boiler .dial{color:inherit;background:transparent;padding:0}.dial[role=button]{cursor:pointer}.console .row button{color:#eef8f7;background:#40545c}.console .row button:disabled{opacity:.55}.console .dial:disabled{opacity:1;cursor:default}#ahs-card h2{margin-bottom:6px}#ahs-note{font-size:.85rem}#boiler-settings-list .row{gap:8px}#boiler-settings-list button{white-space:normal;text-align:right}#hub h2{margin-top:18px}</style><main><header><button id="menu" aria-label="Meniu Home Assistant">☰</button><h1>HomeHeat Control</h1></header>
+    <nav aria-label="Secțiuni"><button data-page="home">Acasă</button><button data-page="hub">Setări</button></nav><div id="home"><section class="surface" id="ahs-card"><h2 style="margin-top:0">Sursă de căldură · AHS</h2><p id="ahs-state" aria-live="polite"></p><label for="ahs-mode">Mod AHS</label><select id="ahs-mode"><optgroup label="AHS cu compensare meteo"><option value="weather">Automat · prag exterior</option></optgroup><optgroup label="AHS manual"><option value="gas">Manual · centrală</option><option value="pdc">Manual · pompă de căldură</option></optgroup></select><button id="ahs-apply" style="margin-top:10px">Aplică modul</button><small id="pdc-preserved" style="display:block;margin-top:8px"></small><p class="muted" id="ahs-note"></p></section><section class="console"><button type="button" class="source" id="source" data-setup="pump" title="Modifică numele pompei"></button><small id="details"></small><div class="dial"><small id="dial-label"></small><strong id="dial-value"></strong><small id="dial-mode"></small></div>
     <div class="grid"></div><div class="row"><button id="heat-weather">Compensare meteo</button><button id="heat-curve">Curba</button></div></section><section class="console boiler" id="boiler"><div class="source">Ariston Genus One+ WiFi</div><small id="boiler-state"></small><button class="dial" id="boiler-dial" type="button"><small>Tur cerut</small><strong id="boiler-goal">—</strong><small id="boiler-mode"></small></button><div class="grid" id="boiler-grid"></div><div class="row"><button id="boiler-weather">Compensare meteo</button><button id="boiler-curve">Curba</button></div><div class="row" id="boiler-offset-row"><span>Decalare curbă</span><button id="boiler-offset">—</button></div><small id="boiler-note"></small></section><div class="row"><span>Energie electrică totală<small id="meter-label" style="display:block"></small></span><button id="meter-value" title="Detalii contor"></button></div><div class="setup-actions"><button data-setup="meter">Configurează contorul</button></div><h2>Comenzi · zona 1</h2><section class="surface controls"></section></div><section id="hub" hidden><h2>Setări</h2><div class="surface"><h2>Hyundai Monobloc 6 kW</h2><div class="row"><button data-go="settings">Parametri</button><button data-go="diagnostics">Diagnostic</button></div><h2>Ariston Genus One+ WiFi</h2><div class="row"><button data-go="boiler-settings">Parametri</button><button data-go="boiler-diagnostics">Diagnostic</button></div><h2>Configurare AHS</h2><div class="row"><label for="ahs-threshold">Prag automat (°C)</label><input id="ahs-threshold" type="number" min="-15" max="10" step="1" value="-5" style="max-width:100px"></div><small>Pragul este aplicat numai după confirmarea modului AHS meteo de pe Acasă.</small><h2>Învățare</h2><button data-go="learning">Analiza sistemului</button></div></section><section id="boiler-settings" hidden><h2 id="boiler-settings-title"></h2><p class="muted">Entități expuse de integrarea Ariston NET. Setările neexpuse nu sunt simulate.</p><div id="boiler-settings-list" class="surface"></div></section><section class="insights" hidden><h2>Învățare · sistem termic</h2><p class="muted">Observații locale separate pe surse; nu se compară orele de tranziție și nu se comandă echipamentele din model.</p><div id="learning-boiler" class="surface"></div><p id="quality"></p><section class="surface" id="chart"><h3>Evoluția temperaturilor</h3><div class="periods"><button>6 h</button><button>24 h</button><button>48 h</button></div><canvas class="graph" aria-label="Temperaturi istorice în grade Celsius"></canvas><div><span class="key" style="--ink:#d28d22">Țintă</span><span class="key" style="--ink:#da704b">Tur</span><span class="key" style="--ink:#3babb0">Retur</span></div><small id="chart-note"></small></section><div id="findings"></div><details><summary>Pe ce se bazează?</summary><p>Comparația folosește ore în regim de încălzire, la exterior apropiat (±2 °C). Pentru abaterea turului contează și ținta, debitul și frecvența. Estimarea pentru casă compară aceeași combinație de senzori și temperaturi de pornire apropiate. Minimul este de trei intervale complete. Media orei și valorile trecute nu garantează evoluția următoare.</p></details></section><section class="catalog" hidden><section id="house" class="surface" hidden><h2>Senzori interiori</h2><small id="house-count"></small><div id="house-list"></div><button data-setup="temperature">Adaugă senzor interior</button></section><label for="search">Caută după denumire, cod sau registru</label><input id="search" type="search" placeholder="De exemplu: tur, AHS, 7.6"><label class="filter"><input type="checkbox" id="editable">Doar parametri reglabili în acest catalog</label><div id="groups"></div></section><p id="status" role="status"></p></main>
     <dialog id="setup"><form><h2></h2><label id="choice-label"></label><select id="choice"></select><label id="name-label" for="custom-name"></label><input id="custom-name" maxlength="80"><p role="status"></p><div class="foot"><button type="button" id="close-setup">Renunță</button><button type="submit">Salvează</button></div></form></dialog>
-    <dialog id="editor" aria-labelledby="edit-title"><h2 id="edit-title"></h2><p id="explain"></p><label></label><p class="muted" id="hint"></p><p id="preview" aria-live="polite"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
+    <dialog id="boiler-editor" aria-labelledby="boiler-edit-title"><form><h2 id="boiler-edit-title"></h2><p id="boiler-edit-hint" class="muted"></p><label for="boiler-edit-value">Valoare nouă</label><div id="boiler-edit-input"></div><p id="boiler-edit-preview" aria-live="polite"></p><div class="foot"><button id="boiler-edit-cancel" type="button">Renunță</button><button id="boiler-edit-apply" type="submit">Aplică</button></div></form></dialog><dialog id="editor" aria-labelledby="edit-title"><h2 id="edit-title"></h2><p id="explain"></p><label></label><p class="muted" id="hint"></p><p id="preview" aria-live="polite"></p><div class="foot"><button id="cancel">Renunță</button><button id="apply">Aplică</button></div></dialog>`;
     this.$ = selector => this.shadowRoot.querySelector(selector);
     for(const [key,title] of Object.entries({goal:"Tur cerut",flow:"Tur măsurat",back:"Retur",delta:"Diferență tur–retur (ΔT)",outside:"Exterior",freq:"Compresor",indoor:"Temperatură interioară"})){
       const tile=document.createElement("section");tile.className="surface tile";
@@ -118,10 +118,12 @@ class HyundaiPanel extends HTMLElement {
     dial.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();this.edit("manual");}};
     this.$("#heat-weather").onclick=()=>this.edit("weather");
     this.$("#heat-curve").onclick=()=>this.edit("curve");
-    this.$("#boiler-dial").onclick=()=>{if(!this.$("#boiler-dial").disabled)this.moreInfo(this.boilerId("heating_flow_temperature_1","number"));};
-    this.$("#boiler-weather").onclick=()=>this.moreInfo(this.boilerId("automatic_thermoregulation","switch"));
-    this.$("#boiler-offset").onclick=()=>this.moreInfo(this.boilerId("heating_flow_offset_1","number"));
-    this.$("#boiler-curve").onclick=()=>this.moreInfo(this.boilerCurveId());
+    this.$("#boiler-dial").onclick=()=>this.editBoiler("target");
+    this.$("#boiler-weather").onclick=()=>this.editBoiler("weather");
+    this.$("#boiler-offset").onclick=()=>this.editBoiler("offset");
+    this.$("#boiler-curve").onclick=()=>this.editBoiler("curve");
+    this.$("#boiler-edit-cancel").onclick=()=>this.$("#boiler-editor").close();
+    this.$("#boiler-editor form").onsubmit=e=>{e.preventDefault();this.applyBoiler();};
     this.$("#ahs-apply").onclick=()=>this.applyAhs();
     const controls=this.$(".controls"),heading=controls.previousElementSibling;
     this.$("#hub .surface").prepend(heading,controls);
@@ -133,6 +135,60 @@ class HyundaiPanel extends HTMLElement {
       const small=document.createElement("small");small.textContent=label;
       const strong=document.createElement("strong");strong.id="boiler-"+key;tile.append(small,strong);this.$("#boiler-grid").append(tile);
     }
+  }
+  boilerControl(key){
+    const weather=this.boilerState("automatic_thermoregulation","switch");
+    const id=key==="weather"?this.boilerId("automatic_thermoregulation","switch"):key==="target"?this.boilerId("heating_flow_temperature_1","number"):key==="offset"?this.boilerId("heating_flow_offset_1","number"):key==="curve"?this.boilerCurveId():null;
+    const entity=this._hass?.states?.[id];
+    if(!id||!usable(entity?.state)||key==="target"&&weather!=="off"||["offset","curve"].includes(key)&&weather!=="on")return null;
+    const domain=id.split(".")[0], attrs=entity.attributes||{};
+    if(domain==="number"){
+      const lo=number(attrs.min),hi=number(attrs.max),step=number(attrs.step);
+      if(lo===null||hi===null||step===null||step<=0||hi<lo)return null;
+      return {id,domain,state:entity.state,lo,hi,step};
+    }
+    const options=domain==="switch"?["on","off"]:domain==="select"&&Array.isArray(attrs.options)?attrs.options:[];
+    return options.includes(entity.state)?{id,domain,state:entity.state,options}:null;
+  }
+  boilerValueAllowed(control,value){
+    if(!control||value===""||value===null)return false;
+    if(control.domain==="number"){
+      const v=number(value);
+      return v!==null&&v>=control.lo&&v<=control.hi&&aligned(v,control.lo,control.step);
+    }
+    return control.options.includes(String(value));
+  }
+  editBoiler(key){
+    if(this.busy)return;
+    const control=this.boilerControl(key);if(!control)return;
+    const dialog=this.$("#boiler-editor"),el=document.createElement(control.domain==="number"?"input":"select");
+    this.boilerEdit={key,id:control.id,state:control.state};
+    this.$("#boiler-edit-title").textContent=({target:"Ariston · temperatură fixă",weather:"Ariston · compensare meteo",offset:"Ariston · decalarea curbei",curve:"Ariston · curba meteo"})[key];
+    if(control.domain==="number"){el.type="number";el.min=control.lo;el.max=control.hi;el.step=control.step;el.required=true;el.value=Number(control.state);}
+    else{for(const option of control.options)el.add(new Option(translate[option]||option,option));el.value=key==="weather"?(control.state==="on"?"off":"on"):control.state;}
+    el.id="boiler-edit-value";
+    this.$("#boiler-edit-input").replaceChildren(el);
+    this.$("#boiler-edit-hint").textContent="Se utilizează limitele și opțiunile raportate de integrarea Ariston.";
+    const preview=()=>{
+      const valid=this.boilerValueAllowed(control,el.value);
+      const changed=control.domain==="number"?Number(control.state)!==Number(el.value):control.state!==el.value;
+      this.$("#boiler-edit-apply").disabled=!valid||!changed;
+      this.$("#boiler-edit-preview").textContent=valid?(translate[control.state]||control.state)+" → "+(translate[el.value]||el.value):"Valoare neacceptată.";
+    };
+    el.oninput=preview;el.onchange=preview;preview();dialog.showModal();
+  }
+  async applyBoiler(){
+    if(this.busy||!this.boilerEdit)return;
+    const {key,id,state}=this.boilerEdit,control=this.boilerControl(key),el=this.$("#boiler-edit-value");
+    const status=this.$("#status");
+    if(!control||control.id!==id||control.state!==state||!el.reportValidity()||!this.boilerValueAllowed(control,el.value)){
+      this.$("#boiler-editor").close();status.textContent="Starea centralei s-a schimbat; redeschide comanda.";return;
+    }
+    const value=control.domain==="number"?Number(el.value):el.value;
+    this.$("#boiler-editor").close();this.busy=true;this.refresh();status.textContent="Se așteaptă confirmarea Ariston NET.";
+    try{await this.confirmedWrite(id,value,state);status.textContent="Valoarea este confirmată în Home Assistant.";}
+    catch(e){status.textContent="Comandă neconfirmată: "+e.message;}
+    finally{this.busy=false;this.refresh();}
   }
   boilerRoot(){
     const ids=Object.keys(this._hass?.states||{}).filter(id=>id.startsWith("sensor.")&&id.endsWith("_ariston_ch_flow_temp"));
@@ -162,14 +218,14 @@ class HyundaiPanel extends HTMLElement {
     for(const [key,unit] of [["ch_flow_temp","°C"],["ch_return_temp","°C"],["outside_temp","°C"],["heating_circuit_pressure","bar"],["signal_strength","%"]])set("boiler-"+key,display(n(key),unit));
     set("boiler-delta",display(n("ch_flow_temp")===null||n("ch_return_temp")===null?null:n("ch_flow_temp")-n("ch_return_temp"),"°C"));
     const curve=this.boilerCurveId(),curveValue=this._hass.states[curve]?.state;
-    this.$("#boiler-dial").disabled=this.busy||weather!=="off"||!usable(b("heating_flow_temperature_1","number"));
-    this.$("#boiler-weather").disabled=this.busy||!["on","off"].includes(weather);
+    this.$("#boiler-dial").disabled=!!this.busy||!this.boilerControl("target");
+    this.$("#boiler-weather").disabled=!!this.busy||!this.boilerControl("weather");
     this.$("#boiler-weather").textContent="Compensare meteo: "+(translate[weather]||"—");
     this.$("#boiler-curve").hidden=weather!=="on";
-    this.$("#boiler-curve").disabled=this.busy||!usable(curveValue);
+    this.$("#boiler-curve").disabled=!!this.busy||!this.boilerControl("curve");
     this.$("#boiler-curve").textContent=usable(curveValue)?"Curba "+curveValue:"Curba: neexpusă";
     this.$("#boiler-offset-row").hidden=weather!=="on";
-    this.$("#boiler-offset").disabled=this.busy||!usable(b("heating_flow_offset_1","number"));
+    this.$("#boiler-offset").disabled=!!this.busy||!this.boilerControl("offset");
     set("boiler-offset",display(number(b("heating_flow_offset_1","number")),"°C"));
     set("boiler-note",weather==="on"&&!curve?"Alege curba pe panoul fizic Ariston; API-ul actual nu o expune.":"Date Ariston NET; actualizarea poate întârzia.");
     const pweather=this.state("weather");
@@ -181,6 +237,7 @@ class HyundaiPanel extends HTMLElement {
     const dial=this.$(".console .dial");
     const dialAllowed=!this.busy&&this.allowed("manual");
     dial.setAttribute("aria-disabled",String(!dialAllowed));dial.tabIndex=dialAllowed?0:-1;
+    set("pdc-preserved","Configurație Hyundai păstrată la comutarea manuală: "+(pweather==="on"?"curba "+(number(this.state("curve"))??"—"):pweather==="off"?"tur fix "+display(number(this.state("manual")),"°C"):"indisponibilă"));
     const min=number(this.state("t4hmin")),a=number(this.state("ambient_temperature_trigger_for_ahs"));
     const source=this.state("ahs")==="on"?"Cerere Ariston":this.state("compressor")==="on"?"Compresor Hyundai activ":"Așteptare / tranziție";
     set("ahs-state",source+" · T4HMIN "+display(min,"°C")+" · Prag AHS "+display(a,"°C"));
@@ -240,22 +297,26 @@ class HyundaiPanel extends HTMLElement {
       node.disabled=!usable(s?.state);
     }
   }
-  async confirmedWrite(id,value){
+  async confirmedWrite(id,value,expected){
     const ha=this._hass,domain=id.split(".")[0];
     const current=await ha.callApi("GET","states/"+id);
     if(!usable(current?.state))throw Error("Entitate indisponibilă: "+id);
+    if(expected!==undefined&&current.state!==expected)throw Error("Valoarea a fost modificată între timp: "+id);
     if(domain==="number"&&(!Number.isFinite(value)||!Number.isFinite(Number(current.attributes.min))||!Number.isFinite(Number(current.attributes.max))||value<Number(current.attributes.min)||value>Number(current.attributes.max)))throw Error("Valoare neacceptată: "+id);
+    if(domain==="number"&&(!Number.isFinite(Number(current.attributes.step))||Number(current.attributes.step)<=0||!aligned(value,Number(current.attributes.min),Number(current.attributes.step))))throw Error("Pas numeric neacceptat: "+id);
     if(domain==="switch"&&!["on","off"].includes(value))throw Error("Stare invalidă.");
+    if(domain==="select"&&(!Array.isArray(current.attributes.options)||!current.attributes.options.includes(value)))throw Error("Opțiune invalidă.");
     if(String(current.state)===String(value)||(domain==="number"&&Number(current.state)===value))return;
     if(domain==="number")await ha.callService(domain,"set_value",{entity_id:id,value});
     else if(domain==="switch")await ha.callService(domain,value==="on"?"turn_on":"turn_off",{entity_id:id});
+    else if(domain==="select")await ha.callService(domain,"select_option",{entity_id:id,option:value});
     else throw Error("Tip de comandă nesuportat.");
     // Ariston NET may refresh slowly. Never issue the next threshold change until the write is observed.
-    const until=Date.now()+20000;
+    const until=Date.now()+(id.includes("_ariston_")?240000:20000);
     while(Date.now()<until){
       const s=await ha.callApi("GET","states/"+id);
       if(domain==="number"?Number(s.state)===value:s.state===value)return;
-      await new Promise(resolve=>setTimeout(resolve,1000));
+      await new Promise(resolve=>setTimeout(resolve,id.includes("_ariston_")?3000:1000));
     }
     throw Error("Comanda nu a fost confirmată în HA: "+id);
   }
@@ -265,6 +326,7 @@ class HyundaiPanel extends HTMLElement {
     const report=t=>{this.$("#ahs-note").textContent=t;this.$("#status").textContent=t;};
     if(!window.confirm("Aplici "+this.$("#ahs-mode").selectedOptions[0].textContent+"? Se modifică setările reale ale surselor de căldură."))return;
     this.busy=true;this.refreshHomeHeat();const done=[];
+    report("Aplicare AHS: aștept confirmarea fiecărei comenzi.");
     try{
       const operations=planAhs(mode,number(this.state("outside")),threshold,number(this.state("t4hmin")),number(this.state("ambient_temperature_trigger_for_ahs")));
       for(const op of operations)if(!this.validNumber(op.key,String(op.value)))throw Error("Prag în afara catalogului: "+op.key);

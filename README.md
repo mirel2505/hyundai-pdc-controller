@@ -67,3 +67,7 @@ Modelul de dezvoltare colectează separat orele complete PDC și AHS, exclude tr
 ## Verificare automată (ramura de dezvoltare)
 
 GitHub Actions verifică sintaxa Python, testele modelelor, logica AHS și interfața mobilă Chromium cu entități și comenzi complet simulate. Nu folosește un server Home Assistant real, tokenuri sau dispozitive. Comenzi locale: `python -m unittest discover -s tests -v`, `node --test tests/test_panel.cjs`; pentru testul grafic instalați Playwright 1.51.1 și Chromium și rulați `node tests/mobile.cjs`. Captura sintetică este păstrată 7 zile în artefactele CI. Nu este o validare a instalației fizice.
+
+### Limite și restaurare AHS
+
+În comutarea manuală spre centrală și în revenirea manuală spre PDC, codul nu modifică starea compensării Hyundai, curba sau temperatura fixă. Aceste valori rămân în controlerul fizic; nu sunt salvate într-un profil separat. AHS meteo activează explicit compensarea la ambele surse. Ariston are dialoguri de reglare pentru ținta manuală, AUTO și decalarea curbei; selectorul curbei este disponibil doar dacă o entitate reală raportează opțiunile/intervalul. Forțarea manuală în afara pragurilor native rămâne blocată; o comandă fizică M1/M2 ar necesita proiectare și verificare separată. Nicio comandă nu este executată automat de modelul de învățare.

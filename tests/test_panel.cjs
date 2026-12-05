@@ -37,3 +37,35 @@ test("confirmedWrite requires valid limits and waits for state confirmation",asy
   await panel.confirmedWrite("number.synthetic_ahs",10);
   assert.equal(calls.length,1);
 });
+
+test("Ariston dial only edits manual target and curve is distinct from offset",()=>{
+  const panel=Object.create(HyundaiPanel.prototype);
+  const states={"sensor.synthetic_ariston_ch_flow_temp":{state:"41"},"switch.synthetic_ariston_automatic_thermoregulation":{state:"off",attributes:{}},"number.synthetic_ariston_heating_flow_temperature_1":{state:"45",attributes:{min:23,max:45,step:1}},"number.synthetic_ariston_heating_flow_offset_1":{state:"0",attributes:{min:-7,max:7,step:1}}};
+  panel._hass={states};
+  assert.ok(panel.boilerControl("target"));
+  assert.equal(panel.boilerControl("offset"),null);
+  assert.equal(panel.boilerValueAllowed(panel.boilerControl("target"),46),false);
+  assert.equal(panel.boilerValueAllowed(panel.boilerControl("target"),39.5),false);
+  assert.equal(panel.boilerValueAllowed(panel.boilerControl("target"),40),true);
+  states["switch.synthetic_ariston_automatic_thermoregulation"].state="on";
+  assert.equal(panel.boilerControl("target"),null);
+  assert.ok(panel.boilerControl("offset"));
+  assert.equal(panel.boilerControl("curve"),null);
+});
+test("manual AHS and return to PDC do not write curve or manual temperature",async()=>{
+  const panel=Object.create(HyundaiPanel.prototype);
+  const nodes={"#ahs-apply":{disabled:false},"#ahs-mode":{value:"gas",selectedOptions:[{textContent:"manual"}]},"#ahs-threshold":{value:"-5"},"#ahs-note":{},"#status":{}};
+  const states={outside:"4",t4hmin:"-5",ambient_temperature_trigger_for_ahs:"-5",weather:"off",manual:"35",curve:"1"};
+  const calls=[];
+  panel.$=id=>nodes[id];panel.state=k=>states[k];panel.id=k=>k;panel.boilerId=()=>"boiler_weather";
+  panel.refreshHomeHeat=()=>{};panel.refresh=()=>{};panel.validNumber=()=>true;
+  panel.confirmedWrite=async(id,value)=>{calls.push([id,value]);states[id]=String(value);};
+  global.window={confirm:()=>true};
+  try{
+    await panel.applyAhs();
+    nodes["#ahs-mode"].value="pdc";
+    await panel.applyAhs();
+    assert.deepEqual(calls.map(x=>x[0]),["boiler_weather","t4hmin","ambient_temperature_trigger_for_ahs","ambient_temperature_trigger_for_ahs","t4hmin"]);
+    assert.equal(states.weather,"off");assert.equal(states.manual,"35");assert.equal(states.curve,"1");
+  }finally{delete global.window;}
+});
