@@ -121,7 +121,7 @@ class HyundaiPanel extends HTMLElement {
     this.$("#boiler-dial").onclick=()=>this.editBoiler("target");
     this.$("#boiler-weather").onclick=()=>this.editBoiler("weather");
     this.$("#boiler-offset").onclick=()=>this.editBoiler("offset");
-    this.$("#boiler-curve").onclick=()=>this.editBoiler("curve");
+    this.$("#boiler-curve").onclick=null;
     this.$("#boiler-edit-cancel").onclick=()=>this.$("#boiler-editor").close();
     this.$("#boiler-editor form").onsubmit=e=>{e.preventDefault();this.applyBoiler();};
     this.$("#ahs-apply").onclick=()=>this.applyAhs();
@@ -140,7 +140,7 @@ class HyundaiPanel extends HTMLElement {
     const weather=this.boilerState("automatic_thermoregulation","switch");
     const id=key==="weather"?this.boilerId("automatic_thermoregulation","switch"):key==="target"?this.boilerId("heating_flow_temperature_1","number"):key==="offset"?this.boilerId("heating_flow_offset_1","number"):key==="curve"?this.boilerCurveId():null;
     const entity=this._hass?.states?.[id];
-    if(!id||!usable(entity?.state)||key==="target"&&weather!=="off"||["offset","curve"].includes(key)&&weather!=="on")return null;
+    if(key==="curve"||!id||!usable(entity?.state)||key==="target"&&weather!=="off"||key==="offset"&&weather!=="on")return null;
     const domain=id.split(".")[0], attrs=entity.attributes||{};
     if(domain==="number"){
       const lo=number(attrs.min),hi=number(attrs.max),step=number(attrs.step);
@@ -222,12 +222,12 @@ class HyundaiPanel extends HTMLElement {
     this.$("#boiler-weather").disabled=!!this.busy||!this.boilerControl("weather");
     this.$("#boiler-weather").textContent="Compensare meteo: "+(translate[weather]||"—");
     this.$("#boiler-curve").hidden=weather!=="on";
-    this.$("#boiler-curve").disabled=!!this.busy||!this.boilerControl("curve");
-    this.$("#boiler-curve").textContent=usable(curveValue)?"Curba "+curveValue:"Curba: neexpusă";
+    this.$("#boiler-curve").disabled=true;
+    this.$("#boiler-curve").textContent="Curba: setată la centrală";
     this.$("#boiler-offset-row").hidden=weather!=="on";
     this.$("#boiler-offset").disabled=!!this.busy||!this.boilerControl("offset");
     set("boiler-offset",display(number(b("heating_flow_offset_1","number")),"°C"));
-    set("boiler-note",weather==="on"&&!curve?"Alege curba pe panoul fizic Ariston; API-ul actual nu o expune.":"Date Ariston NET; actualizarea poate întârzia.");
+    set("boiler-note",weather==="on"?"Curba se configurează pe centrală; din HomeHeat Control se reglează decalarea.":"Date Ariston NET; actualizarea poate întârzia.");
     const pweather=this.state("weather");
     this.$("#heat-weather").disabled=this.busy||!this.allowed("weather");
     set("heat-weather","Compensare meteo: "+(translate[pweather]||"—"));

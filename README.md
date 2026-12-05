@@ -71,3 +71,7 @@ GitHub Actions verifică sintaxa Python, testele modelelor, logica AHS și inter
 ### Limite și restaurare AHS
 
 În comutarea manuală spre centrală și în revenirea manuală spre PDC, codul nu modifică starea compensării Hyundai, curba sau temperatura fixă. Aceste valori rămân în controlerul fizic; nu sunt salvate într-un profil separat. AHS meteo activează explicit compensarea la ambele surse. Ariston are dialoguri de reglare pentru ținta manuală, AUTO și decalarea curbei; selectorul curbei este disponibil doar dacă o entitate reală raportează opțiunile/intervalul. Forțarea manuală în afara pragurilor native rămâne blocată; o comandă fizică M1/M2 ar necesita proiectare și verificare separată. Nicio comandă nu este executată automat de modelul de învățare.
+
+### Decizie finală pentru beta
+
+Curba Ariston se stabilește manual la centrală; din interfață se controlează AUTO și decalarea curbei. Comutarea AHS manuală folosește numai pragurile native validate, fără M1/M2. Versiunea beta se publică separat, după trecerea testelor, fără modificarea ramurii main și fără înlocuirea release-ului stabil.
