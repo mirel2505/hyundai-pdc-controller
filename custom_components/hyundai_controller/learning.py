@@ -12,13 +12,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .model import LocalModel
+from .hybrid import HybridModel
 
 
 class LearningSensor(SensorEntity):
     _attr_name = "Controller PDC Învățare locală"
     _attr_should_poll = False
     _attr_icon = "mdi:chart-timeline-variant"
-    _unrecorded_attributes = frozenset({"insights", "trend"})
+    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights"})
 
     def __init__(self, entry):
         self.entry = entry
@@ -33,17 +34,26 @@ class LearningSensor(SensorEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.store = Store(self.hass, 1, f"hyundai_controller.{self.entry.entry_id}.learning", private=True)
-        self.model = LocalModel(await self.store.async_load() or {})
+        history = await self.store.async_load() or {}
+        self.model = LocalModel(history)
+        self.hybrid = HybridModel(history.get("system"))
         transitions = [self.eid("binary_sensor", s) for s in (
             "status_bit_1_defrosting","compressor_running","load_output_auxiliary_heat_source")]
         transitions += [self.eid("switch","weather_compensation_zone_1"),self.eid("select","operational_mode"),
                         self.eid("number","weather_compensation_curve_zone_1")]
+        root = self.boiler_root()
+        if root:
+            transitions += [eid for eid in (
+                self.boiler_id(root, "binary_sensor", "is_flame_on"),
+                self.boiler_id(root, "switch", "automatic_thermoregulation"),
+                self.boiler_id(root, "sensor", "ch_flow_setpoint_temp"),
+            ) if eid]
         self.async_on_remove(async_track_state_change_event(self.hass, transitions, self.transition))
         self.async_on_remove(async_track_time_interval(self.hass, self.tick, timedelta(minutes=1)))
         self.update_model(False)
 
     async def async_will_remove_from_hass(self):
-        await self.store.async_save(self.model.snapshot())
+        await self.store.async_save(self.snapshot())
         await super().async_will_remove_from_hass()
 
     @callback
@@ -114,10 +124,61 @@ class LearningSensor(SensorEntity):
             energy=kwh*factor if kwh is not None and factor is not None else None,
             room=sum(room_values)/len(room_values) if room_values else None)
 
+    def snapshot(self):
+        return {**self.model.snapshot(), "system": self.hybrid.snapshot()}
+
+    def boiler_root(self):
+        ids = [eid for eid in self.hass.states.async_entity_ids("sensor") if eid.endswith("_ariston_ch_flow_temp")]
+        return ids[0].split(".", 1)[1].removesuffix("_ch_flow_temp") if len(ids) == 1 else None
+
+    def boiler_id(self, root, domain, suffix):
+        if not root:
+            return None
+        direct = f"{domain}.{root}_{suffix}"
+        if self.hass.states.get(direct):
+            return direct
+        ids = [eid for eid in self.hass.states.async_entity_ids(domain) if eid.endswith(f"{root}_{suffix}")]
+        return ids[0] if len(ids) == 1 else None
+
+    def system_sample(self, p):
+        root = self.boiler_root()
+        now = p["t"]
+
+        def state(domain, suffix):
+            eid = self.boiler_id(root, domain, suffix)
+            s = self.hass.states.get(eid) if eid else None
+            if not s or now - s.last_reported.timestamp() > 420 or s.state in ("unknown", "unavailable"):
+                return None
+            return s.state
+
+        def temp(suffix):
+            try:
+                value = float(state("sensor", suffix))
+                return value if isfinite(value) and -60 <= value <= 100 else None
+            except (TypeError, ValueError):
+                return None
+
+        key = sha256(f"{p['key']}|{root or ''}".encode()).hexdigest()[:16]
+        result = {"t": now, "key": key, "source": None, "outside": p["outside"], "room": p["room"]}
+        flame = state("binary_sensor", "is_flame_on")
+        if not p["valid"] or p["defrost"] or p["mode"] != "Heat":
+            return result
+        if p["ahs"] and not p["compressor"] and flame in ("on", "off"):
+            weather = state("switch", "automatic_thermoregulation")
+            result.update(source="AHS", active=flame=="on", flow=temp("ch_flow_temp"),
+                          back=temp("ch_return_temp"), target=temp("ch_flow_setpoint_temp"),
+                          regime=("Manual" if weather=="off" else "Meteo (curbă neexpusă)" if weather=="on" else None))
+        elif not p["ahs"] and (not root or flame=="off"):
+            result.update(source="PDC", active=p["compressor"], flow=p["flow"],
+                          back=p.get("back"), target=p["target"], regime=p["curve"])
+        return result
+
     @callback
     def update_model(self, minute):
         sample=self.sample()
         self.model.observe(sample,minute,self.source_options.get("comfort",22.0))
+        system = self.system_sample(sample)
+        self.hybrid.observe(system, minute)
         self._attr_native_value = "Observare" if sample["valid"] else "Date incomplete"
         self._attr_extra_state_attributes = {
             **(getattr(self, "_attr_extra_state_attributes", None) or {}),
@@ -127,4 +188,5 @@ class LearningSensor(SensorEntity):
             self.last_analysis=sample["t"]
             self._attr_extra_state_attributes.update({"insights":self.model.insights(sample,self.source_options.get("comfort",22.0)),
                                                "trend": list(self.model.trend)})
-            self.store.async_delay_save(self.model.snapshot,10)
+            self._attr_extra_state_attributes["system_insights"] = self.hybrid.insights(system)
+            self.store.async_delay_save(self.snapshot,10)
