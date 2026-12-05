@@ -63,3 +63,7 @@ Interfață Acasă cu două carduri, acces la Parametri/Diagnostic pentru fiecar
 ### Observații hibride
 
 Modelul de dezvoltare colectează separat orele complete PDC și AHS, exclude tranzițiile și datele indisponibile, păstrează agregatele local 30 de zile și indică ΔT, abaterea de la țintă, ritmul interior (minim 3 ore) și proporția eșantioanelor active. Datele Ariston sunt considerate proaspete maximum 7 minute; proporția eșantioanelor active nu este durata exactă a arderii. Nu compară economic sursele fără contoare validate. Testele sintetice Python sunt adăugate, nu executate pe Home Assistant.
+
+## Verificare automată (ramura de dezvoltare)
+
+GitHub Actions verifică sintaxa Python, testele modelelor, logica AHS și interfața mobilă Chromium cu entități și comenzi complet simulate. Nu folosește un server Home Assistant real, tokenuri sau dispozitive. Comenzi locale: `python -m unittest discover -s tests -v`, `node --test tests/test_panel.cjs`; pentru testul grafic instalați Playwright 1.51.1 și Chromium și rulați `node tests/mobile.cjs`. Captura sintetică este păstrată 7 zile în artefactele CI. Nu este o validare a instalației fizice.

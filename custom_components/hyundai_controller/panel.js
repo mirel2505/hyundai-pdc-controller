@@ -118,7 +118,7 @@ class HyundaiPanel extends HTMLElement {
     dial.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();this.edit("manual");}};
     this.$("#heat-weather").onclick=()=>this.edit("weather");
     this.$("#heat-curve").onclick=()=>this.edit("curve");
-    this.$("#boiler-dial").onclick=()=>this.moreInfo(this.boilerId("heating_flow_temperature_1","number"));
+    this.$("#boiler-dial").onclick=()=>{if(!this.$("#boiler-dial").disabled)this.moreInfo(this.boilerId("heating_flow_temperature_1","number"));};
     this.$("#boiler-weather").onclick=()=>this.moreInfo(this.boilerId("automatic_thermoregulation","switch"));
     this.$("#boiler-offset").onclick=()=>this.moreInfo(this.boilerId("heating_flow_offset_1","number"));
     this.$("#boiler-curve").onclick=()=>this.moreInfo(this.boilerCurveId());
@@ -127,6 +127,7 @@ class HyundaiPanel extends HTMLElement {
     this.$("#hub .surface").prepend(heading,controls);
     this.$("#hub .surface").append(this.$(".setup-actions"));
     this.$("#ahs-mode").onchange=()=>this.refreshHomeHeat();
+    this.$("#ahs-threshold").oninput=()=>this.refreshHomeHeat();
     for(const [key,label] of [["ch_flow_temp","Tur măsurat"],["ch_return_temp","Retur"],["delta","ΔT"],["outside_temp","Exterior"],["heating_circuit_pressure","Presiune"],["signal_strength","Wi-Fi"]]){
       const tile=document.createElement("section");tile.className="tile";
       const small=document.createElement("small");small.textContent=label;
@@ -191,7 +192,9 @@ class HyundaiPanel extends HTMLElement {
     const mode=this.$("#ahs-mode").value,outside=number(this.state("outside"));
     let reason="";
     try{
-      planAhs(mode,outside,Number(this.$("#ahs-threshold").value),min,a);
+      if(!this.$("#ahs-threshold").value.trim())throw Error("Introdu pragul automat.");
+      const operations=planAhs(mode,outside,Number(this.$("#ahs-threshold").value),min,a);
+      if(operations.some(op=>!this.validNumber(op.key,String(op.value))))throw Error("Limitele raportate de Hyundai nu permit această comandă.");
       if(!root||!["on","off"].includes(weather)||!["on","off"].includes(pweather))throw Error("Stările compensării meteo nu sunt disponibile.");
       if(this.state("mode")!=="Heat")throw Error("AHS se configurează numai în modul încălzire.");
     }catch(e){reason=e.message;}
@@ -264,6 +267,7 @@ class HyundaiPanel extends HTMLElement {
     this.busy=true;this.refreshHomeHeat();const done=[];
     try{
       const operations=planAhs(mode,number(this.state("outside")),threshold,number(this.state("t4hmin")),number(this.state("ambient_temperature_trigger_for_ahs")));
+      for(const op of operations)if(!this.validNumber(op.key,String(op.value)))throw Error("Prag în afara catalogului: "+op.key);
       const boilerWeather=this.boilerId("automatic_thermoregulation","switch");
       if(!boilerWeather)throw Error("Compensarea Ariston nu este disponibilă.");
       // Preserve the last Hyundai mode, curve and manual target when selecting manual AHS.
@@ -354,7 +358,7 @@ class HyundaiPanel extends HTMLElement {
     this.$("#house").hidden=page!=="settings";
     this.$(".catalog").hidden=!["settings","diagnostics"].includes(page);
     this.$(".insights").hidden=page!=="learning";
-    if(page==="learning")this.renderLearning(true);
+    if(page==="learning"){this.renderLearning(true);this.refreshHomeHeat();}
     this.$(".filter").hidden=page!=="settings";
     for(const button of this.shadowRoot.querySelectorAll("nav button"))
       button.setAttribute("aria-pressed",String(button.dataset.page===page || (button.dataset.page==="hub" && page!=="home")));
