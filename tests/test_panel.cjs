@@ -66,3 +66,17 @@ test("weather pending clears after errors without global UI lock",async()=>{
  const panel=Object.create(HyundaiPanel.prototype);panel.$=()=>({});panel.refresh=()=>{};panel.confirmedWrite=async()=>{assert.equal(panel.busy,undefined);throw Error("synthetic");};
  await panel.writeWeather("pdc","switch.synthetic_weather","on","off");assert.equal(panel.weatherPending.pdc,undefined);assert.equal(panel.busy,undefined);
 });
+
+test("dial sends exactly one write without dialog and clears pending",async()=>{
+ const panel=Object.create(HyundaiPanel.prototype),calls=[],status={};
+ panel.dialConfig=()=>({id:"number.synthetic_ariston_heating_flow_temperature_1",lo:23,hi:45,step:1,state:"40",editable:true});
+ panel.transitionBusy=()=>false;panel.refresh=()=>{};panel.$=()=>status;
+ panel.boilerId=()=>"switch.synthetic_ariston_automatic_thermoregulation";
+ panel._hass={callApi:async()=>({state:"off"})};
+ panel.confirmedWrite=async(...args)=>{calls.push(args);assert.equal(panel.dialPending.boiler.value,41);};
+ await panel.commitDial("boiler",41,"40");
+ assert.deepEqual(calls,[["number.synthetic_ariston_heating_flow_temperature_1",41,"40"]]);
+ assert.equal(panel.dialPending.boiler,undefined);
+ await panel.commitDial("boiler",46,"40");assert.equal(calls.length,1);
+ panel._hass.callApi=async()=>({state:"on"});await panel.commitDial("boiler",41,"40");assert.equal(calls.length,1);
+});

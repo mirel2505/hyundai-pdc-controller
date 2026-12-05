@@ -1,4 +1,4 @@
-import { catalog } from "./catalog-0.5.3.js";
+import { catalog } from "./catalog-0.5.4.js";
 const fields = {
   mode: ["select", "operational_mode"], weather: ["switch", "weather_compensation_zone_1"],
   manual: ["number", "set_water_temperature_t1s_zone_1"], curve: ["number", "weather_compensation_curve_zone_1"],
@@ -168,7 +168,7 @@ class HyundaiPanel extends HTMLElement {
     return control.options.includes(String(value));
   }
   editBoiler(key){
-    if(this.busy||this.transitionBusy()||this.weatherPending?.boiler)return;
+    if(this.busy||this.transitionBusy()||this.weatherPending?.boiler||this.dialPending?.boiler)return;
     const control=this.boilerControl(key);if(!control)return;
     const dialog=this.$("#boiler-editor"),el=document.createElement(control.domain==="number"?"input":"select");
     this.boilerEdit={key,id:control.id,state:control.state};
@@ -187,7 +187,7 @@ class HyundaiPanel extends HTMLElement {
     el.oninput=preview;el.onchange=preview;preview();dialog.showModal();
   }
   async applyBoiler(){
-    if(this.busy||this.transitionBusy()||this.weatherPending?.boiler||!this.boilerEdit)return;
+    if(this.busy||this.transitionBusy()||this.weatherPending?.boiler||this.dialPending?.boiler||!this.boilerEdit)return;
     const {key,id,state}=this.boilerEdit,control=this.boilerControl(key),el=this.$("#boiler-edit-value");
     const status=this.$("#status");
     if(!control||control.id!==id||control.state!==state||!el.reportValidity()||!this.boilerValueAllowed(control,el.value)){
@@ -242,17 +242,21 @@ class HyundaiPanel extends HTMLElement {
     this.$("#boiler-curve").disabled=true;
     this.$("#boiler-curve").textContent="Curba: setată la centrală";
     this.$("#boiler-offset-row").hidden=weather!=="on";
-    this.$("#boiler-offset").disabled=!!this.busy||this.transitionBusy()||!!this.weatherPending?.boiler||!this.boilerControl("offset");
+    this.$("#boiler-offset").disabled=!!this.busy||this.transitionBusy()||!!this.weatherPending?.boiler||!!this.dialPending?.boiler||!this.boilerControl("offset");
     set("boiler-offset",display(number(b("heating_flow_offset_1","number")),"°C"));
     set("boiler-note",weather==="on"?"Curba se configurează pe centrală; din HomeHeat Control se reglează decalarea.":"Date Ariston NET; actualizarea poate întârzia.");
     const pweather=this.state("weather");
     this.$("#heat-weather").disabled=this.busy||this.transitionBusy()||!this.allowed("weather");
     set("heat-weather","Compensare meteo: "+(translate[pweather]||"—"));
     this.$("#heat-curve").hidden=pweather!=="on";
-    this.$("#heat-curve").disabled=this.busy||this.transitionBusy()||!!this.weatherPending?.pdc||!this.allowed("curve");
+    this.$("#heat-curve").disabled=this.busy||this.transitionBusy()||!!this.weatherPending?.pdc||!!this.dialPending?.pdc||!this.allowed("curve");
     set("heat-curve","Curba "+(number(this.state("curve"))??"—"));
-    this.$("#heat-weather").disabled ||= !!this.weatherPending?.pdc;
-    this.$("#boiler-weather").disabled ||= !!this.weatherPending?.boiler;
+    this.$("#heat-weather").disabled ||= !!this.weatherPending?.pdc||!!this.dialPending?.pdc;
+    this.$("#boiler-weather").disabled ||= !!this.weatherPending?.boiler||!!this.dialPending?.boiler;
+    for(const [kind,id,actual] of [["pdc","#heat-weather",pweather],["boiler","#boiler-weather",weather]]){
+      const p=this.weatherPending?.[kind];
+      if(p)this.$(id).textContent="Compensare meteo: "+(p.value==="on"?"activare":"dezactivare")+" în curs…";
+    }
     const min=number(this.state("t4hmin")),a=number(this.state("ambient_temperature_trigger_for_ahs"));
     const source=this.state("ahs")==="on"?"Cerere Ariston":this.state("compressor")==="on"?"Compresor Hyundai activ":"Așteptare / tranziție";
     const actual=min===null||a===null?"Necunoscut":min!==a?"Praguri diferite":a===10?"Centrală":a===-15?"PDC":"Automat";
@@ -309,7 +313,7 @@ class HyundaiPanel extends HTMLElement {
       node.disabled=!usable(s?.state);
     }
   }
-  async confirmedWrite(id,value,expected){
+  async confirmedWrite(id,value,expected,options={}){
     const ha=this._hass,domain=id.split(".")[0];
     const current=await bounded(()=>ha.callApi("GET","states/"+id),10000,"Citire HA expirată.");
     if(!usable(current?.state))throw Error("Entitate indisponibilă: "+id);
@@ -322,14 +326,21 @@ class HyundaiPanel extends HTMLElement {
     const call=domain==="number"?()=>ha.callService(domain,"set_value",{entity_id:id,value}):domain==="switch"?()=>ha.callService(domain,value==="on"?"turn_on":"turn_off",{entity_id:id}):domain==="select"?()=>ha.callService(domain,"select_option",{entity_id:id,option:value}):null;
     if(call)await bounded(call,30000,"Serviciul HA nu a răspuns în 30 s; verifică starea înainte de repetare.");
     else throw Error("Tip de comandă nesuportat.");
-    // Ariston NET may refresh slowly. Never issue the next threshold change until the write is observed.
-    const until=Date.now()+(id.includes("_ariston_")?240000:20000);
+    const ariston=id.includes("_ariston_"),start=Date.now(),until=start+(ariston?(options.weather?90000:120000):20000);
+    let requestedRefresh=false;
+    const matches=s=>domain==="number"?Number(s?.state)===value:s?.state===value;
     while(Date.now()<until){
-      const s=await bounded(()=>ha.callApi("GET","states/"+id),10000,"Citire HA expirată.");
-      if(domain==="number"?Number(s.state)===value:s.state===value)return;
-      await new Promise(resolve=>setTimeout(resolve,id.includes("_ariston_")?3000:1000));
+      if(matches(this._hass.states?.[id]))return;
+      const observed=await bounded(()=>this._hass.callApi("GET","states/"+id),10000,"Citire HA expirată.");
+      if(matches(observed))return;
+      if(ariston&&options.weather&&!requestedRefresh&&Date.now()-start>=5000){
+        requestedRefresh=true;
+        // Request one native refresh, not repeated cloud polling or another setting write.
+        bounded(()=>this._hass.callService("homeassistant","update_entity",{entity_id:id}),10000,"Recitire expirată.").catch(()=>{});
+      }
+      await new Promise(resolve=>setTimeout(resolve,ariston?3000:1000));
     }
-    throw Error("Comanda nu a fost confirmată în HA: "+id);
+    throw Error("Confirmarea nu a sosit în intervalul de verificare; ultima valoare raportată rămâne afișată. "+id);
   }
   async refreshTargets(){
     if(this.busy||this.transitionBusy())return;
@@ -382,13 +393,14 @@ class HyundaiPanel extends HTMLElement {
   }
   dialElement(kind){return this.$(kind==="pdc"?"#pdc-dial":"#boiler-dial");}
   dialEditable(kind,c){
-    return c.editable&&!this.busy&&!this.transitionBusy()&&!this.weatherPending?.[kind]&&[c.lo,c.hi,c.step,number(c.state)].every(Number.isFinite)&&c.hi>c.lo&&c.step>0&&Number(c.state)>=c.lo&&Number(c.state)<=c.hi;
+    return c.editable&&!this.busy&&!this.transitionBusy()&&!this.weatherPending?.[kind]&&!this.dialPending?.[kind]&&[c.lo,c.hi,c.step,number(c.state)].every(Number.isFinite)&&c.hi>c.lo&&c.step>0&&Number(c.state)>=c.lo&&Number(c.state)<=c.hi;
   }
   renderDial(kind,value){
     const el=this.dialElement(kind),c=this.dialConfig(kind),editable=this.dialEditable(kind,c);
     const drag=this.dragDial;
     if(drag?.kind===kind&&(!editable||drag.original!==c.state||drag.lo!==c.lo||drag.hi!==c.hi||drag.step!==c.step))this.dragDial=null;
-    const current=this.dragDial?.kind===kind?this.dragDial.value:value;
+    const pending=this.dialPending?.[kind];
+    const current=this.dragDial?.kind===kind?this.dragDial.value:pending&&c.editable?pending.value:value;
     const fraction=Number.isFinite(current)&&Number.isFinite(c.lo)&&Number.isFinite(c.hi)&&c.hi>c.lo?Math.max(0,Math.min(1,(current-c.lo)/(c.hi-c.lo))):0;
     el.querySelector(".ring-value").setAttribute("stroke-dasharray",(fraction*75)+" 100");
     const handle=el.querySelector(".ring-handle"),angle=(135+270*fraction)*Math.PI/180;
@@ -398,7 +410,9 @@ class HyundaiPanel extends HTMLElement {
     for(const [key,v] of [["aria-valuemin",c.lo],["aria-valuemax",c.hi],["aria-valuenow",current]]){
       if(editable&&Number.isFinite(v))el.setAttribute(key,v);else el.removeAttribute(key);
     }
-    if(this.dragDial?.kind===kind)el.querySelector("strong").textContent=display(current,"°C");
+    if(this.dragDial?.kind===kind||pending&&c.editable)el.querySelector("strong").textContent=display(current,"°C");
+    el.toggleAttribute("aria-busy",!!pending);
+    el.title=pending?"Se salvează "+display(pending.value,"°C")+"…":editable?"Glisează pentru reglare directă":"";
   }
   pointerValue(kind,e,c){
     const rect=this.dialElement(kind).getBoundingClientRect();
@@ -412,7 +426,7 @@ class HyundaiPanel extends HTMLElement {
     el.onpointerdown=e=>{
       const c=this.dialConfig(kind);if(!this.dialEditable(kind,c)||e.button!==0)return;
       const rect=el.getBoundingClientRect(),radius=Math.hypot(e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2);
-      if(radius<rect.width*.31||radius>rect.width*.53){this.openDialEditor(kind);return;}
+      if(radius<rect.width*.31||radius>rect.width*.53)return;
       e.preventDefault();el.setPointerCapture(e.pointerId);
       this.dragDial={kind,pointer:e.pointerId,original:c.state,lo:c.lo,hi:c.hi,step:c.step,value:this.pointerValue(kind,e,c)};
       this.renderDial(kind,this.dragDial.value);
@@ -420,35 +434,46 @@ class HyundaiPanel extends HTMLElement {
     el.onpointermove=e=>{const d=this.dragDial;if(d?.kind!==kind||d.pointer!==e.pointerId)return;d.value=this.pointerValue(kind,e,d);this.renderDial(kind,d.value);};
     el.onpointerup=e=>{
       const d=this.dragDial;if(d?.kind!==kind||d.pointer!==e.pointerId)return;
-      this.dragDial=null;this.refresh();if(Number(d.original)!==d.value)this.openDialEditor(kind,d.value,d.original);
+      this.dragDial=null;if(Number(d.original)!==d.value)this.commitDial(kind,d.value,d.original);else this.refresh();
     };
     el.onpointercancel=()=>{this.dragDial=null;this.refresh();};
     el.onlostpointercapture=()=>{if(this.dragDial?.kind===kind){this.dragDial=null;this.refresh();}};
     el.onkeydown=e=>{
       const c=this.dialConfig(kind);if(!this.dialEditable(kind,c))return;
-      if(["Enter"," "].includes(e.key)){e.preventDefault();this.openDialEditor(kind);return;}
       if(["ArrowUp","ArrowRight","ArrowDown","ArrowLeft","Home","End"].includes(e.key)){
         e.preventDefault();const n=Number(c.state),v=e.key==="Home"?c.lo:e.key==="End"?c.hi:n+(["ArrowUp","ArrowRight"].includes(e.key)?1:-1)*c.step;
-        this.openDialEditor(kind,snapDial(v,c.lo,c.hi,c.step),c.state);
+        this.commitDial(kind,snapDial(v,c.lo,c.hi,c.step),c.state);
       }
     };
   }
-  openDialEditor(kind,value,original){
-    const c=this.dialConfig(kind);if(!this.dialEditable(kind,c)||(original!==undefined&&original!==c.state))return;
-    if(kind==="pdc"){this.edit("manual");const el=this.$("#editor label").firstChild;if(value!==undefined){el.value=value;el.oninput();}}
-    else{this.editBoiler("target");const el=this.$("#boiler-edit-value");if(value!==undefined){el.value=value;el.oninput();}}
+  async commitDial(kind,value,original){
+    const c=this.dialConfig(kind);
+    if(!this.dialEditable(kind,c)||c.state!==original||!Number.isFinite(value)||value<c.lo||value>c.hi||!aligned(value,c.lo,c.step)){this.refresh();return;}
+    if(Number(original)===value){this.refresh();return;}
+    this.dialPending??={};this.dialPending[kind]={value,original};
+    const report=t=>{this.$("#status").textContent=t;};
+    const weatherId=kind==="pdc"?this.id("weather"):this.boilerId("automatic_thermoregulation","switch");
+    try{
+      this.refresh();report("Se salvează temperatura "+display(value,"°C")+"…");
+      const mode=await bounded(()=>this._hass.callApi("GET","states/"+weatherId),10000,"Citire regim expirată.");
+      if(mode?.state!=="off")throw Error("Regimul manual nu mai este activ.");
+      await this.confirmedWrite(c.id,value,original);
+      report("Temperatură confirmată: "+display(value,"°C"));
+    }catch(e){report("Temperatură neconfirmată: "+(e.message||e));}
+    finally{delete this.dialPending[kind];this.refresh();}
   }
   toggleWeather(kind){
-    if(this.busy||this.transitionBusy()||this.weatherPending?.[kind])return;
+    if(this.busy||this.transitionBusy()||this.weatherPending?.[kind]||this.dialPending?.[kind])return;
     if(kind==="pdc"){this.edit("weather");const el=this.$("#editor label").firstChild;if(el&&this.$("#editor").open){el.value=this.state("weather")==="on"?"off":"on";el.oninput();}}
     else this.editBoiler("weather");
   }
   async writeWeather(kind,id,value,original){
-    this.weatherPending??={};this.weatherPending[kind]=true;
+    this.weatherPending??={};if(this.weatherPending[kind]||this.dialPending?.[kind])return;
+    this.weatherPending[kind]={id,value};
     const report=t=>{this.$("#status").textContent=t;};
     try{
       this.refresh();report("Se schimbă compensarea meteo…");
-      await this.confirmedWrite(id,value,original);
+      await this.confirmedWrite(id,value,original,{weather:true,kind});
       report("Compensare meteo confirmată în Home Assistant.");
     }catch(e){report("Compensare neconfirmată: "+(e.message||e));}
     finally{delete this.weatherPending[kind];this.refresh();}
@@ -750,13 +775,13 @@ class HyundaiPanel extends HTMLElement {
     for(const key of Object.keys(labels)){
       const btn=this.$("#edit-"+key),s=this.state(key);
       const reason=this.lockReason(key);
-      btn.disabled=!!this.busy||this.transitionBusy()||!!this.weatherPending?.pdc||!!reason;
+      btn.disabled=!!this.busy||this.transitionBusy()||!!this.weatherPending?.pdc||!!this.dialPending?.pdc||!!reason;
       txt("help-"+key,reason || (key==="manual"?"Ținta apei în modul manual.":key==="weather"?guide.weather:""));
       btn.textContent=key==="manual"?display(n(key),"°C"):key==="curve"?(n(key)??"—"):(translate[s]??"—");
     }
   }
   edit(key){
-    if(this.busy||this.transitionBusy()||this.weatherPending?.pdc||!this.allowed(key))return;
+    if(this.busy||this.transitionBusy()||this.weatherPending?.pdc||this.dialPending?.pdc||!this.allowed(key))return;
     this.key=key;this.original=this.state(key);
     const setting=serviceSettings.get(key);
     const numeric=key==="manual" || !!setting, el=document.createElement(numeric?"input":"select");
@@ -782,7 +807,7 @@ class HyundaiPanel extends HTMLElement {
   }
   async apply(){
     const key=this.key,el=this.$("#editor label").firstChild,value=el.value;
-    if(this.busy||this.transitionBusy()||this.weatherPending?.pdc||!el.reportValidity())return;
+    if(this.busy||this.transitionBusy()||this.weatherPending?.pdc||this.dialPending?.pdc||!el.reportValidity())return;
     this.$("#editor").close();const report=s=>this.$("#status").textContent=s;
     if(!this.allowed(key)||this.original!==this.state(key)){report("Starea pompei s-a schimbat. Redeschide comanda.");return;}
     if((key==="manual" || serviceSettings.has(key)) ? !this.validNumber(key,value) : !this.options(key).includes(value)){report("Valoare în afara opțiunilor disponibile.");return;}

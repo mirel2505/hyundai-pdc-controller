@@ -87,3 +87,7 @@ Selector grafic și comutare serializată în backend, independentă de telefon.
 ## 0.5.3 — două carduri, cadrane manuale
 
 Acasă afișează numai cele două carduri, cu selectorul AHS integrat în Hyundai și confirmare directă. Cadranele folosesc intervalul raportat de echipament, pasul numeric și confirmarea explicită înainte de scriere. În AUTO glisorul este ascuns. Stările compresor/AHS și flacără sunt afișate prin simboluri. Setarea compensării meteo are stare de așteptare separată și apeluri cu timeout, fără blocarea întregii interfețe. Logica backend AHS din 0.5.2 rămâne neschimbată. Testele sunt simulate.
+
+## 0.5.4 — reglare directă
+
+Glisarea cadranelor manuale transmite o singură comandă la eliberare, fără dialog. Valoarea în curs este separată de confirmarea HA. Se verifică modul manual înaintea scrierii și limitele active. Comutarea compensării afișează starea în curs doar pentru sursa respectivă, verifică starea HA, solicită cel mult o recitire nativă Ariston și încheie verificarea dacă nu primește confirmare. Nu promite răspuns imediat de la cloud. Logica AHS rămâne neschimbată.
