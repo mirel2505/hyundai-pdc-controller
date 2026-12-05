@@ -21,6 +21,8 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       const sensor=(key,val)=>put("sensor.synthetic_"+key,val);
       put("select.synthetic_operational_mode","Heat",{options:["Heat","Cool","Auto"]});
       put("switch.synthetic_weather_compensation_zone_1","on");
+      put("switch.synthetic_water_flow_temperature_control_zone_1","on");
+      n("t4hmax",21,15,35);
       n("set_water_temperature_t1s_zone_1",35,23,45);
       n("weather_compensation_curve_zone_1",1,1,9);
       n("t4hmin",-5,-25,15);

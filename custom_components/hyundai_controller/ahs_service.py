@@ -26,7 +26,13 @@ def register(hass, prefix):
 
     async def handle(call):
         nonlocal task
-        if task and not task.done(): raise HomeAssistantError("Comutare deja în curs")
+        if task and not task.done():
+            previous=hass.states.get(STATUS)
+            if not previous or previous.state!="configured": raise HomeAssistantError("Comutare deja în curs")
+            # After configuration only observation remains. A new explicit request may supersede it.
+            task.cancel()
+            try: await task
+            except asyncio.CancelledError: pass
         ids=resolve()
         def read(k):
             entity_id=ids.get(k)
@@ -45,7 +51,8 @@ def register(hass, prefix):
         async def run():
             try: await Transition(read,write,publish).run(call.data["mode"],call.data["threshold"])
             except asyncio.CancelledError:
-                publish("error","Comutare întreruptă; verifică pragurile și încălzirea")
+                current=hass.states.get(STATUS)
+                if current and current.state=="applying": publish("error","Comutare întreruptă; verifică pragurile și încălzirea")
                 raise
             except Exception:
                 publish("error","Eroare neașteptată; verifică pragurile și încălzirea")
