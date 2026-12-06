@@ -269,4 +269,5 @@ class Observations:
             defrost=dict(count=len(cy),duration=med([c["duration"] for c in cy]),drop=med([c["drop"] for c in cy if finite(c["drop"])]),recovery=med([c["recovery"] for c in cy if finite(c["recovery"])]),legacy=legacy_cycles),
             house=dict(rates={p:med(v) if len(v)>=3 else None for p,v in rates.items()},cases={p:len(v) for p,v in rates.items()},eta=eta),
             ahs=dict(switches=len([x for x in self.switches if x["t"]>=t-86400]),delay=med([x["delay"] for x in self.switches if x["t"]>=t-86400 and finite(x["delay"])])),
+            events=sorted([dict(type="defrost",**x) for x in cy]+[dict(type="switch",**x) for x in self.switches if x["t"]>=t-86400],key=lambda x:x["t"],reverse=True)[:50],
             trend=[[b["t"],*(round(b["sums"][k]/b["counts"][k],2) if b["counts"].get(k) else None for k in ("target","flow","back"))] for b in blocks if b["t"]>=t-48*HOUR])
