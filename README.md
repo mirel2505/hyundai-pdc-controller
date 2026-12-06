@@ -91,3 +91,7 @@ Acasă afișează numai cele două carduri, cu selectorul AHS integrat în Hyund
 ## 0.5.4 — reglare directă
 
 Glisarea cadranelor manuale transmite o singură comandă la eliberare, fără dialog. Valoarea în curs este separată de confirmarea HA. Se verifică modul manual înaintea scrierii și limitele active. Comutarea compensării afișează starea în curs doar pentru sursa respectivă, verifică starea HA, solicită cel mult o recitire nativă Ariston și încheie verificarea dacă nu primește confirmare. Nu promite răspuns imediat de la cloud. Logica AHS rămâne neschimbată.
+
+## 0.5.5 — selectoare uniforme și degivrare
+
+Două butoane uniforme în cardul Hyundai: mod nativ de funcționare (Auto/Răcire/Încălzire, numai opțiunile raportate) și sursă AHS. Ambele deschid un meniu și o confirmare. Răcirea/Auto nu utilizează cadranul pentru turul de încălzire. Simbolul degivrării are prioritate exclusivă, urmat de compresor și cerere AHS. Cadranele afișează doar ținta activă, cu filtrarea valorilor invalide; algoritmul existent exclude deja 255°C. AHS și salvarea directă a glisoarelor sunt păstrate.

@@ -5,7 +5,7 @@ const path=require("node:path");
 const dir=path.join(__dirname,"../custom_components/hyundai_controller");
 const catalog=new Function(fs.readFileSync(path.join(dir,"catalog.js"),"utf8").replace("export const catalog","const catalog")+"\nreturn catalog;")();
 const code=fs.readFileSync(path.join(dir,"panel.js"),"utf8").replace(/^import[^\n]*\n/,"");
-const {planAhs,HyundaiPanel,snapDial}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial};")(catalog,class {},{get:()=>true});
+const {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget};")(catalog,class {},{get:()=>true});
 test("AHS uses tested thresholds and safe ordering",()=>{
   assert.deepEqual(planAhs("gas",4,-5,-5,-5),[{key:"ambient_temperature_trigger_for_ahs",value:10},{key:"t4hmin",value:10}]);
   assert.deepEqual(planAhs("weather",4,-5,10,10),[{key:"t4hmin",value:-5},{key:"ambient_temperature_trigger_for_ahs",value:-5}]);
@@ -79,4 +79,20 @@ test("dial sends exactly one write without dialog and clears pending",async()=>{
  assert.equal(panel.dialPending.boiler,undefined);
  await panel.commitDial("boiler",46,"40");assert.equal(calls.length,1);
  panel._hass.callApi=async()=>({state:"on"});await panel.commitDial("boiler",41,"40");assert.equal(calls.length,1);
+});
+
+test("exclusive activity priority: defrost, compressor, AHS, idle, unknown",()=>{
+ assert.equal(activityIcon("on","on","on"),"defrost");assert.equal(activityIcon("off","on","on"),"compressor");
+ assert.equal(activityIcon("off","off","on"),"flame");assert.equal(activityIcon("off","off","off"),"idle");assert.equal(activityIcon("unavailable","on","off"),"unknown");
+});
+test("reject invalid and out of range temperatures",()=>{
+ assert.equal(validTarget(255,25,55),null);assert.equal(validTarget(255),null);assert.equal(validTarget(56,25,55),null);assert.equal(validTarget(35,25,55),35);assert.equal(validTarget(null),null);
+});
+test("operation selection writes only native mode after explicit confirmation",async()=>{
+ const panel=Object.create(HyundaiPanel.prototype),calls=[];
+ panel.$=()=>({});panel.refresh=()=>{};panel.transitionBusy=()=>false;
+ panel.state=k=>k==="mode"?"Heat":"off";panel.options=()=>["Heat","Cool","Auto"];panel.id=()=>"select.synthetic_operational_mode";
+ panel.confirmedWrite=async(...args)=>calls.push(args);
+ await panel.applyOperation("Cool","Heat");assert.deepEqual(calls,[["select.synthetic_operational_mode","Cool","Heat"]]);
+ await panel.applyOperation("Auto","Cool");assert.equal(calls.length,1);
 });
