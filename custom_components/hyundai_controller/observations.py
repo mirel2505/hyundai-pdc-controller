@@ -117,8 +117,10 @@ class Observations:
         if not minute:
             return
         bucket=int(t//PERIOD)*PERIOD
+        last=self.current.get("last_sample") if self.current else None
         if not self.current or self.current["t"]!=bucket:
             if self.current:
+                self.current.pop("last_sample",None)
                 self.blocks.append(self.current)
             self.current=self.new_block(t)
         b=self.current
@@ -126,7 +128,6 @@ class Observations:
         minute_id=int(t//60)
         if b.get("last_minute")==minute_id:
             return
-        last=b.get("last_sample")
         b["last_minute"]=minute_id
         b["last_sample"]=dict(s)
         b["samples"]+=1
@@ -135,6 +136,8 @@ class Observations:
             self.add(b,k,s.get(k))
             if not finite(s.get(k)):
                 self.count(b["reasons"],k)
+        if s.get("flame") is None:
+            self.count(b["reasons"],"flame_unknown")
         if phase=="unknown":
             self.count(b["reasons"],"source_unknown")
         if phase=="transition":
@@ -149,6 +152,8 @@ class Observations:
             target=s.get("target" if phase=="PDC" else "boiler_target")
             if finite(flow) and finite(back):
                 self.add(b,prefix+"delta",flow-back)
+            if finite(target):
+                self.add(b,prefix+"target",target)
             if finite(flow) and finite(target):
                 self.add(b,prefix+"gap",target-flow)
             if phase=="PDC":
@@ -211,6 +216,11 @@ class Observations:
                     continue
                 if b["minutes"].get(phase,0)<0.8*b["samples"] or (phase!="idle" and (not reg or b["regimes"].get(phase+"|"+reg,0)<0.8*b["samples"])):
                     continue
+                if phase!="idle":
+                    k="pdc_target" if phase=="PDC" else "ahs_target"
+                    target=s.get("target" if phase=="PDC" else "boiler_target")
+                    if not finite(target) or not b["counts"].get(k) or abs(b["sums"][k]/b["counts"][k]-target)>2:
+                        continue
                 if not finite(s.get("room")) or abs(b["room_first"][1]-s["room"])>.6:
                     continue
                 out.append(v)

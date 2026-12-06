@@ -103,3 +103,7 @@ Setări include acces direct la repository-ul HomeHeat Control în Marketplace, 
 ## 0.5.7 — AHS Control
 
 Denumire și identitate vizuală nouă, fără schimbarea domeniului `hyundai_controller`, repository-ului sau entităților. Comenzile duplicate sunt ascunse în Setări; pragul automat se editează în selectorul de sursă și se aplică numai la confirmarea modului Automat. Update rămâne disponibil. Iconul reprezintă pompa, flacăra și transferul dintre surse. Nu se modifică backendul AHS.
+
+## 0.5.8 — învățare cu observații independente
+
+Algoritm local de colectare la minut, agregare la 15 minute și păstrare până la 30 zile. Indicatorii sunt validați independent; degivrările și tranzițiile sunt clasificate, nu șterg restul datelor. Separă Hyundai, Ariston, degivrare, locuință și AHS. Include consumuri observate (nu totaluri dacă există lacune), COP din contoare pereche, rate interioare comparabile, estimare condiționată a confortului și diagnosticarea datelor lipsă. Nu estimează pierderi fizice sau costul optim fără măsurători suficiente. Nu scrie setări. Istoricul anterior rămâne păstrat și accesibil în Expert. Utilizator prezintă concluzii simple, Expert oferă măsurători și limite.
