@@ -95,3 +95,7 @@ Glisarea cadranelor manuale transmite o singură comandă la eliberare, fără d
 ## 0.5.5 — selectoare uniforme și degivrare
 
 Două butoane uniforme în cardul Hyundai: mod nativ de funcționare (Auto/Răcire/Încălzire, numai opțiunile raportate) și sursă AHS. Ambele deschid un meniu și o confirmare. Răcirea/Auto nu utilizează cadranul pentru turul de încălzire. Simbolul degivrării are prioritate exclusivă, urmat de compresor și cerere AHS. Cadranele afișează doar ținta activă, cu filtrarea valorilor invalide; algoritmul existent exclude deja 255°C. AHS și salvarea directă a glisoarelor sunt păstrate.
+
+## 0.5.6 — Update și icon
+
+Setări include acces direct la repository-ul HomeHeat Control în Marketplace, cu versiunea raportată de entitatea update. Butonul deschide pagina nativă, nu instalează automat. Imaginile de brand sunt incluse local în `custom_components/hyundai_controller/brand/` (Home Assistant 2026.3+). Nicio modificare a controlului termic.
