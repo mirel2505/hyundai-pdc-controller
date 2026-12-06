@@ -13,13 +13,14 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .model import LocalModel
 from .hybrid import HybridModel
+from .observations import Observations
 
 
 class LearningSensor(SensorEntity):
     _attr_name = "Controller PDC Învățare locală"
     _attr_should_poll = False
     _attr_icon = "mdi:chart-timeline-variant"
-    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights"})
+    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations"})
 
     def __init__(self, entry):
         self.entry = entry
@@ -37,6 +38,7 @@ class LearningSensor(SensorEntity):
         history = await self.store.async_load() or {}
         self.model = LocalModel(history)
         self.hybrid = HybridModel(history.get("system"))
+        self.observations = Observations(history.get("observations_v2"))
         transitions = [self.eid("binary_sensor", s) for s in (
             "status_bit_1_defrosting","compressor_running","load_output_auxiliary_heat_source")]
         transitions += [self.eid("switch","weather_compensation_zone_1"),self.eid("select","operational_mode"),
@@ -125,7 +127,7 @@ class LearningSensor(SensorEntity):
             room=sum(room_values)/len(room_values) if room_values else None)
 
     def snapshot(self):
-        return {**self.model.snapshot(), "system": self.hybrid.snapshot()}
+        return {**self.model.snapshot(), "system": self.hybrid.snapshot(), "observations_v2": self.observations.snapshot()}
 
     def boiler_root(self):
         ids = [eid for eid in self.hass.states.async_entity_ids("sensor") if eid.endswith("_ariston_ch_flow_temp")]
@@ -173,12 +175,68 @@ class LearningSensor(SensorEntity):
                           back=p.get("back"), target=p["target"], regime=p["curve"])
         return result
 
+    def observation_sample(self, p):
+        # Validate each signal independently, preserving stable configuration values.
+        now=p["t"]
+        def get(domain,suffix):
+            return self.hass.states.get(self.eid(domain,suffix))
+        def val(state, kind, age=None):
+            if not state or (age and now-state.last_reported.timestamp()>age):
+                return None
+            try:
+                v=float(state.state)
+                unit=state.attributes.get("unit_of_measurement")
+                if kind=="temperature":
+                    v=TemperatureConverter.convert(v,unit,UnitOfTemperature.CELSIUS)
+                    return v if isfinite(v) and -60<=v<=100 else None
+                if kind=="energy":
+                    factor={"Wh":.001,"kWh":1,"MWh":1000}.get(unit)
+                    return v*factor if factor and isfinite(v) and v>=0 else None
+                if kind=="power":
+                    factor={"W":.001,"kW":1}.get(unit)
+                    return v*factor if factor and isfinite(v) and 0<=v*factor<=100 else None
+                return v if isfinite(v) and v>=0 else None
+            except (ValueError,TypeError,KeyError):
+                return None
+        def flag(state):
+            return {"on":True,"off":False}.get(state.state) if state else None
+        def temp(suffix,age=900):
+            return val(get("sensor",suffix),"temperature",age)
+        root=self.boiler_root()
+        def boiler(domain,suffix):
+            eid=self.boiler_id(root,domain,suffix)
+            return self.hass.states.get(eid) if eid else None
+        def bt(suffix,age=1800):
+            return val(boiler("sensor",suffix),"temperature",age)
+        bw=flag(boiler("switch","automatic_thermoregulation"))
+        # Binary flags may remain unchanged for hours. They describe the last reported
+        # HA state, not independent proof of a fresh cloud request. Thermal readings
+        # retain age checks; unavailable flags are never treated as OFF.
+        meter_id=self.source_options.get("meter") or self.eid("sensor","electricity_consumption")
+        manual=val(boiler("number","heating_flow_temperature_1"),"temperature")
+        effective=bt("ch_flow_setpoint_temp")
+        target=manual if bw is False else effective if bw is True else None
+        # A native Ariston CH request is optional; do not infer CH from DHW flame.
+        ch=flag(boiler("binary_sensor","ch_heat_request_1"))
+        return dict(t=now,key=p["key"],meter_key=meter_id+"|"+str(root),mode=p["mode"],regime=p["curve"],
+            outside=p["outside"],room=p["room"],flow=p["flow"],back=p.get("back"),target=p["target"],hz=p["hz"],water=p["water"],
+            compressor=flag(get("binary_sensor","compressor_running")),defrost=flag(get("binary_sensor","status_bit_1_defrosting")),
+            ahs=flag(get("binary_sensor","load_output_auxiliary_heat_source")),flame=flag(boiler("binary_sensor","is_flame_on")) if root else False,ch_request=ch,
+            boiler_regime=("Manual" if bw is False else "Meteo" if bw is True else None),
+            boiler_flow=bt("ch_flow_temp"),boiler_back=bt("ch_return_temp"),boiler_target=target if target is not None and 5<=target<=90 else None,
+            thermal=val(get("sensor","ability_of_hydraulic_module"),"power",900),
+            electric=val(self.hass.states.get(meter_id),"energy",3600),produced=val(get("sensor","power_output"),"energy",3600),
+            gas=val(boiler("sensor","central_heating_gas_consumption"),"energy",3600),
+            boiler_electric=val(boiler("sensor","central_heating_electricity_consumption"),"energy",3600))
+
     @callback
     def update_model(self, minute):
         sample=self.sample()
         self.model.observe(sample,minute,self.source_options.get("comfort",22.0))
         system = self.system_sample(sample)
         self.hybrid.observe(system, minute)
+        observed=self.observation_sample(sample)
+        self.observations.observe(observed,minute)
         self._attr_native_value = "Observare" if sample["valid"] else "Date incomplete"
         self._attr_extra_state_attributes = {
             **(getattr(self, "_attr_extra_state_attributes", None) or {}),
@@ -189,4 +247,5 @@ class LearningSensor(SensorEntity):
             self._attr_extra_state_attributes.update({"insights":self.model.insights(sample,self.source_options.get("comfort",22.0)),
                                                "trend": list(self.model.trend)})
             self._attr_extra_state_attributes["system_insights"] = self.hybrid.insights(system)
+            self._attr_extra_state_attributes["observations"] = self.observations.report(observed,self.source_options.get("comfort",22.0),len(self.model.cycles))
             self.store.async_delay_save(self.snapshot,10)
