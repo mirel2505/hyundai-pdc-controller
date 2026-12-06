@@ -1,4 +1,4 @@
-# HomeHeat Control
+# AHS Control
 
 Panou Home Assistant pentru pompe de căldură Hyundai cu modul ESPHome 3DStar. Afișează temperaturile de tur și retur, frecvența compresorului, degivrarea și cererea sursei auxiliare. Pentru zona 1 permite selectarea modului, temperaturii manuale de tur și curbei meteo.
 
@@ -99,3 +99,7 @@ Două butoane uniforme în cardul Hyundai: mod nativ de funcționare (Auto/Răci
 ## 0.5.6 — Update și icon
 
 Setări include acces direct la repository-ul HomeHeat Control în Marketplace, cu versiunea raportată de entitatea update. Butonul deschide pagina nativă, nu instalează automat. Imaginile de brand sunt incluse local în `custom_components/hyundai_controller/brand/` (Home Assistant 2026.3+). Nicio modificare a controlului termic.
+
+## 0.5.7 — AHS Control
+
+Denumire și identitate vizuală nouă, fără schimbarea domeniului `hyundai_controller`, repository-ului sau entităților. Comenzile duplicate sunt ascunse în Setări; pragul automat se editează în selectorul de sursă și se aplică numai la confirmarea modului Automat. Update rămâne disponibil. Iconul reprezintă pompa, flacăra și transferul dintre surse. Nu se modifică backendul AHS.

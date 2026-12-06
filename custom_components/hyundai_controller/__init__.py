@@ -8,14 +8,14 @@ from .ahs_service import register
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.5.6.js"
+MODULE = "/hyundai_controller/panel-0.5.7.js"
 
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
-        StaticPathConfig("/hyundai_controller/brand-icon-0.5.6.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
+        StaticPathConfig("/hyundai_controller/brand-icon-0.5.7.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
-        StaticPathConfig("/hyundai_controller/catalog-0.5.6.js", str(Path(__file__).with_name("catalog.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.5.7.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 
@@ -29,7 +29,7 @@ async def async_setup_entry(hass, entry):
     learning = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_learning")
     config = {**entry.data, **entry.options, "entry_id": entry.entry_id, "mean": mean, "learning_entity": learning if entry.options.get("learning", True) else None}
     await panel_custom.async_register_panel(
-        hass, PATH, "hyundai-pdc-panel", sidebar_title="HomeHeat Control",
+        hass, PATH, "hyundai-pdc-panel", sidebar_title="AHS Control",
         sidebar_icon="mdi:heat-pump", module_url=MODULE, config=config,
     )
     entry.async_on_unload(register(hass, config["prefix"]))

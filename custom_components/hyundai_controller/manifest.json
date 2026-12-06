@@ -1,7 +1,7 @@
 {
   "domain": "hyundai_controller",
-  "name": "HomeHeat Control",
-  "version": "0.5.6",
+  "name": "AHS Control",
+  "version": "0.5.7",
   "config_flow": true,
   "dependencies": [
     "frontend",
