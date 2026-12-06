@@ -111,3 +111,7 @@ Algoritm local de colectare la minut, agregare la 15 minute și păstrare până
 ## 0.5.9 — interfață grafică AHS Control
 
 Setări în stil teal/auriu, cu ilustrații decupate din conceptul aprobat (reprezentări grafice, nu fotografii tehnice), două carduri dispozitive și șase destinații funcționale. Consumuri observate și calculator de cost cu tarife introduse manual, jurnal local de evenimente, diagnostic, informații despre versiune și configurare contor. În Expert, categorii pliabile și taburi persistente. Frecvența compresorului: măsurată / solicitată. Modul frontend și custom element versionate pentru a reduce reutilizarea interfeței vechi; restart HA necesar după update. Nu schimbă AHS sau comenzile echipamentelor. Datele și costurile parțiale sunt marcate explicit. Tarifele sunt păstrate numai pe durata sesiunii panoului.
+
+## 0.5.10 — corecție ecran alb
+
+Elimină modificarea atributelor elementului custom în constructor, incompatibilă cu crearea sincronă prin document.createElement. Navigarea inițială se execută după conectare. Testul Chromium încarcă acum modulele ES reale pe rute versionate și creează elementul după înregistrare, asemenea Home Assistant. Designul 0.5.9 și backendul rămân neschimbate.
