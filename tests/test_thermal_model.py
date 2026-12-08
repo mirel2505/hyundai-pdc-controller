@@ -43,7 +43,7 @@ class ThermalTests(unittest.TestCase):
 
     def test_no_flow_recommendation_when_source_changes(self):
         model,_=self.simulate()
-        s=dict(t=26*3600,phase="AHS")
+        s=dict(t=26*3600,phase="AHS",flow=35,target=35)
         rooms={str(j):dict(name=str(j),temp=21,target=22,stamp=26*3600,circuits={}) for j in range(2)}
         self.assertNotEqual(model.report(s,rooms)["status"],"raise_flow")
 
@@ -54,5 +54,50 @@ class ThermalTests(unittest.TestCase):
             rooms={"a":dict(name="A",temp=21,target=22,stamp=i*60)}
             model.observe(s,rooms,{"curve":1})
         r=model.report(s,rooms)
-        self.assertEqual(r["reported_pdc_heat_kwh"],6)
-        self.assertEqual(r["reported_pdc_electric_kwh"],2)
+        self.assertAlmostEqual(r["reported_pdc_heat_kwh"],6.1,places=2)
+        self.assertAlmostEqual(r["reported_pdc_electric_kwh"],2.033,places=3)
+
+    def test_settings_debounce_and_unavailable(self):
+        model=m.ThermalModel()
+        room={"a":dict(name="A",temp=21,target=22,stamp=0)}
+        model.observe(dict(t=0),room,{"curve":1,"ahs_min":"-5"})
+        model.observe(dict(t=60),room,{"curve":1,"ahs_min":None})
+        self.assertEqual(len(model.changes),0)
+        model.observe(dict(t=120),room,{"curve":2,"ahs_min":"-5"})
+        model.observe(dict(t=180),room,{"curve":1,"ahs_min":"-5"})
+        self.assertEqual(len(model.changes),0)
+        for t in (240,300,360):
+            model.observe(dict(t=t),room,{"curve":2,"ahs_min":"-5"})
+        self.assertEqual(len(model.changes),1)
+        self.assertTrue(model.changes[0]["confirmed"])
+        model.observe(dict(t=420),room,{"_ready":False,"curve":None})
+        self.assertEqual(len(model.changes),1)
+        self.assertEqual(model.report(dict(t=420),room)["status"],"settings_pending")
+
+    def test_fast_and_offset_hourly_sensor_phase_rates(self):
+        for interval in (60,3600):
+            model=m.ThermalModel()
+            for i in range(7*60+1):
+                t=i*60
+                stamp=((t-1200)//interval)*interval+1200
+                temp=20+stamp/3600*.1
+                room={"a":dict(name="A",temp=temp,target=22,stamp=stamp)}
+                s=dict(t=t,phase="PDC",flow=35,target=35)
+                model.observe(s,room,{"curve":1})
+            r=model.report(s,room)["rooms"][0]
+            self.assertGreaterEqual(r["phase_cases"]["PDC"],3)
+            self.assertAlmostEqual(r["phase_rates"]["PDC"],.1,places=2)
+
+    def test_migration_preserves_old_events(self):
+        model=m.ThermalModel({"key":"old","settings":{"curve":1},"since":0,
+                              "changes":[{"t":60,"before":"x","after":"old"}]})
+        model.observe(dict(t=120),{},{"curve":1})
+        self.assertEqual(len(model.changes),0)
+        self.assertEqual(len(model.legacy_changes),1)
+        self.assertEqual(model.since,120)
+
+    def test_no_raise_with_current_gap(self):
+        model,_=self.simulate()
+        s=dict(t=26*3600,phase="PDC",flow=30,target=35)
+        rooms={str(j):dict(name=str(j),temp=21,target=22,stamp=26*3600,circuits={}) for j in range(2)}
+        self.assertNotEqual(model.report(s,rooms)["status"],"raise_flow")

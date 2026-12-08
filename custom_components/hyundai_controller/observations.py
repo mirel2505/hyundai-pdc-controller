@@ -296,7 +296,7 @@ class Observations:
                 if gap>2:
                     advice.append("Turul rămâne sub țintă în observațiile disponibile. Verifică puterea sursei și hidraulica înainte de a crește temperatura cerută.")
                 elif abs(gap)<=1:
-                    advice.append("Turul urmărește ținta, dar casa nu se încălzește suficient în cazurile comparabile. Verifică echilibrul camerelor; dacă acesta este confirmat, testează manual o creștere de 1°C a țintei sau a decalării și compară minimum 24 de ore.")
+                    advice.append("Turul urmărește ținta în cazurile comparabile. Consultă exclusiv Model termic adaptiv pentru decizia de reglaj al turului, după validarea echilibrului camerelor.")
         if cy:
             advice.append(f"Au fost observate {len(cy)} degivrări finalizate în ultimele 24 de ore. Acestea sunt analizate separat, fără a elimina restul încălzirii.")
         if len(rates["PDC"])>=3 and len(rates["AHS"])>=3:

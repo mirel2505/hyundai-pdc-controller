@@ -407,7 +407,14 @@ class LearningSensor(SensorEntity):
                         eid=self.boiler_id(root,domain,suffix)
                         state=self.hass.states.get(eid) if eid else None
                         return state.state if state and state.state not in ("unknown","unavailable") else None
-                    settings={"prefix":self.prefix,"curve":sample["curve"],"mode":sample["mode"],
+                    weather=setting("switch","weather_compensation_zone_1")
+                    selected_curve=setting("number","weather_compensation_curve_zone_1")
+                    ready=(sample["mode"] in ("Heat","Cool","Auto") and weather in ("on","off")
+                           and (weather!="on" or selected_curve is not None)
+                           and (weather!="off" or setting("number","set_water_temperature_t1s_zone_1") is not None))
+                    if weather=="on" and selected_curve in ("9","9.0"):
+                        ready=ready and all(setting("number",k) is not None for k in ("t4h1","t1seth1","t4h2","t1seth2"))
+                    settings={"_ready":ready,"prefix":self.prefix,"curve":sample["curve"],"mode":sample["mode"],
                               "manual":setting("number","set_water_temperature_t1s_zone_1") if sample["curve"]=="Manual" else None,
                               "ahs_min":setting("number","t4hmin"),"ahs_trigger":setting("number","ambient_temperature_trigger_for_ahs"),
                               "boiler_weather":boiler_setting("switch","automatic_thermoregulation"),
@@ -416,7 +423,7 @@ class LearningSensor(SensorEntity):
                               "rooms":{k:{"target":v["target"],"circuits":v["circuits"]} for k,v in sample["room_details"].items()},
                               "revision":self.source_options.get("thermal_revision",""),"power_sensor":power_id}
                     self.thermal_model.observe(observed,sample["room_details"],settings,minute)
-                    if analyze or not attrs.get("thermal_model"):
+                    if minute or analyze or not attrs.get("thermal_model"):
                         attrs["thermal_model"]=self.thermal_model.report(observed,sample["room_details"])
                 self.recovered(stage)
             except Exception as error:
