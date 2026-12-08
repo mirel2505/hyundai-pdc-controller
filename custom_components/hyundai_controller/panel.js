@@ -1302,18 +1302,33 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   }
 
   async loadInventory(showEditor=false){
-    if(!this._hass?.user?.is_admin||!this._panel?.config?.entry_id||this.inventoryLoading)return;
+    if(!this._hass?.user?.is_admin||!this._panel?.config?.entry_id)return;
+    if(this.inventoryLoading){
+      this.inventoryQueued=true;
+      this.inventoryQueuedEditor=!!(this.inventoryQueuedEditor||showEditor);
+      return;
+    }
     this.inventoryLoading=true;this.inventoryRequested=true;
+    const owner=this._panel.config.entry_id;
     const note=this.$("#source-catalog-note");if(showEditor)note.textContent="Se citește configurația…";
     try{
-      this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_inventory",entry_id:this._panel.config.entry_id});
+      const inventory=await this._hass.callWS({type:"hyundai_controller/source_inventory",entry_id:owner});
+      if(!this._hass?.user?.is_admin||this._panel?.config?.entry_id!==owner)return;
+      this.sourceInventory=inventory;
       this.renderInventoryCards();if(showEditor||this.page==="source-catalog")this.renderInventoryList();if(this.page==="costs"){this.extraKey=null;this.renderExtra();}
       note.textContent="";
     }catch(e){if(showEditor||this.page==="source-catalog"){
       note.textContent="Inițializează sau migrează mai întâi motorul Termoreglare. "+(e.message||"");
       this.$("#source-catalog-list").replaceChildren();
       this.$("#source-add").disabled=true;
-    }}finally{this.inventoryLoading=false;}
+    }}finally{
+      this.inventoryLoading=false;
+      if(this.inventoryQueued){
+        const editor=this.inventoryQueuedEditor;
+        this.inventoryQueued=false;this.inventoryQueuedEditor=false;
+        await this.loadInventory(editor);
+      }
+    }
   }
   extendedPrediction(parent,data,roomName){
     const en=this.uiLanguage==="en"||this.panelLanguage==="en";
