@@ -112,7 +112,9 @@ def make_report(topology,epoch,start,samples,journal,advice,*,configuration_chan
     physics=hourly_context(topology,observation,hydraulics,start) if not configuration_changed else {}
     distribution_review={}
     distribution=flow_distribution(topology,journal,observation,start,epoch,review=distribution_review) if not configuration_changed else {}
-    return {"start":start,"end":end,"epoch":epoch,"sample_count":len(rows),"expected":12,
+    from .. import cooling_optimizer,joint_optimizer
+    extended={} if configuration_changed else {"cooling":cooling_optimizer.hour(topology,samples,start),"joint":joint_optimizer.hour(topology,samples,start)}
+    return {"start":start,"end":end,"epoch":epoch,"sample_count":len(rows),"expected":12,"hub_extended":extended,
             "thermal_observation":observation,
             "adaptive_reports":hourly_reports(samples,start) if not configuration_changed else {},
             "advanced_context":context,

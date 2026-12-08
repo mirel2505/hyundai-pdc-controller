@@ -1053,3 +1053,35 @@ def test_supply_optimizer_selects_supported_hourly_combinations_not_only_named_c
     assert len(result["scenarios"])==2 and "alternatives" not in result
     cold={"scenarios":[make("baseline",21,[1,1,1],False)],"alternatives":[make("grid_1",22,[1.2,1.2,1.2],True)]}
     assert compare(cold,None)["comfort_candidate"]=="optimized_comfort_candidate"
+
+
+def test_cooling_dew_point_and_fail_closed():
+    import pytest
+    from custom_components.hyundai_controller.cooling_optimizer import dew_point,room_screen
+    assert dew_point(20,50)==pytest.approx(9.255,abs=.02)
+    assert dew_point(25,100)==pytest.approx(25)
+    assert dew_point(25,0) is None
+    assert room_screen({},25,60,[20],20)["status"]=="screen_clear"
+    assert room_screen({},25,90,[20],20)["status"]=="condensation_risk"
+    assert room_screen({},25,60,[],20)["status"]=="surface_or_supply_missing"
+    assert room_screen({},25,None,[20],20)["status"]=="humidity_missing"
+
+def test_joint_predictive_two_independent_sources():
+    from random import Random
+    from custom_components.hyundai_controller.joint_optimizer import fit,simulate
+    rng=Random(1702);n=720
+    inputs=[[rng.choice([.5,1,1.5,2]),rng.choice([.5,1,1.5,2])] for _ in range(n)]
+    outside=[rng.choice([3,4,5,6,7]) for _ in range(n)]
+    temp=22.;rows=[]
+    for i in range(n):
+        a,b=inputs[i];pa,pb=inputs[i-1] if i else (1.25,1.25)
+        temp=22+.65*(temp-22)+.23*(a-1.25)+.16*(b-1.25)+.06*(pa-1.25)+.04*(pb-1.25)+.025*(outside[i]-5)
+        rows.append({"start":i*3600,"inputs":inputs[i],"outdoor":outside[i],"temps":{"r":temp},"forecast":{"issued_at":i*3600+5,"points":{str(j*3600):outside[j] for j in range(i+1,min(n,i+4))}}})
+    model=fit(rows,"r",22)
+    assert model is not None
+    room={"id":"r","heating_target_c":22}
+    a=simulate({"r":model},[room],{"temps":{"r":22},"inputs":[1,1]},[5]*3,[[1,1]]*3)
+    b=simulate({"r":model},[room],{"temps":{"r":22},"inputs":[1,1]},[5]*3,[[1.5,1.5]]*3)
+    assert a and b and b["steps"][-1]["rooms"]["r"]["temperature_c"]>a["steps"][-1]["rooms"]["r"]["temperature_c"]
+    assert simulate({"r":model},[room],{"temps":{"r":22},"inputs":[1,1]},[5]*3,[[20,20]]*3) is None
+    assert fit([{**r,"inputs":[r["inputs"][0]]*2} for r in rows],"r",22) is None

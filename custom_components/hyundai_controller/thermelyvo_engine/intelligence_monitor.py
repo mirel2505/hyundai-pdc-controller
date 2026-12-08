@@ -78,6 +78,16 @@ class IntelligenceMonitor:
             # Fit only once per completed hour, off the HA event loop.
             self.hub_forecast_cache=None
             self.hub_supply_cache=None
+            self.hub_extended_cache=None
+            if same and hour==end and stamp-end<SLOT and not history.save_failed:
+                try:
+                    from .. import cooling_optimizer,joint_optimizer
+                    def calculate_extended():
+                        return {"cooling":cooling_optimizer.evaluate(topology,updated,epoch,stamp),"joint":joint_optimizer.evaluate(topology,updated,epoch,stamp)}
+                    result=await self.hass.async_add_executor_job(calculate_extended)
+                    self.hub_extended_cache={"epoch":epoch,"hour":hour,**result}
+                except Exception:
+                    self.hub_extended_cache=None
             if same and hour==end and stamp-end<SLOT and not history.save_failed:
                 try:
                     from ..supply_optimizer import evaluate as evaluate_supply
@@ -123,7 +133,9 @@ class IntelligenceMonitor:
                         report_times[rid][r["entity_id"]]=reported.timestamp()
                 except (TypeError,ValueError,OverflowError):
                     continue
+        from ..cooling_optimizer import capture as capture_cooling
         self.pending[str(int(stamp)//SLOT*SLOT)]={
+            "hub_cooling_context":capture_cooling(self.hass,topology,captured_at),
             "rooms":dict(values),
             "captured_at":captured_at,
             "daylight":daylight,
