@@ -965,7 +965,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(entity?.attributes?.last_sample) this.$("#quality").textContent += " Ultima citire: "+new Date(entity.attributes.last_sample*1000).toLocaleTimeString("ro-RO")+".";
     this.$("#chart").hidden=!entity;
     const root=this.$("#findings");root.replaceChildren();
-    for(const [key,title] of Object.entries({gap:"Cum urmărește pompa ținta?",room:"Când ajunge casa la confort?",measured:"Cât a durat în trecut?",error:"Cât de exacte au fost estimările?",defrost:"Cât durează degivrarea?",drop:"Cu cât scade turul?",recovery:"Când revine turul?",curves:"Consum și confort pe reglaj"})){
+    for(const [key,title] of Object.entries({gap:"Cum urmărește pompa ținta?",defrost:"Cât durează degivrarea?",drop:"Cu cât scade turul?",recovery:"Când revine turul?"})){
       if(!data[key])continue;
       const section=document.createElement("section");section.className="surface";
       const heading=document.createElement("h3");heading.textContent=title;
@@ -999,10 +999,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       card(user,"Stare învățare",reason);card(metrics,"Diagnostic motor",reason);return;
     }
     if(Object.keys(health.learning_errors||{}).length){card(user,"Observare parțială","Unele analize nu sunt disponibile; verifică Expert.");card(metrics,"Erori motor",Object.entries(health.learning_errors).map(([k,v])=>k+": "+v).join(" · "));}
-    const current=data.current||{},u=data.user||{},p=data.pdc||{},a=data.ariston||{},d=data.defrost||{},h=data.house||{},ahs=data.ahs||{},minutes=data.minutes||{};
-    const thermal=health.thermal_model;
-    const archive=health.thermal_archive;
-    const overview={...learningOverview(health),title:"Analiza surselor de căldură",reason:"Observații privind Hyundai, Ariston, degivrări și comutări.",next:"Pentru recomandări de reglaj, deschide tabul Termoreglare.",tone:"waiting"};
+    const current=data.current||{},u=data.user||{},p=data.pdc||{},a=data.ariston||{},d=data.defrost||{},ahs=data.ahs||{},minutes=data.minutes||{};
+    const overview={title:"Analiza surselor de căldură",reason:"Observații privind Hyundai, Ariston, degivrări și comutări.",next:"Pentru recomandări de reglaj, deschide tabul Termoreglare.",tone:"waiting"};
     const addText=(section,text,cls)=>{const el=document.createElement("p");if(cls)el.className=cls;el.textContent=text;section.append(el);return el;};
     const decision=card(user,overview.title);
     decision.classList.add("learn-decision");decision.dataset.tone=overview.tone;
@@ -1012,7 +1010,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     addText(decision,"Integrarea doar recomandă. Nu schimbă singură reglajele.","learn-subtle");
     const tc={phase:current.phase,outside:current.outside,flow:current.flow, target:current.target,back:current.back};
     const currentPhase={PDC:"Pompa de căldură încălzește",AHS:"Centrala încălzește",defrost:"Pompa se degivrează",idle:"Sursele sunt în repaus",transition:"Sistemul este în tranziție",unknown:"Sursa nu poate fi confirmată",other:"Sistemul nu este în încălzire"};
-    const liveReport=Boolean(current.phase&&!health.learning_errors?.sample&&!health.learning_errors?.observations);
+    const liveReport=Boolean(current.phase&&Number.isFinite(current.reported_at)&&Math.abs(Date.now()/1000-current.reported_at)<=360&&!health.learning_errors?.sample&&!health.learning_errors?.observations);
     const status=card(user,"Cum funcționează încălzirea",liveReport?(currentPhase[tc.phase]||u.status):"Starea curentă se actualizează");
     status.classList.add("status-card");
     const waterNow=liveReport&&Number.isFinite(tc.flow)&&Number.isFinite(tc.target);

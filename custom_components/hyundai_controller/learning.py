@@ -438,6 +438,9 @@ class LearningSensor(SensorEntity):
         stages = ("legacy", "hybrid", "observations") if embedded else ("legacy", "hybrid", "observations", "thermal")
         if embedded:
             self.recovered("thermal")
+            # Keep source models and counters, not a second dwelling-learning pipeline.
+            sample = {**sample, "room": None, "room_stamp": None}
+            attrs["signals"].pop("room", None)
         for stage in stages:
             try:
                 if stage=="legacy":

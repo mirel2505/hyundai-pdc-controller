@@ -304,7 +304,10 @@ class Observations:
         if not advice: advice.append("Menține setările dacă temperatura este confortabilă; recomandările se actualizează din observații.")
         return dict(version=2,samples=n,coverage=round(min(n,1440)/1440*100,1),minutes=dict(minutes),missing=dict(reasons),counts=dict(counts),
             user=dict(status=source_labels[phase],comfort=comfort_text,advice=advice,eta=eta),
-            current=dict(phase=phase,room=room,outside=s.get("outside"),comfort=comfort),
+            current=dict(phase=phase,room=room,outside=s.get("outside"),comfort=comfort,reported_at=t,
+                         flow=s.get("boiler_flow") if phase=="AHS" else s.get("flow"),
+                         target=s.get("boiler_target") if phase=="AHS" else s.get("target"),
+                         back=s.get("boiler_back") if phase=="AHS" else s.get("back")),
             pdc=dict(gap=mean("pdc_gap"),delta=mean("pdc_delta"),hz=mean("pdc_hz"),flow=mean("pdc_water"),thermal=mean("pdc_thermal"),electric=energy_value("electric"),produced=energy_value("produced"),cop=cop,cop_samples=paired_n),
             ariston=dict(gap=mean("ahs_gap"),delta=mean("ahs_delta"),gas=energy_value("gas"),electric=energy_value("boiler_electric")),
             defrost=dict(count=len(cy),duration=med([c["duration"] for c in cy]),drop=med([c["drop"] for c in cy if finite(c["drop"])]),recovery=med([c["recovery"] for c in cy if finite(c["recovery"])]),legacy=legacy_cycles),
