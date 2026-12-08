@@ -183,6 +183,8 @@ def build(upstream):
     text = replace(text, "irpat_efficiency/", "hyundai_controller_thermelyvo/")
     text = replace(text, '"irpat-efficiency-panel"', '"termic-hub-thermelyvo-panel"')
     path.write_text(text)
+    from comfort_limits_patch import apply as apply_comfort_limits
+    apply_comfort_limits(TARGET)
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.
     (TARGET / "UPSTREAM.md").write_text(
