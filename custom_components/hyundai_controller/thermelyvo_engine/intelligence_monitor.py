@@ -77,6 +77,14 @@ class IntelligenceMonitor:
             self.save_failed=False
             # Fit only once per completed hour, off the HA event loop.
             self.hub_forecast_cache=None
+            self.hub_supply_cache=None
+            if same and hour==end and stamp-end<SLOT and not history.save_failed:
+                try:
+                    from ..supply_optimizer import evaluate as evaluate_supply
+                    result=await self.hass.async_add_executor_job(evaluate_supply,deepcopy(topology),updated[-720:],epoch,stamp)
+                    self.hub_supply_cache={"epoch":epoch,"hour":hour,"sources":result}
+                except Exception:
+                    self.hub_supply_cache=None
             if same and hour==end and stamp-end<SLOT and not history.save_failed:
                 try:
                     from .forecast_model import analyze as analyze_forecast

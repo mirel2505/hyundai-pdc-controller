@@ -101,7 +101,7 @@ def _schedule(start,mode,cur,day_price,night_price,day,night,tzname):
         rows.append((at,amount,cur))
     return tuple(rows)
 
-def snapshot(hass,entry,topology):
+def snapshot(hass,entry,topology,solar=None):
     """Use only the last analyzed current-epoch forecast, never fit on a WS poll."""
     runtime=hass.data.get(DOMAIN,{})
     history=runtime.get("histories",{}).get(entry.entry_id)
@@ -127,4 +127,32 @@ def snapshot(hass,entry,topology):
         # Forecasts do not establish safe heat shifting, even if all are within screen.
         status="room_mapping_incomplete" if missing else "forecast_incomplete" if any(r["status"]!="screened" for r in data) else "comfort_risk" if any(r.get("current_outside_target") for r in data) or any(h["status"]!="within_screen" for r in data for h in r["horizons"]) else "no_risk_in_available_horizons"
         sources[source["id"]]={"status":status,"rooms":served,"advisory_only":True,"shift_authorized":False,"tariff_schedule":tariff_hours(hass,source,now)}
-    return {"rooms":rooms,"sources":sources,"forecast_available":bool(forecasts),"advisory_only":True}
+    from copy import deepcopy
+    from .supply_optimizer import compare
+    from .thermelyvo_engine.telemetry_reader import read_telemetry
+    from .thermelyvo_engine.hybrid_evidence import read_modes
+    supply_cache=getattr(monitor,"hub_supply_cache",None) if monitor and not monitor.save_failed else None
+    optimization={}
+    if supply_cache and epoch and supply_cache.get("epoch")==epoch and supply_cache.get("hour")==current_hour:
+        telemetry=read_telemetry(hass,topology,max_age=300);modes=read_modes(hass,topology,now.timestamp())
+        for s in topology["sources"]:
+            sid=s["id"];raw=supply_cache["sources"].get(sid)
+            if not raw:continue
+            row=deepcopy(raw)
+            if row["status"]=="validated_association":
+                obs={q["role"]:q for q in telemetry if q["group"]=="sources" and q["owner_id"]==sid and q["status"]=="reported"}
+                actual=obs.get("supply_temperature",{}).get("value");flow=obs.get("flow",{}).get("value")
+                mode=modes.get(sid,{})
+                live_ok=all(rid in rooms and finite(rooms[rid].get("current_c")) and abs(rooms[rid]["current_c"]-temp)<=.3 for rid,temp in row["initial_rooms"].items())
+                if (not live_ok or mode.get("status")!="reported" or mode.get("mode")!="heating" or not finite(actual) or abs(actual-row["baseline_supply_c"])>1 or not finite(flow) or abs(flow-row["baseline_flow_m3h"])>.1*row["baseline_flow_m3h"] or obs.get("defrost",{}).get("value") is True or (s["source_type"]=="heat_pump" and "defrost" not in obs and "defrost" not in s.get("mode_binding",{}).get("mapping",{}).values())):
+                    row.update(status="current_regime_changed",scenarios=[])
+                else:
+                    # Forecast exposure begins at the current hour, not next hour.
+                    # Use exact local minute pricing, reject dynamic future prices.
+                    rates=None
+                    if s.get("hub_tariff",{}).get("mode")!="dynamic":
+                        scheduled=tariff_hours(hass,s,datetime.fromtimestamp(current_hour-HOUR,timezone.utc))
+                        if scheduled["status"]=="scheduled_scenario":rates=scheduled["hours"][:3]
+                    row=compare(row,rates,(solar or {}).get(sid),s.get("hub_export_price"))
+            optimization[sid]=row
+    return {"rooms":rooms,"sources":sources,"forecast_available":bool(forecasts),"supply_optimization":optimization,"advisory_only":True}

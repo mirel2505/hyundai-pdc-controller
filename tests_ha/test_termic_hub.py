@@ -983,3 +983,26 @@ async def test_forward_tariff_schedule_respects_dst_and_does_not_infer_prices(ha
     assert len({r["start"] for r in result["hours"]})==24
     assert tariff_hours(hass,{**s,"tariff":1},now)["status"]=="tariff_not_configured"
     assert tariff_hours(hass,{"tariff":.75,"currency":"RON"},now)["difference_per_kwh"]==0
+
+
+def test_supply_optimizer_cost_comfort_and_pv_guards():
+    from custom_components.hyundai_controller.supply_optimizer import compare,source_rooms,fit_room
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    def scenario(name,temp,kwh,ok=True):
+        return {"name":name,"all_comfort":ok,"steps":[{"supply_c":34,"rooms":{"r":{"temperature_c":temp,"within":ok}}} for _ in range(3)],"kwh_by_hour":kwh}
+    row={"power_margin_w":10,"scenarios":[scenario("baseline",22,[1,1,1]),scenario("preheat",22.02,[1.3,.5,.5]),scenario("lower",21.5,[.1,.1,.1],False)]}
+    rates=[{"amount":.5,"currency":"RON"},{"amount":1.5,"currency":"RON"},{"amount":1.5,"currency":"RON"}]
+    solar={"status":"opportunity","available_w":400,"requested_w":400}
+    out=compare(row,rates,solar,{"price":.1,"currency":"RON"})
+    assert out["economic_candidate"]=="preheat" and out["pv_candidate"]=="preheat"
+    assert out["scenarios"][2]["cost"]<out["scenarios"][1]["cost"]
+    assert compare({"scenarios":[scenario("baseline",22,[1,1,1])]},None).get("economic_candidate") is None
+    assert fit_room([],"r",22) is None
+    t,f=add_item(empty_topology(),"floors","Ground");t,z=add_item(t,"zones","Heating")
+    t,r=add_item(t,"rooms","R",floor_id=f,heating_target_c=22)
+    t["rooms"][0]["hub_terminal"]={"zone_id":z,"profiles":{"radiator":{}},"reference":""}
+    t["rooms"][0]["hub_emitters"]=["radiator"]
+    t,sid=add_item(t,"sources","HP",source_type="heat_pump",zone_ids=[z])
+    assert len(source_rooms(t,t["sources"][0]))==1
+    t,_=add_item(t,"sources","Gas",source_type="gas",zone_ids=[z])
+    assert not source_rooms(t,t["sources"][0])
