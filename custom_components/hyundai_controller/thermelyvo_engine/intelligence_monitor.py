@@ -75,6 +75,16 @@ class IntelligenceMonitor:
                 raise
             self.reports=updated
             self.save_failed=False
+            # Fit only once per completed hour, off the HA event loop.
+            self.hub_forecast_cache=None
+            if same and hour==end and stamp-end<SLOT and not history.save_failed:
+                try:
+                    from .forecast_model import analyze as analyze_forecast
+                    forecasts=await self.hass.async_add_executor_job(analyze_forecast, [r for r in updated[-720:] if r.get("epoch")==epoch],stamp)
+                    self.hub_forecast_cache={"epoch":epoch,"hour":hour,"forecasts":forecasts}
+                except Exception:
+                    # Optional prediction failure never prevents observation storage.
+                    self.hub_forecast_cache=None
             self.pending={}
             self.start=None
         if self.start is None or self.epoch!=epoch:

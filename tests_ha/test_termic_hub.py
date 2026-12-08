@@ -968,3 +968,18 @@ async def test_predictive_comfort_current_epoch_and_tariff_schedule(hass):
     assert result["difference_per_kwh"]==pytest.approx(.6)
     assert len(result["hours"])==24
     assert tariff_hours(hass,{"hub_tariff":{"mode":"dynamic"}},start)["status"]=="future_tariff_unavailable"
+
+
+async def test_forward_tariff_schedule_respects_dst_and_does_not_infer_prices(hass):
+    from datetime import datetime,timezone
+    import pytest
+    from custom_components.hyundai_controller.predictive_advice import tariff_hours
+    hass.config.time_zone="Europe/Bucharest"
+    s={"hub_tariff":{"mode":"day_night","currency":"RON","day_start":"03:00","night_start":"04:00","day_price":1.2,"night_price":.6}}
+    # Fall-back repeats local 03:00. Both distinct UTC hours are billed in day band.
+    now=datetime(2026,10,24,23,0,tzinfo=timezone.utc)
+    result=tariff_hours(hass,s,now)
+    assert [r["amount"] for r in result["hours"][:3]]==pytest.approx([1.2,1.2,.6])
+    assert len({r["start"] for r in result["hours"]})==24
+    assert tariff_hours(hass,{**s,"tariff":1},now)["status"]=="tariff_not_configured"
+    assert tariff_hours(hass,{"tariff":.75,"currency":"RON"},now)["difference_per_kwh"]==0

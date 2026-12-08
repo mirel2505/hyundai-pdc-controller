@@ -57,6 +57,10 @@ def build(upstream):
     start = text.index("@callback\ndef async_remove")
     text = text[:start] + '@callback\ndef async_remove(hass):\n    """No separate sidebar panel to remove."""\n    return None\n'
     path.write_text(text)
+    path = TARGET / "intelligence_monitor.py"
+    text = path.read_text()
+    text = replace(text, "            self.reports=updated\n            self.save_failed=False\n            self.pending={}", "            self.reports=updated\n            self.save_failed=False\n            # Fit only once per completed hour, off the HA event loop.\n            self.hub_forecast_cache=None\n            if same and hour==end and stamp-end<SLOT and not history.save_failed:\n                try:\n                    from .forecast_model import analyze as analyze_forecast\n                    forecasts=await self.hass.async_add_executor_job(analyze_forecast, [r for r in updated[-720:] if r.get(\"epoch\")==epoch],stamp)\n                    self.hub_forecast_cache={\"epoch\":epoch,\"hour\":hour,\"forecasts\":forecasts}\n                except Exception:\n                    # Optional prediction failure never prevents observation storage.\n                    self.hub_forecast_cache=None\n            self.pending={}", count=1)
+    path.write_text(text)
     path = TARGET / "options_flow.py"
     text = path.read_text()
     text = replace(text, "from .const import DOMAIN, OPERATING_MODES, CIRCUIT_CONTROLS",
