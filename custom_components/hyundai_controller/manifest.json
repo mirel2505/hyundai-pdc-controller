@@ -1,12 +1,13 @@
 {
   "domain": "hyundai_controller",
-  "name": "AHS Control",
-  "version": "0.5.17",
+  "name": "Termic Hub",
+  "version": "0.6.0",
   "config_flow": true,
   "dependencies": [
     "frontend",
     "http",
-    "panel_custom"
+    "panel_custom",
+    "websocket_api"
   ],
   "codeowners": [
     "@mirel2505"

@@ -51,7 +51,7 @@ class HyundaiControllerFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if prefix and self.hass.states.get(f"sensor.{prefix}_water_outlet_temperature") is not None:
                 if entry:
                     return self.async_update_reload_and_abort(entry, data_updates={"prefix": prefix})
-                return self.async_create_entry(title="AHS Control", data={"prefix": prefix})
+                return self.async_create_entry(title="Termic Hub", data={"prefix": prefix})
             errors["prefix"] = "missing_bridge"
         default = entry.data["prefix"] if entry else None
         if not default and len(options) == 1:
