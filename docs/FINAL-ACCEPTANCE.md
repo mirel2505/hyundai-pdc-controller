@@ -25,3 +25,7 @@ Physical equipment behavior and model performance need recorded real-world evide
 
 ## Beta.3 test distribution
 Authorized prerelease only after both candidate and Core pass on the release branch. The learned 3-hour supply response and 27-sequence optimizer require real calibration and manual acceptance. No stable publication or automatic physical commands.
+
+
+## Politică distribuție actualizată — 8 decembrie 2026
+La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA Marketplace trebuie publicate ca release normal, numerotare finală (fără sufix beta/RC), latest, după succesul CI candidate și Core. Nu folosi prerelease pentru update-urile destinate utilizatorului. Versiunea 0.7.0 conține codul validat al beta.3, cu metadate de versiune actualizate; testarea fizică și calibrarea rămân necesare. Release-urile anterioare și ramura main se păstrează pentru rollback. Nu afirma că update-ul a ajuns în HA înainte de verificarea entității Marketplace. Această politică înlocuiește instrucțiunile anterioare privind canalul beta.

@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, test/termic-hub-universal-lot3]
+    branches: [development/termic-hub-universal, release/termic-hub-0.7.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,9 +72,9 @@ jobs:
       - run: ln -s ../.upstream-thermelyvo/custom_components/irpat_efficiency custom_components/irpat_efficiency
       - run: python -m pytest tests_ha -v -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -o pythonpath=.
 
-  publish-lot3-beta:
-    # Explicit test branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/test/termic-hub-universal-lot3' && github.event_name == 'push'
+  publish-marketplace:
+    # Explicit release branch only. Never publish from development or main.
+    if: github.ref == 'refs/heads/release/termic-hub-0.7.0' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
@@ -84,34 +84,34 @@ jobs:
         with:
           name: termic-hub-candidate
           path: candidate
-      - name: Publish validated beta only (never latest stable)
+      - name: Publish validated normal Marketplace update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.0-beta.3
+          tag=v0.7.0
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.0-beta.3.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.0.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.0-beta.3"
+              assert m["version"]=="0.7.0"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — Lotul 3 (beta)
-          Versiune de test, nu versiune stabilă. CI candidate și Home Assistant Core trebuie să fie verzi.
+          ## Termic Hub Universal — 0.7.0
+          Distribuție normală prin Home Assistant Marketplace, autorizată explicit de utilizator. Candidate și Core trebuie să treacă. Validarea fizică rămâne necesară.
           - Include funcționalitățile din beta.1 și beta.2.
           - Terminale universale, analiză echilibru 24h și dezechilibru 48h, sincronizare energetică între taburi.
           - Prognoze condiționate de confort, model de răspuns la tur cu validare cronologică, scenarii de 3h în domeniul măsurat și până la 27 combinații.
           - Scenarii de curbă climatică, preîncălzire PV și optimizare tarifară numai când datele și modelele permit. Nu comandă automat echipamentele.
           - Interfață RO/EN extinsă, catalog Midea bilingv, păstrarea identificatorilor nativi. Unele narațiuni legacy rămân în română.
           - Validarea fizică și calibrarea pe instalații reale sunt obligatorii înainte de versiunea stabilă. Modelele nu garantează efectul cauzal al modificării turului.
-          ### Instalare de test
-          Fă backup complet HA. Folosește ZIP-ul de mai jos (include motorul Thermoreglare offline), actualizează componenta în loc și repornește HA. Nu șterge integrarea sau istoricul vechi. Verifică migrarea și comenzile pe echipamentele reale. Pentru revenire folosește backup-ul complet HA și pachetul anterior compatibil (beta.2 sau v0.6.1, după configurația salvată).
+          ### Actualizare Marketplace
+          Fă backup complet HA. Actualizează prin Settings > Updates și repornește HA. Nu șterge integrarea sau istoricul vechi. Verifică migrarea și comenzile pe echipamentele reale. Pentru revenire folosește backup-ul complet HA și pachetul anterior compatibil (beta.2 sau v0.6.1, după configurația salvată).
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.0-beta.3 — Lotul 3" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.0 — Lotul 3" --notes-file release-notes.md --latest

@@ -70,3 +70,7 @@ Nu echivala 575 teste upstream cu testarea tuturor funcțiilor după adaptare. T
 ## Prompt de preluare
 
 Continuăm Termic Hub, repository mirel2505/hyundai-pdc-controller, ramura development/termic-hub. Citește TERMIC_HUB_HANDOFF.md și TERMIC_HUB_MIGRATION.md, apoi documentația AHS și VALIDATION.md. Verifică HEAD, release și CI înainte de modificări. Candidatul v0.6.0 are testele de bază trecute; motorul este independent în build, dar nu este publicat și nu este migrat în HA real. Ultima întrebare privește uniformizarea designului ThermelYVO cu AHS. Nu publica și nu modifica instalația fără confirmare. Continuă de aici.
+
+
+## Politică distribuție actualizată — 8 decembrie 2026
+La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA Marketplace trebuie publicate ca release normal, numerotare finală (fără sufix beta/RC), latest, după succesul CI candidate și Core. Nu folosi prerelease pentru update-urile destinate utilizatorului. Versiunea 0.7.0 conține codul validat al beta.3, cu metadate de versiune actualizate; testarea fizică și calibrarea rămân necesare. Release-urile anterioare și ramura main se păstrează pentru rollback. Nu afirma că update-ul a ajuns în HA înainte de verificarea entității Marketplace. Această politică înlocuiește instrucțiunile anterioare privind canalul beta.

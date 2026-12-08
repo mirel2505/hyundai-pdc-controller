@@ -135,3 +135,7 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Distribuție lotul 3 — beta.3
 - La cererea utilizatorului, prerelease v0.7.0-beta.3 se publică numai de pe ramura test/termic-hub-universal-lot3, după succesul ambelor joburi candidate și Core pentru exact commitul publicat. Nu modifică main, v0.6.1 sau beta.2. Validarea reală și traducerile legacy rămase nu sunt declarate finalizate.
+
+
+## Politică distribuție actualizată — 8 decembrie 2026
+La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA Marketplace trebuie publicate ca release normal, numerotare finală (fără sufix beta/RC), latest, după succesul CI candidate și Core. Nu folosi prerelease pentru update-urile destinate utilizatorului. Versiunea 0.7.0 conține codul validat al beta.3, cu metadate de versiune actualizate; testarea fizică și calibrarea rămân necesare. Release-urile anterioare și ramura main se păstrează pentru rollback. Nu afirma că update-ul a ajuns în HA înainte de verificarea entității Marketplace. Această politică înlocuiește instrucțiunile anterioare privind canalul beta.
