@@ -112,9 +112,9 @@ def fit(rows,rid,target):
     for i in range(ninputs):
         k=2+i;others=[(x[0],x[1][:k]+x[1][k+1:2+ninputs],x[1][k],0) for x in train]
         nuisance=_fit(others);res=[x[2]-p for x in others if (p:=predict(nuisance,x[1])) is not None]
-        if len(res)<60 or sqrt(mean(v*v for v in res))<.05:return None
+        if len(res)<60 or sqrt(mean(v*v for v in res))<max(.05,.15*sqrt(mean((v[2]-mean(x[2] for x in others))**2 for v in others))):return None
         spread=max(x[1][k] for x in train)-min(x[1][k] for x in train)
-        scales.append(max(.1,.2*spread))
+        scales.append(max(.1,.35*spread))
     scales+=scales[2:]
     model=_fit(train);baseline=_fit([(x[0],x[1][:2],x[2],0) for x in train])
     if model is None:return None
@@ -159,6 +159,14 @@ def simulate(models,rooms,latest,weather,inputs):
         steps.append({"inputs_kw":list(ins),"rooms":bounds});prev=ins
     return {"steps":steps,"all_comfort":all(x["within"] for h in steps for x in h["rooms"].values())}
 
+def fit_electric(rows,index):
+    from .supply_optimizer import fit_power
+    # Fit the single machine's input as a function of its measured delivered
+    # heat, previous heat and weather; no aggregate/auxiliary fuel inference.
+    samples=[{"start":r["start"],"outdoor":r["outdoor"],"supply":r["inputs"][index],
+              "power":r["electric"][index]*1000 if finite(r["electric"][index]) else None} for r in rows]
+    return fit_power(samples)
+
 def evaluate(t,reports,epoch,now):
     end=int(now)//HOUR*HOUR;out={};reports=[r for r in reports[-720:] if r.get("epoch")==epoch and r.get("start",0)<end]
     for ss,rs,zones in groups(t):
@@ -173,7 +181,7 @@ def evaluate(t,reports,epoch,now):
             if not x:continue
             good=observations(report);outside=report.get("outdoor",{});f=report.get("weather_forecast")
             if not all(r["id"] in good and good[r["id"]]["target"]==r["heating_target_c"] for r in rs) or outside.get("count",0)<11 or not finite(outside.get("mean")) or not isinstance(f,dict) or f.get("entity_id")!=forecast:continue
-            raw.append({"start":report["start"],"inputs":[x["inputs"][i] for i in ids],"temps":{r["id"]:good[r["id"]]["temp"] for r in rs},"outdoor":outside["mean"],"forecast":f})
+            raw.append({"start":report["start"],"inputs":[x["inputs"][i] for i in ids],"electric":[x.get("electric",{}).get(i) for i in ids],"temps":{r["id"]:good[r["id"]]["temp"] for r in rs},"outdoor":outside["mean"],"forecast":f})
         row["eligible_hours"]=len(raw)
         if not raw or raw[-1]["start"]!=end-HOUR:row["status"]="current_regime_missing";continue
         latest=raw[-1];f=latest["forecast"];weather=[f.get("points",{}).get(str(end+i*HOUR)) for i in range(3)]
@@ -181,6 +189,7 @@ def evaluate(t,reports,epoch,now):
         models={r["id"]:fit(raw,r["id"],r["heating_target_c"]) for r in rs}
         if any(v is None for v in models.values()):row["status"]="model_not_validated";continue
         row.update(status="validated_association",initial_rooms=latest["temps"],baseline_kw=latest["inputs"],room_tests={k:v["test"] for k,v in models.items()})
+        electric={i:fit_electric(raw,i) for i,s in enumerate(ss) if s["source_type"]=="heat_pump"}
         base=latest["inputs"];variants=[("baseline",base)]
         # Never propose an unobserved on/off transition or capacity.
         for i,b in enumerate(base):
@@ -196,7 +205,22 @@ def evaluate(t,reports,epoch,now):
             for kind,sequence in (("constant",[x]*3),("first_hour",[x,base,base])):
                 if name=="baseline" and kind!="constant":continue
                 sc=simulate(models,rs,latest,weather,sequence)
-                if sc:row["scenarios"].append({"name":name if name=="baseline" else name+"_"+kind,**sc})
+                if sc:
+                    powers=[];previous=base;error=[]
+                    for out,ins in zip(weather,sequence):
+                        e=[];margin=[]
+                        for i,s in enumerate(ss):
+                            if s["source_type"]=="electric":e.append(ins[i]);margin.append(0)
+                            elif s["source_type"]=="heat_pump" and electric.get(i):
+                                m=electric[i];features=[out,ins[i],previous[i]]
+                                p=predict(m["model"],features)
+                                if p is None or p<=0 or not within_support(features,m["examples"],(2,1.5,1.5)):break
+                                e.append(p/1000);margin.append(m["margin_w"]/1000)
+                            else:break
+                        if len(e)!=len(ss):break
+                        powers.append(e);error.append(margin);previous=ins
+                    if len(powers)==3:sc.update(electrical_kwh_by_hour=powers,electrical_margin_by_hour=error)
+                    row["scenarios"].append({"name":name if name=="baseline" else name+"_"+kind,**sc})
         if not any(s["name"]=="baseline" for s in row["scenarios"]):row.update(status="outside_observed_domain",scenarios=[])
     return out
 

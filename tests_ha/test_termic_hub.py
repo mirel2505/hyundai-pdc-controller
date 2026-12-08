@@ -1131,3 +1131,26 @@ async def test_shared_topology_survives_reload_and_protects_associations(hass,ha
     assert inv["devices"][0]["source_id"]==sid
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+def test_cooling_response_uses_separate_model_and_configured_margin():
+    from random import Random
+    from custom_components.hyundai_controller.cooling_optimizer import room_screen
+    from custom_components.hyundai_controller.supply_optimizer import fit_room,simulate
+    assert room_screen({"condensation_margin_c":5},25,60,[21],21)["status"]=="condensation_risk"
+    rng=Random(1703);n=720
+    supplies=[rng.choice([18,19,20,21,22]) for _ in range(n)]
+    outside=[rng.choice([27,28,29,30,31]) for _ in range(n)]
+    temp=25.;rows=[]
+    for i in range(n):
+        prev=supplies[i-1] if i else 20
+        temp=25+.65*(temp-25)+.12*(supplies[i]-20)+.04*(prev-20)+.035*(outside[i]-29)
+        rows.append({"start":i*3600,"supply":-supplies[i],"outdoor":-outside[i],"temps":{"r":-temp},"flow":1.2,"power":None,
+                     "forecast":{"issued_at":i*3600+5,"points":{str(j*3600):-outside[j] for j in range(i+1,min(n,i+4))}}})
+    model=fit_room(rows,"r",-25)
+    assert model is not None
+    r={"id":"r","heating_target_c":-25}
+    latest={"temps":{"r":-25},"supply":-20}
+    a=simulate({"r":model},[r],latest,[-29]*3,[-19]*3)
+    b=simulate({"r":model},[r],latest,[-29]*3,[-21]*3)
+    assert a and b and -a["steps"][-1]["rooms"]["r"]["temperature_c"] < -b["steps"][-1]["rooms"]["r"]["temperature_c"]
