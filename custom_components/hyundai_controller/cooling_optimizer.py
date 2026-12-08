@@ -9,7 +9,7 @@ from statistics import mean
 from itertools import product
 from .supply_optimizer import finite,fit_room,fit_power,simulate,source_rooms,competing_sources,isolated_bindings,compare,HOUR
 from .thermelyvo_engine.forecast_model import observations
-from .thermelyvo_engine.temperature import comfort_tolerance
+from .thermelyvo_engine.temperature import comfort_bounds
 from .thermelyvo_engine.thermal_response import value,regime,capture_time
 from .thermelyvo_engine.topology import temperature_conflicts
 from .thermelyvo_engine.condensation import configured_margin
@@ -145,7 +145,7 @@ def evaluate(t,reports,epoch,now):
         if set(r["id"] for r in rooms)&temperature_conflicts(t):row["status"]="room_data_missing";continue
         # Sign reversal reuses the validated heating regression, while keeping
         # all public temperatures and water-temperature limits in real Celsius.
-        signed=[{**r,"heating_target_c":-r["cooling_target_c"]} for r in rooms]
+        signed=[{**r,"heating_target_c":-r["cooling_target_c"],"comfort_lower_c":-comfort_bounds(r)[1],"comfort_upper_c":-comfort_bounds(r)[0]} for r in rooms]
         raw=[]
         for report in reports:
             x=report.get("hub_extended",{}).get("cooling",{}).get(sid)
