@@ -64,7 +64,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await page.evaluate(()=>{
    const el=document.querySelector("hyundai-pdc-panel-v0601");
    const prefix="test_existing",supply="sensor."+prefix+"_water_outlet_temperature";
-   el.hass.states[supply]={entity_id:supply,state:"30",attributes:{unit_of_measurement:"°C"}};
+   el._hass.states[supply]={entity_id:supply,state:"30",attributes:{unit_of_measurement:"°C"}};
    window.inventory.sources.push({id:"old",name:"PDC existentă",source_type:"heat_pump",zone_ids:[],hub_source:{profile:"generic",control_enabled:true}});
    window.inventory.bindings.push({group:"sources",owner_id:"old",role:"supply_temperature",entity_id:supply});
    window.inventory.midea.push({prefix,name:"Modul detectat",bindings:{supply_temperature:supply},existing_sources:[{id:"old",name:"PDC existentă",roles:["supply_temperature"],strong:false,linked:false}]});
