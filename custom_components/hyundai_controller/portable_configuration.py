@@ -31,7 +31,7 @@ BASE={
 MEAS=("fluid_type","density_kg_m3","cp_j_kgk","tariff","currency","power_boundary_confirmed","energy_boundary_confirmed")
 EXTRA={
     "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c"},
-    "rooms":{"ha_area_id","comfort_tolerance_c","condensation_margin_c","room_physics","advanced_context","hub_emitters"},
+    "rooms":{"ha_area_id","comfort_tolerance_c","condensation_margin_c","room_physics","advanced_context","hub_emitters","hub_terminal","hub_terminal_intervention_at"},
     "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
     "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
 }
@@ -125,6 +125,14 @@ def prepare(hass,current,content,mapping,revision):
         t["outdoor_entity_id"]=eid
     if "building_details" in desired:t=configure_building(t,desired["building_details"])
     if "advanced_context" in desired:t=context(t,"site",remap_context(desired["advanced_context"]))
+    from .thermelyvo_engine.universal_emitters import configure as configure_terminal,SENSORS
+    for old in desired["rooms"]:
+        if old.get("hub_terminal"):
+            p=deepcopy(old["hub_terminal"]);p["zone_id"]=ref(p["zone_id"])
+            for k,profile in p["profiles"].items():
+                for field in SENSORS[k]:
+                    if field in profile:profile[field]=entity(profile[field])
+            t=configure_terminal(hass,t,ref(old["id"]),p)
     for old in desired["rooms"]:
         if "advanced_context" in old:t=context(t,"room",remap_context(old["advanced_context"]),ref(old["id"]))
     # Configure identities first, then typed sensor mappings, then declarations.

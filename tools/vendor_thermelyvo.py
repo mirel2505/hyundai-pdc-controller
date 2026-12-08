@@ -31,6 +31,7 @@ def build(upstream):
     shutil.copy2(ROOT / "tools/embedded_entry.py", TARGET / "embedded_entry.py")
     shutil.copy2(ROOT / "tools/unified_options.py", TARGET / "unified_options.py")
     shutil.copy2(ROOT / "tools/advanced_config.py", TARGET / "advanced_config.py")
+    shutil.copy2(ROOT / "tools/universal_emitters.py", TARGET / "universal_emitters.py")
     shutil.copy2(ROOT / "LICENSE", TARGET.parent / "LICENSE")
     shutil.copy2(ROOT / "NOTICE.md", TARGET.parent / "NOTICE.md")
     # Keep all pure calculations, history, stores and frontend. Isolate HA
@@ -42,6 +43,8 @@ def build(upstream):
     text = path.read_text()
     text = replace(text, "from .const import DOMAIN",
                    "from .const import DOMAIN\nfrom .embedded_entry import resolve_entry, runtime_entries, update_options", count=1)
+    text = replace(text, "from .balance_advice import recommendations", "from .balance_advice import recommendations\nfrom .universal_emitters import overview as emitter_overview", count=1)
+    text = replace(text, '"room_temperatures": rooms,', '"room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms),', count=1)
     text = replace(text, "hass.config_entries.async_get_entry(", "resolve_entry(hass, ")
     text = replace(text, "hass.config_entries.async_entries(DOMAIN)", "runtime_entries(hass)", count=1)
     text = replace(text, "hass.config_entries.async_update_entry(", "update_options(hass, ")
@@ -115,7 +118,8 @@ def build(upstream):
     text = path.read_text()
     text = replace(text, "  renderSetup(main) {", (ROOT / "tools/advanced_ui.js").read_text() + "\n  renderSetup(main) {", count=1)
     text = replace(text, "row.append(this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room));",
-                   "row.append(this.emitterConfiguration(room),this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));", count=1)
+                   "row.append(this.emitterConfiguration(room,t,d),this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));", count=1)
+    text = replace(text, 'if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry));', 'if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry),this.universalEmitterPanel(entry));', count=1)
     text = replace(text, "row.append(diagram);\n        for(const c of circuits){",
                    "row.append(diagram,this.advancedTelemetry('manifolds',m,t,d));\n        for(const c of circuits){", count=1)
     text = replace(text, '          this.setupRemove(row,"circuits",c.id,this.t("Circuit ","Loop ")+c.position);',

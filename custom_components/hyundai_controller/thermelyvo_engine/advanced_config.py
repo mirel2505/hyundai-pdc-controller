@@ -7,7 +7,7 @@ from .topology_edit import edit_item
 from .topology import TopologyError
 
 EXTRA_ACTIONS = {"advanced_telemetry", "advanced_fuel", "advanced_cop",
-                 "advanced_hybrid", "advanced_circuit", "advanced_emitters"}
+                 "advanced_hybrid", "advanced_circuit", "advanced_emitters", "advanced_terminal", "advanced_terminal_intervention"}
 
 
 def candidates(hass):
@@ -40,6 +40,15 @@ def candidates(hass):
 
 
 def apply(hass, topology, action, payload):
+    if action == "advanced_terminal":
+        from .universal_emitters import configure
+        return configure(hass,topology,payload["id"],payload.get("terminal"))
+    if action == "advanced_terminal_intervention":
+        from homeassistant.util import dt as dt_util
+        data=deepcopy(topology);room=next((r for r in data["rooms"] if r["id"]==payload["id"]),None)
+        if room is None or not room.get("hub_terminal") or payload.get("confirmed") is not True:raise TopologyError("invalid_reference")
+        room["hub_terminal_intervention_at"]=dt_util.utcnow().isoformat()
+        return data
     if action == "advanced_emitters":
         choices = payload["emitters"]
         allowed={"floor_water","radiator","fan_coil","wall_radiant","ceiling_radiant","floor_electric","other"}
@@ -49,6 +58,7 @@ def apply(hass, topology, action, payload):
         room=next((r for r in data["rooms"] if r["id"]==payload["id"]),None)
         if room is None: raise TopologyError("invalid_reference")
         room["hub_emitters"]=list(dict.fromkeys(choices))
+        if room.get("hub_terminal") and set(room["hub_terminal"]["profiles"])!=set(choices):room.pop("hub_terminal",None)
         return data
     if action == "advanced_telemetry":
         group, owner = payload["group"], payload["id"]

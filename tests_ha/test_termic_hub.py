@@ -885,3 +885,35 @@ def test_source_cost_stream_isolated_when_meter_changes():
     select_counter(records,"s",a)
     update_counter(records,a,sample("sensor.a",150,12),timezone.utc)
     assert summary(records,a,"1970-01-01")["today"]["kwh"]==1
+
+
+def test_universal_emitter_balance_gates_and_reference_scenarios():
+    import pytest
+    from custom_components.hyundai_controller.thermelyvo_engine.universal_emitters import analyze,reference_output
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    t,f=add_item(empty_topology(),"floors","Ground");t,z=add_item(t,"zones","Heat")
+    t,r1=add_item(t,"rooms","R1",floor_id=f,heating_target_c=22)
+    t,r2=add_item(t,"rooms","R2",floor_id=f,heating_target_c=22)
+    t,_=add_item(t,"bindings","R1",room_id=r1,entity_id="sensor.r1")
+    t,_=add_item(t,"bindings","R2",room_id=r2,entity_id="sensor.r2")
+    t,_=add_item(t,"sources","HP",source_type="heat_pump",zone_ids=[z])
+    t["outdoor_entity_id"]="sensor.outside"
+    for r,k in zip(t["rooms"],["radiator","fan_coil"]):
+        r["hub_emitters"]=[k];r["hub_terminal"]={"zone_id":z,"profiles":{k:{}},"reference":""}
+    now=172800
+    series={r1:{str(s):21 for s in range(0,now,300)},r2:{str(s):23 for s in range(0,now,300)},"__outdoor__":{str(s):5 for s in range(0,now,300)}}
+    assert analyze(t,series,now,0)[r1]["status"]=="review_local_delivery"
+    assert analyze(t,series,now,0)[r1]["direction"]=="increase"
+    assert analyze(t,series,now,now-86400)[r1]["status"]=="collecting_48h"
+    series[r2]={str(s):21 for s in range(0,now,300)}
+    assert analyze(t,series,now,now-86400)[r1]["common_supply_candidate"]
+    assert analyze(t,series,now,now-86400)[r1]["direction"]=="raise"
+    assert analyze(t,series,now,now-3600)[r1]["status"]=="collecting"
+    a={"supply":(50,100,"sensor.a"),"return":(40,100,"sensor.b")}
+    p={"rated_w":1000,"rated_delta_c":25,"exponent":1.3}
+    assert reference_output("radiator",p,20,a)["reference_w"]==pytest.approx(1000)
+    fc={"low_delta_c":20,"high_delta_c":30,"low_w":1000,"high_w":2000,"fan_setting":"high"}
+    assert reference_output("fan_coil",fc,20,{**a,"fan_state":("high",100,"sensor.f")})["reference_w"]==1500
+    assert reference_output("fan_coil",fc,20,{**a,"fan_state":("low",100,"sensor.f")}) is None
+    assert reference_output("wall_radiant",{"area_m2":10,"coefficient_w_m2k":5},20,{"surface":(25,100,"sensor.surface")})["reference_w"]==250
+    assert reference_output("floor_electric",{"rated_w":1000},20,{"electric_power":(300,100,"sensor.power")})["electric_w"]==300
