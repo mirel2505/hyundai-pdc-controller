@@ -164,7 +164,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await root.locator("#boiler-editor").isVisible(),false);
     assert.equal(await root.locator("#boiler-dial .ring-handle").isVisible(),true);
     await page.screenshot({path:"homeheat-mobile.png",fullPage:true});
-    assert.deepEqual(await root.locator("nav button").allTextContents(),["Surse de căldură","ThermelYVO"]);
+    assert.deepEqual(await root.locator("nav button").allTextContents(),["Surse de căldură","Termoreglare"]);
     await root.locator('nav [data-page="thermelyvo"]').click();
     assert.match(await root.locator("#thermelyvo-status").textContent(),/administrator/);
     await root.locator('nav [data-page="home"]').click();

@@ -204,3 +204,48 @@ async def test_advanced_graphical_configuration_and_permissions(hass, hass_ws_cl
     assert owner.options["learning"] is False
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_reset_archives_and_fresh_session_preserve_source_controls(hass, hass_ws_client, enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.thermelyvo_engine.storage_identity import generation
+    owner = MockConfigEntry(domain="hyundai_controller", title="Termic Hub",
+                            data={"prefix":"test"}, options={"learning":False,"temperatures":{},"pump_name":"Test pump"})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    await bridge.initialize(hass,owner,"fresh")
+    view = EntryView(hass, owner.entry_id)
+    topology, floor = add_item(empty_topology(),"floors","Old floor")
+    info = deepcopy(owner.options[bridge.OPTION])
+    info["options"]["topology"] = topology
+    hass.config_entries.async_update_entry(owner,options={**owner.options,bridge.OPTION:info})
+    old_key = storage_key(view,"journal")
+    client = await hass_ws_client(hass)
+    sequence = 0
+    async def call(command, **payload):
+        nonlocal sequence
+        sequence += 1
+        await client.send_json({"id":sequence,"type":"hyundai_controller/"+command,
+                                "entry_id":owner.entry_id,**payload})
+        result = await client.receive_json()
+        assert result["success"],result
+        return result["result"]
+    first = await call("thermelyvo_reset",mode="archive",confirmed=True)
+    assert first["history_preserved"]
+    assert owner.options["pump_name"] == "Test pump"
+    assert owner.state is ConfigEntryState.LOADED
+    assert bridge.status(hass,owner)["mode"] == "embedded"
+    assert view.options["topology"] == empty_topology()
+    assert generation(view) and storage_key(view,"journal") != old_key
+    archives = await call("thermelyvo_archives")
+    assert len(archives) == 1
+    old = await call("thermelyvo_archive_export",archive_id=first["archive_id"],kind="configuration")
+    assert old["options"]["topology"] == topology
+    second = await call("thermelyvo_reset",mode="fresh",confirmed=True)
+    assert not second["history_preserved"]
+    assert len(await call("thermelyvo_archives")) == 1
+    assert len(owner.options[bridge.OPTION]["archives"]) == 2
+    assert owner.state is ConfigEntryState.LOADED
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()

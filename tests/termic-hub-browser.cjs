@@ -28,6 +28,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
           if(window.provider==="embedded")return {mode:"embedded",asset:embedded,tag:"termic-hub-thermelyvo-panel"};
           return {mode:"missing"};
         }
+        if(req.type.endsWith("/thermelyvo_archives"))return [];
         if(req.type.endsWith("/overview"))return [entry];
         if(req.type.endsWith("/configuration"))return {revision:"one",topology,native_floors:{},native_areas:{},entities:[],room_temperatures:entry.room_temperatures};
         throw Error("Unexpected "+req.type);
@@ -35,7 +36,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       document.body.append(el);
     },{legacy,embedded});
     const root=page.locator("hyundai-pdc-panel-v0600");
-    assert.deepEqual(await root.locator("nav button").allTextContents(),["Surse de căldură","ThermelYVO"]);
+    assert.deepEqual(await root.locator("nav button").allTextContents(),["Surse de căldură","Termoreglare"]);
     await root.locator('nav[aria-label="Secțiuni"] [data-page="thermelyvo"]').click();
     await root.locator("irpat-efficiency-panel").getByRole("heading",{name:"Casa test",exact:true}).waitFor();
     assert.equal(await root.locator("iframe").count(),0);
@@ -72,7 +73,8 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       assert.equal(colors.overflow,false);
     }
     await nav.first().click();
-    await child.locator(".setup-launch").click();
+    await root.locator("#thermal-settings").click();
+    await root.locator("#thermal-configure").click();
     await child.locator(".setup-nav").waitFor();
     assert.equal(await child.locator(".setup-nav button").first().evaluate(el=>getComputedStyle(el).borderRadius),"14px");
     await page.screenshot({path:"termic-hub-configuration.png",fullPage:true});

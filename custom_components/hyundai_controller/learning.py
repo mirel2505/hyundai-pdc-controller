@@ -139,7 +139,7 @@ class LearningSensor(SensorEntity):
         if self.ready:
             self.update_model(True)
         self.async_write_ha_state()
-        if self.ready and self._learning_enabled:
+        if self.ready and self._learning_enabled and not self.entry.options.get('thermelyvo_embedded'):
             await self.import_history()
 
     def archive_plan(self):
@@ -434,7 +434,11 @@ class LearningSensor(SensorEntity):
                  or not (attrs.get("observations") or {}).get("samples",0))
         if analyze:
             self.last_analysis=sample["t"]
-        for stage in ("legacy","hybrid","observations","thermal"):
+        embedded = bool(self.entry.options.get("thermelyvo_embedded"))
+        stages = ("legacy", "hybrid", "observations") if embedded else ("legacy", "hybrid", "observations", "thermal")
+        if embedded:
+            self.recovered("thermal")
+        for stage in stages:
             try:
                 if stage=="legacy":
                     self.model.observe(sample,minute,comfort)
@@ -448,6 +452,9 @@ class LearningSensor(SensorEntity):
                         attrs["system_insights"]=self.hybrid.insights(system)
                 elif stage=="observations":
                     observed=self.observation_sample(sample)
+                    if embedded:
+                        # Source analysis must not continue learning room response.
+                        observed = {**observed, "room": None, "room_stamp": None}
                     self.observations.observe(observed,minute)
                     if analyze:
                         attrs["observations"]=self.observations.report(observed,comfort,len(self.model.cycles))

@@ -10,6 +10,8 @@ from importlib.util import find_spec
 from pathlib import Path
 import logging
 from uuid import uuid4
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -250,9 +252,131 @@ async def ws_initialize(hass, connection, msg):
         connection.send_error(msg["id"], "thermelyvo_transfer_failed", str(exc))
 
 
+
+async def reset_configuration(hass, owner, mode):
+    """Stop only the embedded engine; create a clean generation without deleting data."""
+    from . import thermelyvo_engine as engine
+    from .thermelyvo_engine.storage_identity import STORE_KINDS, fresh_options, storage_key
+    async with lock(hass, owner):
+        if mode not in ("archive", "fresh") or status(hass, owner)["mode"] != "embedded":
+            raise ValueError("Embedded Termoreglare must be active")
+        previous = deepcopy(dict(owner.options[OPTION]))
+        sid = previous["source_entry_id"]
+        runtime_data = hass.data[EMBEDDED]
+        draft_lock = runtime_data.setdefault("draft_locks", {}).setdefault(sid, asyncio.Lock())
+        async with draft_lock:
+            view = runtime_data.get("entry_views", {}).get(sid)
+            if view is None or old_active(hass):
+                raise ValueError("Embedded runtime unavailable")
+            if not await engine.async_unload_entry(hass, view):
+                raise RuntimeError("Could not stop the embedded engine safely")
+            runtime_data.get("entry_views", {}).pop(sid, None)
+            runtime(hass)["owners"].pop(owner.entry_id, None)
+            committed = False
+            try:
+                # The stopped components have flushed their stores. Record which
+                # files really exist; do not copy, mutate or delete the originals.
+                old = SimpleNamespace(entry_id=sid, options=previous["options"])
+                kinds = []
+                for kind in STORE_KINDS:
+                    _, payload = await load_checked(hass, storage_key(old, kind))
+                    if payload is not None:
+                        kinds.append(kind)
+                # Retain recovery metadata in both modes. Only archive mode
+                # exposes it in the user-facing export list.
+                archives = deepcopy(previous.get("archives", []))
+                archives.append({"id": uuid4().hex, "created_at": datetime.now(timezone.utc).isoformat(),
+                                 "source_entry_id": sid, "title": previous["title"],
+                                 "data": previous["data"], "options": previous["options"],
+                                 "kinds": kinds, "visible": mode == "archive"})
+                info = {**previous, "data": {}, "options": fresh_options(), "archives": archives}
+                hass.config_entries.async_update_entry(owner, options={**owner.options, OPTION: info})
+                committed = True
+                await _start(hass, owner)
+            except BaseException:
+                if committed:
+                    current_view = runtime_data.get("entry_views", {}).get(sid)
+                    if current_view is not None:
+                        if not await engine.async_unload_entry(hass, current_view):
+                            raise RuntimeError("Reset failed; runtime cleanup required. Old data retained.")
+                        runtime_data["entry_views"].pop(sid, None)
+                    hass.config_entries.async_update_entry(owner, options={**owner.options, OPTION: previous})
+                await _start(hass, owner)
+                raise
+            return {"mode": "embedded", "archive_id": archives[-1]["id"], "history_preserved": mode == "archive"}
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/thermelyvo_reset",
+    vol.Required("entry_id"): str, vol.Required("mode"): vol.In(("archive", "fresh")),
+    vol.Required("confirmed"): vol.In((True,)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_reset(hass, connection, msg):
+    owner = owner_for(hass, msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"], "invalid_reference", "Unknown Termic Hub installation")
+        return
+    try:
+        connection.send_result(msg["id"], await reset_configuration(hass, owner, msg["mode"]))
+    except Exception as exc:
+        _LOGGER.exception("Termoreglare reset failed")
+        connection.send_error(msg["id"], "reset_failed", str(exc))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/thermelyvo_archives", vol.Required("entry_id"): str,
+})
+@websocket_api.require_admin
+@callback
+def ws_archives(hass, connection, msg):
+    owner = owner_for(hass, msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"], "invalid_reference", "Unknown Termic Hub installation")
+        return
+    items = owner.options.get(OPTION, {}).get("archives", [])
+    connection.send_result(msg["id"], [{k: item[k] for k in ("id", "created_at", "kinds")}
+                                      for item in items if item.get("visible")])
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/thermelyvo_archive_export",
+    vol.Required("entry_id"): str, vol.Required("archive_id"): str, vol.Required("kind"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_archive_export(hass, connection, msg):
+    from .thermelyvo_engine.storage_identity import storage_key
+    owner = owner_for(hass, msg["entry_id"])
+    item = next((a for a in owner.options.get(OPTION, {}).get("archives", [])
+                 if a.get("visible") and a["id"] == msg["archive_id"]), None) if owner else None
+    if item is None:
+        connection.send_error(msg["id"], "invalid_reference", "Unknown archive")
+        return
+    kind = msg["kind"]
+    if kind == "configuration":
+        connection.send_result(msg["id"], {k: item[k] for k in ("created_at", "title", "source_entry_id", "data", "options")})
+        return
+    if kind not in item["kinds"]:
+        connection.send_error(msg["id"], "invalid_reference", "Unknown archive kind")
+        return
+    try:
+        old = SimpleNamespace(entry_id=item["source_entry_id"], options=item["options"])
+        _, payload = await load_checked(hass, storage_key(old, kind))
+        if payload is None:
+            raise ValueError("Archived data no longer available")
+        connection.send_result(msg["id"], payload)
+    except Exception as exc:
+        connection.send_error(msg["id"], "archive_unavailable", str(exc))
+
+
 def async_register_api(hass):
     data = runtime(hass)
     if not data.get("api_registered"):
         websocket_api.async_register_command(hass, ws_status)
         websocket_api.async_register_command(hass, ws_initialize)
+        websocket_api.async_register_command(hass, ws_reset)
+        websocket_api.async_register_command(hass, ws_archives)
+        websocket_api.async_register_command(hass, ws_archive_export)
         data["api_registered"] = True

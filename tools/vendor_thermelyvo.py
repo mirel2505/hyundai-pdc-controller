@@ -122,6 +122,8 @@ def build(upstream):
     text = replace(text, 'zf.finish();section.append(row);', 'zf.finish();row.append(this.advancedHybrid(zone));section.append(row);', count=1)
     text = replace(text, 'const advanced=this.node("a",this.t("Setări avansate / Expert în Home Assistant","Advanced / Expert settings in Home Assistant"),"action");advanced.href="/config/integrations";box.append(advanced);',
                    'const advanced=this.node("p",this.t("Toate formularele native sunt disponibile și în Configure → Termic Hub → ThermelYVO · configurare avansată.","All native forms are also available in Configure → Termic Hub → ThermelYVO · advanced configuration."),"muted");box.append(advanced);', count=1)
+    text = replace(text, 'this.node("h1","THERMELYVO")', 'this.node("h1","Termoreglare")', count=1)
+    text = replace(text, '["simple","Simplu","Simple"]', '["simple","Utilizator","User"]', count=1)
     text = replace(text, "irpat_efficiency/", "hyundai_controller_thermelyvo/")
     text = replace(text, '"irpat-efficiency-panel"', '"termic-hub-thermelyvo-panel"')
     path.write_text(text)
