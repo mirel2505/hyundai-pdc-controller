@@ -21,7 +21,7 @@ def signal(hass,topology,source,now):
     sid=source["id"]
     eid=source.get("hub_source",{}).get("activity_entity")
     if not eid:
-        role={"heat_pump":"compressor","gas":"burner"}.get(source["source_type"])
+        role={"heat_pump":"compressor","gas":"burner","electric":"pump"}.get(source["source_type"])
         eid=next((x["entity_id"] for x in topology.get("telemetry",[]) if x["group"]=="sources" and x["owner_id"]==sid and x["role"]==role),None)
     state=hass.states.get(eid) if eid else None
     if state is None: return eid,None,None
@@ -134,8 +134,10 @@ def cascade_totals(topology,telemetry,energy,activity):
     for group,sources in groups.items():
         ids=[s["id"] for s in sources]
         states=[activity.get(i,{}).get("active") for i in ids]
-        row={"members":ids,"active":sum(x is True for x in states),"unknown":sum(x is None for x in states),
-             "electrical_w":None,"thermal_w":None,"instant_ratio":None,"daily_electric_kwh":None,"daily_cost":None}
+        leaders=[s for s in sources if s.get("hub_source",{}).get("cascade_role")=="leader"]
+        leader=leaders[0] if len(leaders)==1 else None
+        row={"members":ids,"leader_id":leader["id"] if leader else None,"strategy":leader.get("hub_source",{}).get("cascade_strategy","unknown") if leader else "unknown","control":"monitoring_only","active":sum(x is True for x in states),"unknown":sum(x is None for x in states),
+             "electrical_w":None,"thermal_w":None,"instant_ratio":None,"daily_electric_kwh":None,"daily_cost":None,"daily_heating_cop":None,"daily_heating_kwh":None}
         if all(s.get("power_boundary_confirmed") is True for s in sources):
             for role,key in (("electrical_power","electrical_w"),("thermal_power","thermal_w")):
                 values=[measured(s,role) for s in sources]
@@ -152,6 +154,26 @@ def cascade_totals(topology,telemetry,energy,activity):
             costs=[d.get("current_tariff_cost") for d in daily]
             if all(c and type(c.get("amount")) in (int,float) and c.get("currency") for c in costs) and len({c["currency"] for c in costs})==1:
                 row["daily_cost"]={"amount":sum(c["amount"] for c in costs),"currency":costs[0]["currency"]}
+        # A complete shared calendar window is necessary because per-source
+        # ledgers do not expose the individual paired slots in this overview.
+        # Full heating coverage for every member proves the same slot window.
+        meters=[by.get((sid,role),{}).get("entity_id") for sid in ids for role in ("electrical_energy","electrical_power","thermal_power")]
+        expected=[d.get("expected_seconds") for d in daily]
+        heating=[d.get("modes",{}).get("heating",{}) for d in daily]
+        if (row["daily_electric_kwh"] is not None
+                and all(s.get("power_boundary_confirmed") is True for s in sources)
+                and all(meters) and len(set(meters))==len(meters) and all(counts[m]==1 for m in meters)
+                and all(type(v) in (int,float) and isfinite(v) and v>0 for v in expected)
+                and len(set(expected))==1
+                and all(m.get("seconds")==expected[0] and m.get("coverage")==1
+                        and type(m.get("thermal_kwh")) in (int,float) and isfinite(m["thermal_kwh"])
+                        and type(m.get("electric_kwh")) in (int,float) and isfinite(m["electric_kwh"])
+                        and m["electric_kwh"]>=0 and m["electric_kwh"]==d["electric_kwh"]
+                        for m,d in zip(heating,daily))):
+            total=sum(m["electric_kwh"] for m in heating)
+            if total>0:
+                row["daily_heating_kwh"]=sum(m["thermal_kwh"] for m in heating)
+                row["daily_heating_cop"]=row["daily_heating_kwh"]/total
         # Do not call a ratio from non-overlapping heating intervals a cascade COP.
         result[group]=row
     return result
@@ -164,4 +186,13 @@ def overview(hass,entry,topology):
     energy_monitor=runtime.get("energy_monitors",{}).get(entry.entry_id)
     telemetry=read_telemetry(hass,topology)
     energy=energy_monitor.overview(topology,telemetry) if energy_monitor else {}
-    return {"activity":activity,"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity)}
+    # Compare independently reported actual states, not AHS/IBH requests.
+    heaters={}
+    for s in topology["sources"]:
+        if s["source_type"]!="electric":continue
+        parent=s.get("hub_source",{}).get("parent_id")
+        if not parent:continue
+        heater=activity.get(s["id"],{}).get("active")
+        pump=activity.get(parent,{}).get("active")
+        heaters[s["id"]]={"parent_id":parent,"simultaneous":heater and pump if type(heater) is bool and type(pump) is bool else None}
+    return {"activity":activity,"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}

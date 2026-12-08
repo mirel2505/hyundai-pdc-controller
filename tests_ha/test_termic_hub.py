@@ -526,3 +526,39 @@ async def test_legacy_boiler_association_and_catalog_review(hass):
     bad["catalog"]["sources"][0]["currency"]="RON"
     with pytest.raises(ValueError,match="unsupported_tariff_structure"):
         prepare(changed,json.dumps(bad),"entry","generation","revision")
+
+
+def test_cascade_full_common_window_and_hydraulic_grid_context():
+    import pytest
+    from custom_components.hyundai_controller.source_observations import cascade_totals
+    from custom_components.hyundai_controller.installation_devices import summary
+    sources=[{"id":s,"source_type":"heat_pump","hub_source":{"cascade_group":"A","cascade_role":"leader" if s=="a" else "member","cascade_strategy":"alternate"},"power_boundary_confirmed":True,"energy_boundary_confirmed":True} for s in ("a","b")]
+    topology={"sources":sources}
+    readings=[{"group":"sources","owner_id":s,"role":r,"entity_id":s+"_"+r,"value":1000,"status":"reported","timestamp":100} for s in ("a","b") for r in ("electrical_power","thermal_power","electrical_energy")]
+    energy={s:{"daily":{"status":"complete","expected_seconds":600,"electric_kwh":electric,"modes":{"heating":{"seconds":600,"coverage":1,"thermal_kwh":heat,"electric_kwh":electric}}}} for s,electric,heat in (("a",1,3),("b",3,6))}
+    result=cascade_totals(topology,readings,energy,{})["A"]
+    assert result["daily_heating_cop"]==pytest.approx(9/4)
+    assert result["leader_id"]=="a" and result["strategy"]=="alternate"
+    assert result["control"]=="monitoring_only"
+    energy["b"]["daily"]["modes"]["heating"]["coverage"]=.5
+    assert cascade_totals(topology,readings,energy,{})["A"]["daily_heating_cop"] is None
+    def r(e,value,unit,t=100):return {"entity_id":e,"value":value,"unit":unit,"timestamp":t}
+    devices=[{"id":"tank","kind":"dhw_tank","readings":{"target_temperature":r("target",50,"°C"),"temperature":r("actual",104,"°F")}},
+             {"id":"grid","kind":"grid","readings":{"import_power":r("import",0,"W"),"export_power":r("export",1.5,"kW")}}]
+    result=summary({},devices)
+    assert result["hydraulic"]["tank"]["target_gap_c"]==pytest.approx(10)
+    assert result["grid"]["export_w"]==1500 and result["grid"]["advisory_only"]
+    devices[1]["readings"]["export_power"]["timestamp"]=200
+    assert summary({},devices)["grid"]["export_w"] is None
+
+
+async def test_heater_activity_and_declared_cascade_strategy(hass):
+    from homeassistant.util import dt as dt_util
+    from custom_components.hyundai_controller.source_observations import signal
+    from custom_components.hyundai_controller.source_inventory import apply
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    hass.states.async_set("binary_sensor.heater_stage","on")
+    t=apply(hass,empty_topology(),{"name":"Heater","source_type":"electric","subtype":"ibh","bindings":{"pump":"binary_sensor.heater_stage"}})
+    assert signal(hass,t,t["sources"][0],dt_util.utcnow().timestamp())[1] is True
+    t=apply(hass,t,{"name":"PDC","source_type":"heat_pump","cascade_group":"A","cascade_role":"leader","cascade_strategy":"alternate"})
+    assert t["sources"][-1]["hub_source"]["cascade_strategy"]=="alternate"

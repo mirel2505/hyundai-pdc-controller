@@ -7,6 +7,7 @@ from homeassistant.util import dt as dt_util
 
 DEVICE_TYPES={
     "dhw_tank":("temperature","target_temperature","activity","power","energy"),
+    "heater_stage":("activity","power","energy"),
     "buffer":("top_temperature","bottom_temperature","temperature","pressure"),
     "hydraulic_separator":("supply_temperature","return_temperature","secondary_supply","secondary_return"),
     "circulator":("activity","flow","power","energy","speed","pressure"),
@@ -77,6 +78,7 @@ def readings(hass,topology):
             state=hass.states.get(eid)
             value=None
             unit=None
+            at=None
             if state is not None and state.state not in ("unknown","unavailable"):
                 at=(getattr(state,"last_reported",None) or state.last_updated).timestamp()
                 unit=state.attributes.get("unit_of_measurement")
@@ -87,6 +89,47 @@ def readings(hass,topology):
                             number=float(state.state)
                             if isfinite(number) and (role not in ("soc","speed","position") or 0<=number<=100):value=number
                         except (ValueError,TypeError):pass
-            values[role]={"entity_id":eid,"value":value,"unit":unit}
+            values[role]={"entity_id":eid,"value":value,"unit":unit,"timestamp":at if value is not None else None}
         result.append({**device,"readings":values})
     return result
+
+
+def summary(topology,devices):
+    """Read-only hydraulic/energy context; never assume a topology or issue a command."""
+    def sample(device,role):
+        row=device.get("readings",{}).get(role,{})
+        value=row.get("value")
+        at=row.get("timestamp")
+        if type(value) not in (int,float) or not isfinite(value) or type(at) not in (int,float) or not isfinite(at):
+            return None
+        unit=row.get("unit")
+        if role.endswith("power") or role=="power":
+            if unit not in ("W","kW"):return None
+            value*=1000 if unit=="kW" else 1
+        elif role in TEMPS:
+            if unit in ("°F","F"):value=(value-32)*5/9
+            elif unit=="K":value-=273.15
+            elif unit not in ("°C","C"):return None
+        return value,at,row.get("entity_id")
+    def delta(device,a,b):
+        x,y=sample(device,a),sample(device,b)
+        if not x or not y or not x[2] or x[2]==y[2] or abs(x[1]-y[1])>5:return None
+        return x[0]-y[0]
+    hydraulic={}
+    for d in devices:
+        if d["kind"]=="buffer":
+            hydraulic[d["id"]]={"stratification_c":delta(d,"top_temperature","bottom_temperature")}
+        elif d["kind"]=="hydraulic_separator":
+            hydraulic[d["id"]]={"primary_delta_c":delta(d,"supply_temperature","return_temperature"),
+                                "secondary_delta_c":delta(d,"secondary_supply","secondary_return")}
+        elif d["kind"]=="dhw_tank":
+            hydraulic[d["id"]]={"target_gap_c":delta(d,"target_temperature","temperature")}
+    # Exactly one configured grid measurement; multiple boundaries cannot be
+    # combined without evidence. Export is measured, not inferred PV surplus.
+    grids=[d for d in devices if d["kind"]=="grid"]
+    grid={"export_w":None,"import_w":None,"status":"insufficient_data","advisory_only":True}
+    if len(grids)==1:
+        imp,exp=sample(grids[0],"import_power"),sample(grids[0],"export_power")
+        if imp and exp and imp[2] and exp[2] and imp[2]!=exp[2] and abs(imp[1]-exp[1])<=5 and imp[0]>=0 and exp[0]>=0:
+            grid.update(import_w=imp[0],export_w=exp[0],status="measured")
+    return {"hydraulic":hydraulic,"grid":grid}

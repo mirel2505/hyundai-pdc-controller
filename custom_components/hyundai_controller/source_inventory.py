@@ -179,9 +179,10 @@ def legacy_boilers(hass, topology):
 
 def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
+    devices=installation_devices.readings(hass,t)
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "bindings":deepcopy(t.get("telemetry",[])),
-            "devices":installation_devices.readings(hass,t),"device_types":installation_devices.DEVICE_TYPES,
+            "devices":devices,"installation_summary":installation_devices.summary(t,devices),"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
             "registry_devices":registry_devices(hass), "legacy_boilers":legacy_boilers(hass,t),
@@ -229,6 +230,11 @@ def apply(hass, topology, payload):
     role=payload.get("cascade_role","member")
     if role not in ("member","leader"):
         raise ValueError("invalid_cascade")
+    strategy=payload.get("cascade_strategy",(old or {}).get(KEY,{}).get("cascade_strategy","unknown"))
+    if strategy not in ("unknown","single","alternate","parallel","cascade","manual"):
+        raise ValueError("invalid_cascade_strategy")
+    if not group or role!="leader":
+        strategy="unknown"
     if group and role=="leader" and any(x["id"]!=sid and x.get(KEY,{}).get("cascade_group")==group and x.get(KEY,{}).get("cascade_role")=="leader" for x in t["sources"]):
         raise ValueError("duplicate_leader")
     bindings=payload.get("bindings",{})
@@ -260,7 +266,7 @@ def apply(hass, topology, payload):
     source["zone_ids"]=list(dict.fromkeys(zones))
     source[KEY]={"control_enabled":enabled,"controls":controls,"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
                  "model":text_value(payload.get("model","")),"capacity_kw":positive(payload.get("capacity_kw")),
-                 "cascade_group":group,"cascade_role":role,"subtype":subtype,"parent_id":parent}
+                 "cascade_group":group,"cascade_role":role,"cascade_strategy":strategy,"subtype":subtype,"parent_id":parent}
     active_control_ids=set(control_entities(source).values()) if enabled else set()
     if active_control_ids and any(x["id"]!=sid and x.get(KEY,{}).get("control_enabled") is True and active_control_ids.intersection(control_entities(x).values()) for x in t["sources"]):
         raise ValueError("shared_control")
