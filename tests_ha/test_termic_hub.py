@@ -1085,3 +1085,49 @@ def test_joint_predictive_two_independent_sources():
     assert a and b and b["steps"][-1]["rooms"]["r"]["temperature_c"]>a["steps"][-1]["rooms"]["r"]["temperature_c"]
     assert simulate({"r":model},[room],{"temps":{"r":22},"inputs":[1,1]},[5]*3,[[20,20]]*3) is None
     assert fit([{**r,"inputs":[r["inputs"][0]]*2} for r in rows],"r",22) is None
+
+
+async def test_shared_topology_survives_reload_and_protects_associations(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.thermelyvo_engine.dashboard_config import apply_action
+    from custom_components.hyundai_controller.thermelyvo_engine.topology_remove import removal_preview
+    import pytest
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"","source_mode":"universal"},options={})
+    owner.add_to_hass(hass)
+    hass.states.async_set("sensor.test_power","1000",{"unit_of_measurement":"W"})
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass);view=EntryView(hass,owner.entry_id);seq=0
+    async def call(typ,success=True,**kw):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":typ,"entry_id":view.entry_id if typ.startswith("hyundai_controller_thermelyvo/") else owner.entry_id,**kw})
+        out=await client.receive_json()
+        assert out["success"] is success,out
+        return out.get("result")
+    inv=await call("hyundai_controller/source_inventory")
+    async def native(action,payload,revision):
+        return await call("hyundai_controller_thermelyvo/configuration_action",action=action,payload=payload,revision=revision)
+    native_result=await native("add_zone",{"name":"Heat"},inv["revision"])
+    zid=native_result["topology"]["zones"][0]["id"]
+    inv=await call("hyundai_controller/source_save",revision=native_result["revision"],payload={"name":"Electric","source_type":"electric","zone_ids":[zid],"bindings":{"electrical_power":"sensor.test_power"},"properties":{"tariff":1.2,"currency":"RON","power_boundary_confirmed":True}})
+    sid=inv["sources"][0]["id"]
+    native_result=await native("rename",{"collection":"sources","id":sid,"name":"Renamed"},inv["revision"])
+    assert native_result["topology"]["sources"][0]["hub_source"]==inv["sources"][0]["hub_source"]
+    inv=await call("hyundai_controller/source_inventory")
+    assert inv["revision"]==native_result["revision"] and inv["sources"][0]["name"]=="Renamed"
+    inv=await call("hyundai_controller/device_save",revision=inv["revision"],payload={"name":"Stage","kind":"heater_stage","source_id":sid,"zone_id":zid,"bindings":{}})
+    t=view.options["topology"]
+    assert "Stage" in removal_preview(t,"sources",[sid])["blockers"]
+    assert "Stage" in removal_preview(t,"zones",[zid])["blockers"]
+    await call("hyundai_controller_thermelyvo/configuration_action",False,action="remove",payload={"collection":"sources","id":sid,"confirmed":True},revision=inv["revision"])
+    from copy import deepcopy
+    before=deepcopy(view.options["topology"]);saved_revision=inv["revision"]
+    assert await hass.config_entries.async_reload(owner.entry_id)
+    await hass.async_block_till_done()
+    inv=await call("hyundai_controller/source_inventory")
+    assert view.options["topology"]==before and inv["sources"]==before["sources"]
+    assert inv["revision"]==saved_revision
+    assert inv["devices"][0]["source_id"]==sid
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()

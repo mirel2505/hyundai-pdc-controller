@@ -12,10 +12,7 @@ from .thermelyvo_engine.forecast_model import observations
 from .thermelyvo_engine.temperature import comfort_tolerance
 from .thermelyvo_engine.thermal_response import value,regime,capture_time
 from .thermelyvo_engine.topology import temperature_conflicts
-from .thermelyvo_engine.temperature_reader import read_rooms
-from .thermelyvo_engine.telemetry_reader import read_telemetry
-from .thermelyvo_engine.advanced_context import read_context
-from .thermelyvo_engine.hybrid_evidence import read_modes
+from .thermelyvo_engine.condensation import configured_margin
 
 MARGIN=2.0
 SLOT=300
@@ -33,8 +30,8 @@ def _fresh(q,at):
 def room_screen(room,temp,humidity,surfaces,supply):
     dp=dew_point(temp,humidity)
     if dp is None:return {"status":"humidity_missing"}
-    limit=dp+MARGIN
-    result={"dew_point_c":dp,"minimum_screen_supply_c":limit,"margin_c":MARGIN,"status":"screen_clear"}
+    margin=configured_margin(room);limit=dp+margin
+    result={"dew_point_c":dp,"minimum_screen_supply_c":limit,"margin_c":margin,"status":"screen_clear"}
     if not finite(supply) or not surfaces or any(not finite(v) for v in surfaces):
         result["status"]="surface_or_supply_missing"
     elif min([supply,*surfaces])<limit:
@@ -100,14 +97,19 @@ def slot_inputs(t,s,row,at,rooms):
     for r in rooms:
         rid=r["id"];h,ss,kinds=_room_bindings(t,r);data=row.get("hub_cooling_context",{}).get(rid,{})
         humidity=data.get(h,{})
-        if not h or not _fresh(humidity,at) or not ss or not all(_fresh(data.get(e,{}),at) for e in ss):return None
+        if not h or h in ss or not _fresh(humidity,at) or not ss or not all(_fresh(data.get(e,{}),at) for e in ss):return None
+        air_times=row.get("room_report_times",{}).get(rid,{})
+        expected={b["entity_id"] for b in t["bindings"] if b["room_id"]==rid}
+        if not expected or set(air_times)!=expected or any(not finite(v) or not 0<=at-v<=900 for v in air_times.values()):return None
+        stamps=[*air_times.values(),humidity["timestamp"],*[data[e]["timestamp"] for e in ss]]
+        if max(stamps)-min(stamps)>300:return None
         # The air value is associated with a new report from each sensor during the hour.
         troom=row.get("rooms",{}).get(rid)
         screen=room_screen(r,troom,humidity["value"],[data[e]["value"] for e in ss],supply)
         if screen["status"]!="screen_clear":return None
         screens[rid]=screen
     power=value(row,sid,"electrical_power",at,"W") if s.get("power_boundary_confirmed") is True else None
-    return {"supply":supply,"flow":flow,"power":power,"dew":max(v["dew_point_c"] for v in screens.values())}
+    return {"supply":supply,"flow":flow,"power":power,"dew":max(v["minimum_screen_supply_c"] for v in screens.values())}
 
 def hour(t,samples,start):
     result={}
@@ -168,7 +170,7 @@ def evaluate(t,reports,epoch,now):
         if any(v is None for v in models.values()):row["status"]="model_not_validated";continue
         power=fit_power(rows);recent=[r["dew"] for r in raw if r["start"]>=end-48*HOUR]
         # Historical screening bound, not a forecast of humidity.
-        floor=max(recent)+MARGIN
+        floor=max(recent)
         row.update(status="validated_association",minimum_screen_supply_c=floor,baseline_supply_c=-latest["supply"],baseline_flow_m3h=latest["flow"],initial_rooms={k:-v for k,v in latest["temps"].items()},power_margin_w=power["margin_w"] if power else None,room_tests={k:v["test"] for k,v in models.items()})
         base=latest["supply"]
         for offsets in product((-1,0,1),repeat=3):
@@ -185,6 +187,9 @@ def evaluate(t,reports,epoch,now):
     return out
 
 def live(hass,t,cache,now):
+    from .thermelyvo_engine.temperature_reader import read_rooms
+    from .thermelyvo_engine.telemetry_reader import read_telemetry
+    from .thermelyvo_engine.hybrid_evidence import read_modes
     rooms=read_rooms(hass,t);context=capture(hass,t,now)
     tele=read_telemetry(hass,t,max_age=900);modes=read_modes(hass,t,now)
     def reading(sid,role):
@@ -201,6 +206,10 @@ def live(hass,t,cache,now):
         for r in rs:
             rid=r["id"];h,ss,_=_room_bindings(t,r);data=context.get(rid,{});room=rooms[rid]
             temp=room["cooling"]["temperature_c"] if room["readings"] and all(q["status"]=="reported" and q.get("age_seconds",9999)<=900 for q in room["readings"]) else None
+            from datetime import datetime
+            try:stamps=[datetime.fromisoformat(x["reported_at"]).timestamp() for x in room["readings"]]+[data[e]["timestamp"] for e in [h,*ss]]
+            except (TypeError,ValueError,KeyError):stamps=[]
+            if not stamps or max(stamps)-min(stamps)>300 or h in ss:temp=None
             screens[rid]=room_screen(r,temp,data.get(h,{}).get("value"),[data.get(e,{}).get("value") for e in ss],supply)
         row=cache.get(sid,{"status":"collecting","scenarios":[],"advisory_only":True})
         row={**row,"condensation":screens,"active_cooling":active}

@@ -22,6 +22,11 @@ def remove_item(topology, collection, identifier, *, confirmed=False):
            for group, field in dependencies.get(collection, ())
            for item in topology[group]):
         raise TopologyError('object_in_use')
+    linked={'sources':'source_id','zones':'zone_id','rooms':'room_id'}.get(collection)
+    if linked and any(d.get(linked)==identifier for d in topology.get('hub_devices',[])):
+        raise TopologyError('object_in_use')
+    if collection=='sources' and any(s.get('hub_source',{}).get('parent_id')==identifier for s in topology['sources']):
+        raise TopologyError('object_in_use')
     if collection == 'zones' and any(r.get('hub_terminal', {}).get('zone_id') == identifier for r in topology['rooms']):
         raise TopologyError('object_in_use')
     if collection == 'zones' and any(identifier in s.get('zone_ids', []) for s in topology['sources']):
@@ -53,6 +58,9 @@ def removal_preview(topology, collection, identifiers):
     }
     blockers = [item['name'] for group, field in dependencies.get(collection, ())
                 for item in topology[group] if item.get(field) in chosen]
+    linked={'sources':'source_id','zones':'zone_id','rooms':'room_id'}.get(collection)
+    if linked: blockers.extend(d['name'] for d in topology.get('hub_devices',[]) if d.get(linked) in chosen)
+    if collection=='sources': blockers.extend(s['name'] for s in topology['sources'] if s.get('hub_source',{}).get('parent_id') in chosen)
     if collection == 'rooms':
         blockers.extend(r['name'] for r in topology['rooms'] if chosen.intersection(r.get('advanced_context',{}).get('neighbors',{})))
     if collection == 'zones':

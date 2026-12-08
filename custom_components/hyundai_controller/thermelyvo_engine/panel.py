@@ -86,6 +86,13 @@ async def ws_configuration_action(hass, connection, msg):
             connection.send_error(msg["id"], "configuration_changed", "Configuration changed; reopen setup")
             return
         try:
+            if resolve_entry(hass,msg["entry_id"]) is not entry:
+                raise TopologyError("configuration_changed")
+            p=msg["payload"]
+            if msg["action"]=="remove" and p.get("collection")=="sources":
+                primary=entry.owner.data.get("prefix")
+                if primary and any(s["id"]==p.get("id") and s.get("hub_source",{}).get("prefix")==primary for s in entry.options.get("topology",{}).get("sources",[])):
+                    raise TopologyError("legacy_primary")
             updated = apply_action(hass, entry.options.get("topology", empty_topology()),
                                    msg["action"], msg["payload"])
             if updated != entry.options.get("topology", empty_topology()):

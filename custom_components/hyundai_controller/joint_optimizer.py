@@ -12,8 +12,7 @@ from .thermelyvo_engine.forecast_model import _fit,predict,observations
 from .thermelyvo_engine.universal_emitters import membership
 from .thermelyvo_engine.thermal_response import value,regime,capture_time
 from .thermelyvo_engine.temperature import comfort_tolerance
-from .thermelyvo_engine.telemetry_reader import read_telemetry
-from .thermelyvo_engine.hybrid_evidence import read_modes
+
 
 SLOT=300
 HYDRONIC={"heat_pump","gas","biomass","district"}
@@ -203,6 +202,8 @@ def evaluate(t,reports,epoch,now):
 
 def live(hass,t,cache,now):
     from .thermelyvo_engine.temperature_reader import read_rooms
+    from .thermelyvo_engine.telemetry_reader import read_telemetry
+    from .thermelyvo_engine.hybrid_evidence import read_modes
     rooms=read_rooms(hass,t);tele=read_telemetry(hass,t,max_age=300);modes=read_modes(hass,t,now)
     result={}
     def read(sid,role):
@@ -219,7 +220,8 @@ def live(hass,t,cache,now):
                 if m.get("status")!="reported" or m.get("mode") not in ("heating","off","standby") or not finite(p) or p<0 or abs(p/1000-base)>max(.05,.1*base):ok=False
                 if s["source_type"] in HYDRONIC:
                     flow=read(sid,"flow")
-                    if not finite(flow) or (p>0 and (flow<=0 or m.get("mode")!="heating")) or (p==0 and flow!=0):ok=False
+                    if not finite(p) or not finite(flow) or (p>0 and (flow<=0 or m.get("mode")!="heating")) or (p==0 and flow!=0):ok=False
+                if s["source_type"]=="electric" and finite(p) and ((p>0 and m.get("mode")!="heating") or (p==0 and m.get("mode")=="heating")):ok=False
                 if s["source_type"]=="heat_pump" and (read(sid,"defrost") is True or (binding(t,s,"defrost") and read(sid,"defrost") is not False)):ok=False
             for rid,temp in row["initial_rooms"].items():
                 room=rooms[rid]
