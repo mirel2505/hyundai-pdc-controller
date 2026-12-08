@@ -36,7 +36,9 @@
           "rename": "Redenumește o sursă",
           "remove": "Elimină o sursă din medie",
           "learning": "Învățare locală",
-          "pump": "Numele pompei"
+          "pump": "Numele pompei",
+          "room_thermal": "Ținte și circuite pe camere",
+          "thermal_revision": "Înregistrează reglaj manual"
         }
       },
       "meter": {
@@ -69,7 +71,7 @@
       },
       "learning": {
         "title": "Învățare locală",
-        "description": "Istoricul este păstrat local maximum 30 de zile active. Oprirea învățării șterge istoricul modelului. Ținta de confort este folosită doar pentru estimări.",
+        "description": "Istoricul local este păstrat până la 30 de zile. Oprirea învățării pune colectarea în pauză, fără ștergere.",
         "data": {
           "learning": "Învățare locală",
           "comfort": "Țintă de confort (°C)"
@@ -80,6 +82,27 @@
         "data": {
           "pump_name": "Marcă și putere nominală (kW)"
         }
+      },
+      "room_thermal": {
+        "title": "Selectează camera",
+        "data": {
+          "source": "Senzorul camerei"
+        }
+      },
+      "room_values": {
+        "title": "Țintă și circuite IPAT",
+        "description": "Introdu debitele citite manual în l/min, de exemplu 1:0.9,2:0.8. Lasă gol dacă nu sunt cunoscute.",
+        "data": {
+          "target": "Țintă (°C)",
+          "circuits": "Circuite și debite (l/min)"
+        }
+      },
+      "thermal_revision": {
+        "title": "Reglaj manual",
+        "description": "Marchează o modificare fizică a instalației pentru comparația înainte/după.",
+        "data": {
+          "note": "Ce ai modificat?"
+        }
       }
     },
     "error": {
@@ -87,7 +110,8 @@
       "duplicate": "Această sursă este deja inclusă în medie.",
       "empty_name": "Introdu un nume pentru această temperatură.",
       "self_reference": "Alege o temperatură măsurată.",
-      "missing_source": "Sursa nu mai este configurată."
+      "missing_source": "Sursa nu mai este configurată.",
+      "invalid_circuits": "Format invalid sau circuit duplicat. Folosește 1:0.9,2:0.8; separator zecimal punct."
     },
     "abort": {
       "no_sources": "Nu există surse configurate."

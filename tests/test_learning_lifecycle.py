@@ -176,3 +176,13 @@ class LifecycleTests(IsolatedAsyncioTestCase):
         self.assertTrue(e.sample()["hz_held"])
         e.hass.states["binary_sensor.mock_status_bit_1_defrosting"].state="on"
         self.assertIsNone(e.sample()["hz"])
+
+    async def test_thermal_model_collects_rooms_and_persists(self):
+        e=self.engine()
+        await e.async_added_to_hass()
+        self.assertIn("thermal_model",e._attr_extra_state_attributes)
+        self.assertEqual(e._attr_extra_state_attributes["thermal_model"]["configured"],1)
+        await e.tick(None)
+        self.assertEqual(e.thermal_model.current["n"],1)
+        self.assertIn("thermal_v1",e.snapshot())
+        self.assertFalse(e.errors)

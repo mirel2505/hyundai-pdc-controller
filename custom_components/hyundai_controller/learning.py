@@ -14,7 +14,8 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .model import LocalModel
 from .hybrid import HybridModel
-from .observations import Observations
+from .observations import Observations, source as observed_source
+from .thermal_model import ThermalModel
 from .technical_reference import diagnostic as technical_diagnostic
 from homeassistant.exceptions import HomeAssistantError
 from traceback import extract_tb
@@ -27,7 +28,7 @@ class LearningSensor(SensorEntity):
     _attr_name = "Controller PDC Învățare locală"
     _attr_should_poll = False
     _attr_icon = "mdi:chart-timeline-variant"
-    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "learning_error_details", "technical_reference", "last_attempt"})
+    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "learning_error_details", "technical_reference", "thermal_model", "last_attempt"})
 
     def __init__(self, entry):
         self.entry = entry
@@ -94,12 +95,13 @@ class LearningSensor(SensorEntity):
             if raw is not None and not isinstance(raw,dict):
                 raise ValueError("Format istoric necunoscut; fișierul este păstrat.")
             history=raw if raw is not None else {}
-            for key in ("system","observations_v2"):
+            for key in ("system","observations_v2","thermal_v1"):
                 if key in history and not isinstance(history[key],dict):
                     raise ValueError("Istoric incompatibil: "+key)
             self.model=LocalModel(history)
             self.hybrid=HybridModel(history.get("system"))
             self.observations=Observations(history.get("observations_v2"))
+            self.thermal_model=ThermalModel(history.get("thermal_v1"))
             self.ready=True
             self.recovered("storage_load")
         except Exception as error:
@@ -173,7 +175,12 @@ class LearningSensor(SensorEntity):
         room_values=[]
         contributors=[]
         room_reports=[]
-        for entity in sorted(self.source_options.get("temperatures",{})):
+        room_details={}
+        room_config=self.source_options.get("room_config",{})
+        comfort=self.source_options.get("comfort",22.0)
+        for entity,name in sorted(self.source_options.get("temperatures",{}).items()):
+            cfg=room_config.get(entity,{})
+            room_details[entity]={"name":name,"target":cfg.get("target",comfort),"circuits":cfg.get("circuits",{}),"temp":None,"stamp":None}
             state=self.hass.states.get(entity)
             if not usable_state(state,now,ROOM_MAX):
                 continue
@@ -187,7 +194,9 @@ class LearningSensor(SensorEntity):
             if value is not None and isfinite(value):
                 contributors.append(entity)
                 room_values.append(value)
-                room_reports.append(now-age_seconds(state,now))
+                stamp=now-age_seconds(state,now)
+                room_reports.append(stamp)
+                room_details[entity].update(temp=value,stamp=stamp)
         key=sha256("|".join([self.prefix,meter,*contributors]).encode()).hexdigest()[:16]
         curve="Manual" if weather=="off" else "Curba "+str(raw("number","weather_compensation_curve_zone_1"))
         if weather=="on" and numeric(read("number","weather_compensation_curve_zone_1"))==9:
@@ -198,10 +207,10 @@ class LearningSensor(SensorEntity):
             target=target if target is not None and 5<=target<=70 else None,
             energy=kwh*factor if kwh is not None and factor is not None else None,
             room=sum(room_values)/len(room_values) if room_values else None,
-            room_stamp=min(room_reports) if room_reports else None,room_sources=len(contributors))
+            room_stamp=min(room_reports) if room_reports else None,room_sources=len(contributors),room_details=room_details)
 
     def snapshot(self):
-        return {**self.model.snapshot(), "system": self.hybrid.snapshot(), "observations_v2": self.observations.snapshot()}
+        return {**self.model.snapshot(), "system": self.hybrid.snapshot(), "observations_v2": self.observations.snapshot(), "thermal_v1":self.thermal_model.snapshot()}
 
     def boiler_root(self):
         ids = [eid for eid in self.hass.states.async_entity_ids("sensor") if eid.endswith("_ariston_ch_flow_temp")]
@@ -350,7 +359,7 @@ class LearningSensor(SensorEntity):
                  or not (attrs.get("observations") or {}).get("samples",0))
         if analyze:
             self.last_analysis=sample["t"]
-        for stage in ("legacy","hybrid","observations"):
+        for stage in ("legacy","hybrid","observations","thermal"):
             try:
                 if stage=="legacy":
                     self.model.observe(sample,minute,comfort)
@@ -362,7 +371,7 @@ class LearningSensor(SensorEntity):
                     self.hybrid.observe(system,minute)
                     if analyze:
                         attrs["system_insights"]=self.hybrid.insights(system)
-                else:
+                elif stage=="observations":
                     observed=self.observation_sample(sample)
                     self.observations.observe(observed,minute)
                     if analyze:
@@ -375,6 +384,29 @@ class LearningSensor(SensorEntity):
                         except (TypeError,ValueError):
                             capacity=None
                         attrs["technical_reference"]=technical_diagnostic(observed,capacity,meta("home_appliance_sub_type"),meta("home_appliance_type"))
+                else:
+                    observed=self.observation_sample(sample)
+                    observed["phase"]=observed_source(observed)
+                    # Compare intentional settings, never reset the baseline for changing weather targets.
+                    def setting(domain,suffix):
+                        state=self.hass.states.get(self.eid(domain,suffix))
+                        return state.state if state and state.state not in ("unknown","unavailable") else None
+                    root=self.boiler_root()
+                    def boiler_setting(domain,suffix):
+                        eid=self.boiler_id(root,domain,suffix)
+                        state=self.hass.states.get(eid) if eid else None
+                        return state.state if state and state.state not in ("unknown","unavailable") else None
+                    settings={"prefix":self.prefix,"curve":sample["curve"],"mode":sample["mode"],
+                              "manual":setting("number","set_water_temperature_t1s_zone_1") if sample["curve"]=="Manual" else None,
+                              "ahs_min":setting("number","t4hmin"),"ahs_trigger":setting("number","ambient_temperature_trigger_for_ahs"),
+                              "boiler_weather":boiler_setting("switch","automatic_thermoregulation"),
+                              "boiler_manual":boiler_setting("number","heating_flow_temperature_1") if boiler_setting("switch","automatic_thermoregulation")=="off" else None,
+                              "boiler_offset":boiler_setting("number","heating_flow_offset_1"),
+                              "rooms":{k:{"target":v["target"],"circuits":v["circuits"]} for k,v in sample["room_details"].items()},
+                              "revision":self.source_options.get("thermal_revision","")}
+                    self.thermal_model.observe(observed,sample["room_details"],settings,minute)
+                    if analyze or not attrs.get("thermal_model"):
+                        attrs["thermal_model"]=self.thermal_model.report(observed,sample["room_details"])
                 self.recovered(stage)
             except Exception as error:
                 self.failure(stage,error)

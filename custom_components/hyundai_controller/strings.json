@@ -36,7 +36,9 @@
           "rename": "Rename a source",
           "remove": "Remove a source from the average",
           "learning": "Local learning",
-          "pump": "Heat pump name"
+          "pump": "Heat pump name",
+          "room_thermal": "Room targets and circuits",
+          "thermal_revision": "Record manual adjustment"
         }
       },
       "meter": {
@@ -69,7 +71,7 @@
       },
       "learning": {
         "title": "Local learning",
-        "description": "History is stored locally for up to 30 days of operation. Turning learning off clears the local model history. The comfort target is used only for predictions.",
+        "description": "Local history is retained for up to 30 days. Disabling learning pauses collection without deleting history.",
         "data": {
           "learning": "Local learning",
           "comfort": "Comfort target (°C)"
@@ -80,6 +82,27 @@
         "data": {
           "pump_name": "Brand and rated output (kW)"
         }
+      },
+      "room_thermal": {
+        "title": "Select a room",
+        "data": {
+          "source": "Room sensor"
+        }
+      },
+      "room_values": {
+        "title": "Target and UFH circuits",
+        "description": "Enter manually measured flow in l/min, e.g. 1:0.9,2:0.8. Leave blank if unknown.",
+        "data": {
+          "target": "Target (°C)",
+          "circuits": "Circuits and flow (l/min)"
+        }
+      },
+      "thermal_revision": {
+        "title": "Manual adjustment",
+        "description": "Record a physical adjustment for before/after comparison.",
+        "data": {
+          "note": "What changed?"
+        }
       }
     },
     "error": {
@@ -87,7 +110,8 @@
       "duplicate": "This source already contributes to the average.",
       "empty_name": "Enter a name for this reading.",
       "self_reference": "Select a measured temperature.",
-      "missing_source": "Source is no longer configured."
+      "missing_source": "Source is no longer configured.",
+      "invalid_circuits": "Invalid format or duplicate circuit. Use 1:0.9,2:0.8; decimal point."
     },
     "abort": {
       "no_sources": "No sources configured."

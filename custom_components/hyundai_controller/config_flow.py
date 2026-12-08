@@ -5,6 +5,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, selector
 
 from . import DOMAIN
+from .thermal_model import parse_circuits
 
 
 def bridge_options(hass):
@@ -68,7 +69,7 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         steps = ["pump", "meter", "temperature", "learning"]
         if self.config_entry.options.get("temperatures"):
-            steps.extend(["rename", "remove"])
+            steps.extend(["rename", "remove", "room_thermal", "thermal_revision"])
         return self.async_show_menu(step_id="init", menu_options=steps)
 
     async def async_step_pump(self, user_input=None):
@@ -90,6 +91,45 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
                 vol.All(vol.Coerce(float),vol.Range(min=10,max=30)),
         })
         return self.async_show_form(step_id="learning",data_schema=schema)
+
+    async def async_step_room_thermal(self,user_input=None):
+        sources=self.config_entry.options.get("temperatures",{})
+        if not sources:
+            return self.async_abort(reason="no_sources")
+        choices=[{"value":eid,"label":name} for eid,name in sources.items()]
+        if user_input is None:
+            return self.async_show_form(step_id="room_thermal",data_schema=vol.Schema({
+                vol.Required("source"):selector.SelectSelector(selector.SelectSelectorConfig(options=choices))
+            }))
+        self.room_source=user_input["source"]
+        return await self.async_step_room_values()
+
+    async def async_step_room_values(self,user_input=None):
+        config=dict(self.config_entry.options.get("room_config",{}))
+        source=self.room_source
+        old=config.get(source,{})
+        errors={}
+        if user_input is not None:
+            try:
+                circuits=parse_circuits(user_input.get("circuits",""))
+                used={k for eid,cfg in config.items() if eid!=source and eid in self.config_entry.options.get("temperatures",{}) for k in cfg.get("circuits",{})}
+                if used.intersection(circuits):
+                    raise ValueError("duplicate")
+                config[source]={"target":user_input["target"],"circuits":circuits}
+                return self.save(room_config=config)
+            except (TypeError,ValueError):
+                errors["circuits"]="invalid_circuits"
+        schema=vol.Schema({
+            vol.Required("target",default=old.get("target",self.config_entry.options.get("comfort",22.0))):vol.All(vol.Coerce(float),vol.Range(min=10,max=30)),
+            vol.Optional("circuits",default=",".join(f"{k}:{v}" for k,v in old.get("circuits",{}).items())):str,
+        })
+        return self.async_show_form(step_id="room_values",errors=errors,data_schema=schema)
+
+    async def async_step_thermal_revision(self,user_input=None):
+        if user_input is not None:
+            from datetime import datetime, timezone
+            return self.save(thermal_revision=datetime.now(timezone.utc).isoformat()+" | "+user_input["note"].strip())
+        return self.async_show_form(step_id="thermal_revision",data_schema=vol.Schema({vol.Required("note"):vol.All(str,vol.Length(min=1,max=160))}))
 
     def save(self, **updates):
         return self.async_create_entry(data={**self.config_entry.options, **updates}, title="")
@@ -156,6 +196,8 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
                     sensors[source] = user_input["name"].strip()
                 else:
                     del sensors[source]
+                    cfg=dict(self.config_entry.options.get("room_config",{}));cfg.pop(source,None)
+                    return self.save(temperatures=sensors,room_config=cfg)
                 return self.save(temperatures=sensors)
         choices = [{"value": key, "label": f"{name} · {key}"} for key,name in sensors.items()]
         schema = {vol.Required("source"): selector.SelectSelector(selector.SelectSelectorConfig(
