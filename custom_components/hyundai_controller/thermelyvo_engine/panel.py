@@ -783,7 +783,18 @@ async def ws_intelligence(hass, connection, msg):
     now=dt_util.utcnow().timestamp()
     data,rows=monitor.overview_snapshot(now,msg["offset"],
         topology=entry.options.get("topology",empty_topology()),journal=journal.entries)
+    initial_revision=revision(entry)
     data["summary"]=await hass.async_add_executor_job(intelligence_summary,rows,now)
+    # Cache only the latest analyzed forecast from this exact configuration.
+    if revision(entry)==initial_revision and not monitor.save_failed:
+        history=runtime.get("histories",{}).get(entry.entry_id)
+        topology=entry.options.get("topology",empty_topology())
+        if history and not history.save_failed and history.configuration_hash==history.fingerprint(topology):
+            monitor.hub_forecast_cache={"epoch":f"{history.configuration_hash}:{history.configuration_since}","hour":int(now)//3600*3600,
+                                        "forecasts":data["summary"].get("30d",{}).get("weather_predictions",[])}
+        else:monitor.hub_forecast_cache=None
+        from ..predictive_advice import snapshot as predictive_snapshot
+        data["hub_prediction"]=predictive_snapshot(hass,entry,topology)
     if runtime.get("intelligence_monitors",{}).get(msg["entry_id"]) is not monitor or msg["entry_id"] not in runtime.get("active_entries",set()):
         connection.send_error(msg["id"],"invalid_reference","Installation changed during analysis")
         return

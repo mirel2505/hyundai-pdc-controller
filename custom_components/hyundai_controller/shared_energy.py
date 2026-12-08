@@ -7,5 +7,7 @@ def snapshot(hass,entry,topology):
     summary=installation_devices.summary(topology,devices)
     economics=tariff_scenarios.overview(hass,topology,summary)
     observed=source_overview(hass,entry,topology)
+    from .predictive_advice import snapshot as predictive_snapshot
+    prediction=predictive_snapshot(hass,entry,topology)
     return {"economics":economics,"solar_advice":solar_advice.overview(hass,topology,devices,economics),
-            "installation_summary":summary,"devices":devices,**observed}
+            "installation_summary":summary,"devices":devices,"prediction":prediction,**observed}

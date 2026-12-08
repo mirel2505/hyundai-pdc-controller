@@ -1,0 +1,101 @@
+"""Conditional comfort forecasts and tariff comparisons, never device commands.
+
+The weather model predicts unchanged observed behavior, not a counterfactual
+temperature after changing a setpoint. MAE is a descriptive error, not a
+confidence interval. A cheaper hour is not a recommendation to stop heating.
+"""
+from datetime import datetime, timedelta, timezone
+from math import isfinite
+from .thermelyvo_engine.temperature import comfort_tolerance
+from .thermelyvo_engine.temperature_reader import read_rooms
+from .thermelyvo_engine.topology import temperature_conflicts
+from .thermelyvo_engine.universal_emitters import membership
+from .thermelyvo_engine.const import DOMAIN
+from . import tariff_scenarios
+from homeassistant.util import dt as dt_util
+
+HOUR=3600
+
+def finite(v):
+    return type(v) in (int,float) and isfinite(v)
+
+def assess(topology, rooms, forecasts, epoch, now):
+    """Filter current-epoch held-out predictions and screen each linked room."""
+    conflicts=temperature_conflicts(topology)
+    current_hour=int(now)//HOUR*HOUR
+    forecast_entity=topology.get("advanced_context",{}).get("forecast_entity")
+    rows={}
+    for room in topology["rooms"]:
+        rid=room["id"];target=room.get("heating_target_c")
+        if not finite(target):continue
+        row=rows[rid]={"status":"collecting","room":room["name"],"target_c":target,"advisory_only":True,"horizons":[]}
+        live=rooms.get(rid,{});readings=live.get("readings",[])
+        if rid in conflicts or not readings or any(x.get("status")!="reported" or not finite(x.get("age_seconds")) or not 0<=x["age_seconds"]<=900 for x in readings):
+            row["status"]="room_data_missing";continue
+        current=live.get("heating",{}).get("temperature_c")
+        if not finite(current):
+            row["status"]="room_data_missing";continue
+        row["current_c"]=current
+        if not forecast_entity:
+            row["status"]="configure_forecast";continue
+        tol=comfort_tolerance(room)
+        for f in forecasts:
+            if f.get("room_id")!=rid or f.get("epoch")!=epoch or f.get("weather_entity")!=forecast_entity or f.get("status")!="holdout_passed":continue
+            h=f.get("horizon_h");at=f.get("target_hour_start");issued=f.get("issued_from_hour")
+            err=f.get("test",{}).get("mae_c");pred=f.get("conditional_temperature_c")
+            if type(h) is not int or h not in (1,3,6,12,24) or issued!=current_hour-HOUR or at!=issued+h*HOUR or at<current_hour or not finite(err) or not 0<=err<=.3 or not finite(pred):continue
+            # One MAE margin is a sensitivity screen only, not a probability.
+            lo,hi=pred-err,pred+err
+            status=("cold_risk" if lo<target-tol-1e-9 else "warm_risk" if hi>target+tol+1e-9 else "within_screen")
+            if lo<target-tol-1e-9 and hi>target+tol+1e-9:status="both_risks"
+            row["horizons"].append({"horizon_h":h,"at":at,"temperature_c":pred,"test_mae_c":err,"status":status})
+        if row["horizons"]:
+            row["horizons"].sort(key=lambda x:x["horizon_h"])
+            row["status"]="screened"
+    return rows
+
+def tariff_hours(hass,source,now):
+    """Cost of an identical hypothetical 1 kWh spread evenly over each hour.
+
+    Use UTC minutes and HA local time for DST-safe day/night prices.
+    Dynamic current-only sensors do not supply a future price schedule.
+    """
+    plan=source.get("hub_tariff",{})
+    if plan.get("mode")=="dynamic":return {"status":"future_tariff_unavailable","hours":[]}
+    start=(int(now.timestamp())//HOUR+1)*HOUR
+    hours=[]
+    for h in range(24):
+        at=start+h*HOUR
+        rates=[tariff_scenarios.current(hass,source,datetime.fromtimestamp(at+m*60,timezone.utc)) for m in range(60)]
+        if any(r["status"]!="current" for r in rates) or len({r["currency"] for r in rates})!=1:
+            return {"status":"tariff_not_configured","hours":[]}
+        hours.append({"start":at,"amount":sum(r["price"] for r in rates)/60,"currency":rates[0]["currency"]})
+    cheapest=min(r["amount"] for r in hours)
+    return {"status":"scheduled_scenario","hours":hours,"cheapest_starts":[r["start"] for r in hours if abs(r["amount"]-cheapest)<1e-9],
+            "difference_per_kwh":max(r["amount"] for r in hours)-cheapest,"basis":"same_electrical_energy_not_same_heat"}
+
+def snapshot(hass,entry,topology):
+    """Use only the last analyzed current-epoch forecast, never fit on a WS poll."""
+    runtime=hass.data.get(DOMAIN,{})
+    history=runtime.get("histories",{}).get(entry.entry_id)
+    monitor=runtime.get("intelligence_monitors",{}).get(entry.entry_id)
+    now=dt_util.utcnow()
+    epoch=None
+    if history and not history.save_failed and history.configuration_hash==history.fingerprint(topology) and finite(history.configuration_since):
+        epoch=f"{history.configuration_hash}:{history.configuration_since}"
+    cached=getattr(monitor,"hub_forecast_cache",None) if monitor and not monitor.save_failed else None
+    current_hour=int(now.timestamp())//HOUR*HOUR
+    forecasts=cached["forecasts"] if epoch and cached and cached.get("epoch")==epoch and cached.get("hour")==current_hour else []
+    rooms=assess(topology,read_rooms(hass,topology),forecasts,epoch,now.timestamp())
+    members=membership(topology)
+    sources={}
+    for source in topology["sources"]:
+        if source["source_type"] not in ("heat_pump","electric"):continue
+        zones=set(source.get("zone_ids",[]))
+        served=[rid for rid,assigned in members.items() if assigned&zones and rid in rooms]
+        missing=not served or any(not members.get(rid) or len(members[rid])!=1 or not members[rid]<=zones for rid in served) or any(not members.get(rid) for rid in rooms)
+        data=[rooms[rid] for rid in served]
+        # Forecasts do not establish safe heat shifting, even if all are within screen.
+        status="room_mapping_incomplete" if missing else "forecast_incomplete" if any(r["status"]!="screened" for r in data) else "comfort_risk" if any(h["status"]!="within_screen" for r in data for h in r["horizons"]) else "no_risk_in_available_horizons"
+        sources[source["id"]]={"status":status,"rooms":served,"advisory_only":True,"shift_authorized":False}
+    return {"rooms":rooms,"sources":sources,"forecast_available":bool(forecasts),"advisory_only":True}

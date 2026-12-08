@@ -940,3 +940,31 @@ async def test_shared_tariff_configuration_is_bidirectional(hass):
     t=advanced_apply(hass,t,"advanced_solar_plan",{"id":sid,"plan":{"additional_w":500,"reserve_w":100,"min_soc":40},"export_price":{"price":.4,"currency":"RON"}})
     assert t["sources"][0]["hub_solar_plan"]["min_soc"]==40
     assert t["sources"][0]["hub_export_price"]["price"]==.4
+
+
+async def test_predictive_comfort_current_epoch_and_tariff_schedule(hass):
+    from datetime import datetime,timezone
+    import pytest
+    from custom_components.hyundai_controller.predictive_advice import assess,tariff_hours
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    t,f=add_item(empty_topology(),"floors","Ground")
+    t,r=add_item(t,"rooms","R",floor_id=f,heating_target_c=22)
+    t,_=add_item(t,"bindings","R",room_id=r,entity_id="sensor.r")
+    t["advanced_context"]={"forecast_entity":"weather.test"}
+    live={r:{"readings":[{"status":"reported","age_seconds":5}],"heating":{"temperature_c":22}}}
+    now=36000
+    forecast={"room_id":r,"epoch":"current","weather_entity":"weather.test","status":"holdout_passed","horizon_h":3,"issued_from_hour":32400,"target_hour_start":43200,"conditional_temperature_c":21.8,"test":{"mae_c":.2}}
+    assert assess(t,live,[forecast],"current",now)[r]["horizons"][0]["status"]=="cold_risk"
+    assert assess(t,live,[forecast],"changed",now)[r]["status"]=="collecting"
+    assert assess(t,live,[{**forecast,"status":"not_validated"}],"current",now)[r]["horizons"]==[]
+    assert assess(t,live,[forecast],"current",now+3600)[r]["horizons"]==[]
+    live[r]["readings"][0]["age_seconds"]=901
+    assert assess(t,live,[forecast],"current",now)[r]["status"]=="room_data_missing"
+    hass.config.time_zone="Europe/Bucharest"
+    s={"hub_tariff":{"mode":"day_night","currency":"RON","day_start":"07:30","night_start":"23:00","day_price":1.2,"night_price":.6}}
+    start=datetime(2026,12,8,4,0,tzinfo=timezone.utc)
+    result=tariff_hours(hass,s,start)
+    assert result["hours"][0]["amount"]==pytest.approx(.9)
+    assert result["difference_per_kwh"]==pytest.approx(.6)
+    assert len(result["hours"])==24
+    assert tariff_hours(hass,{"hub_tariff":{"mode":"dynamic"}},start)["status"]=="future_tariff_unavailable"
