@@ -67,7 +67,7 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
     """Edit one source per flow, preserving other options."""
 
     async def async_step_init(self, user_input=None):
-        steps = ["pump", "meter", "temperature", "learning"]
+        steps = ["pump", "meter", "temperature", "learning", "thermal_power"]
         if self.config_entry.options.get("temperatures"):
             steps.extend(["rename", "remove", "room_thermal", "thermal_revision"])
         return self.async_show_menu(step_id="init", menu_options=steps)
@@ -91,6 +91,17 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
                 vol.All(vol.Coerce(float),vol.Range(min=10,max=30)),
         })
         return self.async_show_form(step_id="learning",data_schema=schema)
+
+    async def async_step_thermal_power(self,user_input=None):
+        errors={}
+        if user_input is not None:
+            eid=user_input.get("thermal_power_sensor","")
+            state=self.hass.states.get(eid) if eid else None
+            if not eid or (state and state.attributes.get("unit_of_measurement") in ("W","kW")):
+                return self.save(thermal_power_sensor=eid)
+            errors["thermal_power_sensor"]="power_unit"
+        schema=vol.Schema({vol.Optional("thermal_power_sensor"):selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor",device_class="power"))})
+        return self.async_show_form(step_id="thermal_power",errors=errors,data_schema=self.add_suggested_values_to_schema(schema,self.config_entry.options))
 
     async def async_step_room_thermal(self,user_input=None):
         sources=self.config_entry.options.get("temperatures",{})

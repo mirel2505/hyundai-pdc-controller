@@ -815,7 +815,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const summary=card(user,"Model termic adaptiv",thermal.advice);
       grid(summary,[["Camere valide",thermal.valid+"/"+thermal.configured],["Echilibru consecutiv",v(thermal.stable_hours,"h")],["De la ultimul reglaj",v(thermal.hours_since_change,"h")],["Ore complete",String(thermal.complete_hours)+"/24"]]);
       const tm=card(metrics,"Inerție și echilibrare termică",thermal.note);
-      grid(tm,[["Abatere medie",v(thermal.mean_error,"°C")],["Tur sub țintă",v(thermal.gap,"°C")],["Energie PDC observată",v(thermal.reported_pdc_heat_kwh,"kWh")],["Raportări distincte",thermal.distinct_reports_ok?"Suficiente":"Insuficiente"]]);
+      grid(tm,[["Abatere medie",v(thermal.mean_error,"°C")],["Tur sub țintă",v(thermal.gap,"°C")],["Energie PDC observată",v(thermal.reported_pdc_heat_kwh,"kWh")],["Electricitate PDC observată",v(thermal.reported_pdc_electric_kwh,"kWh")],["Raportări distincte",thermal.distinct_reports_ok?"Suficiente":"Insuficiente"]]);
       for(const r of thermal.rooms||[]){
         const section=card(metrics,"Cameră · "+r.name,"Ritm observat între raportări distincte; nu reprezintă energia absorbită de cameră.");
         grid(section,[["Temperatură",v(r.temp,"°C")],["Țintă",v(r.target,"°C")],["Abatere relativă",v(r.offset,"°C")],["Raportări 24 h",String(r.reports24)],...Object.entries(r.rates||{}).map(([k,z])=>["Ritm "+k+" h",v(z,"°C/h")]),["Încălzire Hyundai",v(r.phase_rates?.PDC,"°C/h")],["Încălzire Ariston",v(r.phase_rates?.AHS,"°C/h")],["Repaus",v(r.phase_rates?.idle,"°C/h")],["Circuite",Object.entries(r.circuits||{}).map(([k,z])=>k+": "+z+" l/min").join(" · ")||"Neconfigurate"]]);

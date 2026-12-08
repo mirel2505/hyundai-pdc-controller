@@ -38,7 +38,8 @@
           "learning": "Local learning",
           "pump": "Heat pump name",
           "room_thermal": "Room targets and circuits",
-          "thermal_revision": "Record manual adjustment"
+          "thermal_revision": "Record manual adjustment",
+          "thermal_power": "Instantaneous heat pump power"
         }
       },
       "meter": {
@@ -103,6 +104,13 @@
         "data": {
           "note": "What changed?"
         }
+      },
+      "thermal_power": {
+        "title": "Heat pump electrical power",
+        "description": "Choose a dedicated heat pump power meter in W or kW, not the whole-house meter.",
+        "data": {
+          "thermal_power_sensor": "Electrical power sensor"
+        }
       }
     },
     "error": {
@@ -111,7 +119,8 @@
       "empty_name": "Enter a name for this reading.",
       "self_reference": "Select a measured temperature.",
       "missing_source": "Source is no longer configured.",
-      "invalid_circuits": "Invalid format or duplicate circuit. Use 1:0.9,2:0.8; decimal point."
+      "invalid_circuits": "Invalid format or duplicate circuit. Use 1:0.9,2:0.8; decimal point.",
+      "power_unit": "The sensor must report W or kW."
     },
     "abort": {
       "no_sources": "No sources configured."

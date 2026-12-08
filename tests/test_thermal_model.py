@@ -40,3 +40,19 @@ class ThermalTests(unittest.TestCase):
         self.assertEqual(m.parse_circuits("1:0.9,2:0.8"),{"1":.9,"2":.8})
         for bad in ("1:0.9,01:1","1:-1","1:nan","abc"):
             with self.assertRaises(ValueError):m.parse_circuits(bad)
+
+    def test_no_flow_recommendation_when_source_changes(self):
+        model,_=self.simulate()
+        s=dict(t=26*3600,phase="AHS")
+        rooms={str(j):dict(name=str(j),temp=21,target=22,stamp=26*3600,circuits={}) for j in range(2)}
+        self.assertNotEqual(model.report(s,rooms)["status"],"raise_flow")
+
+    def test_thermal_and_electrical_samples(self):
+        model=m.ThermalModel()
+        for i in range(61):
+            s=dict(t=i*60,phase="PDC",thermal=6.,electric_kw=2.)
+            rooms={"a":dict(name="A",temp=21,target=22,stamp=i*60)}
+            model.observe(s,rooms,{"curve":1})
+        r=model.report(s,rooms)
+        self.assertEqual(r["reported_pdc_heat_kwh"],6)
+        self.assertEqual(r["reported_pdc_electric_kwh"],2)

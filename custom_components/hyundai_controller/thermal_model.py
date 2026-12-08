@@ -71,7 +71,7 @@ class ThermalModel:
             stamp=reading.get("stamp")
             if not finite(stamp) or not finite(reading.get("temp")):
                 continue
-            if rows and stamp<=rows[-1]["stamp"]:
+            if (self.since is not None and stamp<self.since) or (rows and stamp<=rows[-1]["stamp"]):
                 continue
             rows.append(dict(stamp=stamp,temp=reading["temp"],key=key,
                              outside=s.get("outside"),phase=s.get("phase"),
@@ -148,7 +148,7 @@ class ThermalModel:
                 dt=last["stamp"]-first["stamp"]
                 if not 1800<=dt<=9000: continue
                 hs=[h for h in complete if h["t"]>=first["stamp"] and h["t"]+HOUR<=last["stamp"]]
-                if not hs: continue
+                if not hs or sum(h["n"] for h in hs)*60<.8*dt: continue
                 for phase in phase_rates:
                     if all(h["phases"].get(phase,0)>=.9*h["n"] for h in hs):
                         phase_rates[phase].append((last["temp"]-first["temp"])*HOUR/dt)
@@ -174,6 +174,8 @@ class ThermalModel:
                 if all(v> TOL for v in deviations):persistent.append((room,"warm"))
         gap_values=[h["sums"]["gap"]/h["counts"]["gap"] for h in day if h["counts"].get("gap",0)>=30]
         gap=mean(gap_values)
+        pdc_comparable=(s.get("phase")=="PDC" and len(gap_values)>=12
+                        and sum(h["phases"].get("AHS",0)+h["phases"].get("transition",0)+h["phases"].get("unknown",0) for h in day)<=.1*sum(h["n"] for h in day))
         status="collecting"
         advice="Se colectează date. Reglajele rămân neschimbate."
         if not valid:
@@ -192,11 +194,11 @@ class ThermalModel:
                 status="comfort";advice="Echilibru și confort confirmate; păstrează reglajele."
             elif not settled:
                 status="settling";advice="Temperaturile încă evoluează sau ritmul nu este confirmat. Continuă observarea."
-            elif all_cold and len(gap_values)>=12 and gap>2:
+            elif all_cold and pdc_comparable and gap>2:
                 status="capacity";advice="Casa rămâne rece, iar turul este sub țintă. Verifică disponibilitatea puterii, debitul și degivrările înainte de a mări ținta."
-            elif all_cold and len(gap_values)>=12 and abs(gap)<=1:
+            elif all_cold and pdc_comparable and abs(gap)<=1:
                 status="raise_flow";advice="Camere echilibrate 24 h, sub țintă și stabilizate; turul urmărește ținta. Testează manual +1°C la tur/decalare, apoi compară minimum 24 h."
-            elif all_warm and len(gap_values)>=12 and abs(gap)<=1:
+            elif all_warm and pdc_comparable and abs(gap)<=1:
                 status="lower_flow";advice="Camere echilibrate 24 h, peste țintă și stabilizate. Testează manual −1°C la tur/decalare, apoi compară minimum 24 h."
             else:
                 status="review";advice="Echilibrul relativ este stabil, dar datele sursei sau abaterile nu justifică un reglaj unic."
@@ -224,4 +226,6 @@ class ThermalModel:
             gap=rounded(gap),mean_error=rounded(center),circuits=circuits,changes=changes,
             reported_pdc_heat_kwh=rounded(sum(h["energy"].get("thermal",0) for h in day)) if any("thermal" in h["energy"] for h in day) else None,
             heat_samples=sum(h["counts"].get("thermal",0) for h in day),
+            reported_pdc_electric_kwh=rounded(sum(h["energy"].get("electric_kw",0) for h in day)) if any("electric_kw" in h["energy"] for h in day) else None,
+            electric_samples=sum(h["counts"].get("electric_kw",0) for h in day),
             note="Ritmuri observate, nu capacitate termică a clădirii. Energia raportată a PDC nu este măsurarea energiei pe cameră.")

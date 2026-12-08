@@ -387,6 +387,17 @@ class LearningSensor(SensorEntity):
                 else:
                     observed=self.observation_sample(sample)
                     observed["phase"]=observed_source(observed)
+                    power_id=self.source_options.get("thermal_power_sensor")
+                    power=self.hass.states.get(power_id) if power_id else None
+                    observed["electric_kw"]=None
+                    if usable_state(power,observed["t"],DYNAMIC_MAX):
+                        factor={"W":.001,"kW":1}.get(power.attributes.get("unit_of_measurement"))
+                        try:
+                            value=float(power.state)
+                            if factor and isfinite(value) and 0<=value*factor<=100:
+                                observed["electric_kw"]=value*factor
+                        except (TypeError,ValueError):
+                            pass
                     # Compare intentional settings, never reset the baseline for changing weather targets.
                     def setting(domain,suffix):
                         state=self.hass.states.get(self.eid(domain,suffix))
@@ -403,7 +414,7 @@ class LearningSensor(SensorEntity):
                               "boiler_manual":boiler_setting("number","heating_flow_temperature_1") if boiler_setting("switch","automatic_thermoregulation")=="off" else None,
                               "boiler_offset":boiler_setting("number","heating_flow_offset_1"),
                               "rooms":{k:{"target":v["target"],"circuits":v["circuits"]} for k,v in sample["room_details"].items()},
-                              "revision":self.source_options.get("thermal_revision","")}
+                              "revision":self.source_options.get("thermal_revision",""),"power_sensor":power_id}
                     self.thermal_model.observe(observed,sample["room_details"],settings,minute)
                     if analyze or not attrs.get("thermal_model"):
                         attrs["thermal_model"]=self.thermal_model.report(observed,sample["room_details"])
