@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 DEVICE_TYPES={
-    "dhw_tank":("temperature","target_temperature","activity","power","energy"),
+    "dhw_tank":("temperature","target_temperature","activity","power","energy","priority_status"),
     "heater_stage":("activity","power","energy"),
     "buffer":("top_temperature","bottom_temperature","temperature","pressure"),
     "hydraulic_separator":("supply_temperature","return_temperature","secondary_supply","secondary_return"),
@@ -36,6 +36,7 @@ def eligible(hass,role,eid):
     state=hass.states.get(eid)
     if state is None and er.async_get(hass).async_get(eid) is None:return False
     if role=="activity":return eid.startswith("binary_sensor.")
+    if role=="priority_status":return eid.startswith(("sensor.","binary_sensor."))
     if not eid.startswith("sensor."):return False
     return state is None or state.state in ("unknown","unavailable") or state.attributes.get("unit_of_measurement") in units(role)
 
@@ -69,6 +70,13 @@ def apply(hass,topology,payload):
             "zone_id":zone,"room_id":room,"bindings":{r:e for r,e in bindings.items() if e is not None}}
     if nominal is not None:record["nominal_kw"]=nominal
     if old and (old["bindings"]!=record["bindings"] or old.get("source_id")!=source):record["id"]=uuid4().hex
+    from . import auxiliary_control
+    controller=payload.get("controller",old.get("controller") if old else None)
+    if controller is not None:
+        controller=deepcopy(controller)
+        if old and (old["id"]!=record["id"] or old.get("controller",{}).get("bindings")!=controller.get("bindings")) and "controller" not in payload:controller["enabled"]=False
+        check={**t,"hub_devices":[x for x in items if not old or x["id"]!=old["id"]]}
+        auxiliary_control.configure(hass,check,record,controller)
     if old:items[items.index(old)]=record
     else:items.append(record)
     return t
@@ -89,6 +97,7 @@ def readings(hass,topology):
                 unit=state.attributes.get("unit_of_measurement")
                 if 0<=now-at<=900:
                     if role=="activity":value={"on":"ON","off":"OFF"}.get(state.state)
+                    elif role=="priority_status":value=str(state.state)[:120]
                     elif unit in units(role):
                         try:
                             number=float(state.state)

@@ -191,8 +191,12 @@ def prepare(hass,current,content,mapping,revision):
             t=tariff_scenarios.configure(hass,t,sid,p)
         if "hub_export_price" in old:t=tariff_scenarios.configure_export(t,sid,old["hub_export_price"])
     for d in desired.get("hub_devices",[]):
-        keys(d,{"id","kind","name","source_id","zone_id","room_id","bindings","nominal_kw"})
-        t=installation_devices.apply(hass,t,{"name":d["name"],"kind":d["kind"],"nominal_kw":d.get("nominal_kw"),"source_id":ref(d.get("source_id")),"zone_id":ref(d.get("zone_id")),"room_id":ref(d.get("room_id")),"bindings":{r:entity(e) for r,e in d["bindings"].items()}})
+        keys(d,{"id","kind","name","source_id","zone_id","room_id","bindings","nominal_kw","controller"})
+        controller=deepcopy(d.get("controller"))
+        if controller:
+            controller["enabled"]=False;controller["bindings"]={r:entity(e) for r,e in controller["bindings"].items()}
+            notes.append({"field":"auxiliary_authorization","before":d["name"],"after":"disabled"})
+        t=installation_devices.apply(hass,t,{"controller":controller,"name":d["name"],"kind":d["kind"],"nominal_kw":d.get("nominal_kw"),"source_id":ref(d.get("source_id")),"zone_id":ref(d.get("zone_id")),"room_id":ref(d.get("room_id")),"bindings":{r:entity(e) for r,e in d["bindings"].items()}})
     if any(set(mapping[k])!=used[k] for k in mapping):raise ValueError("unused_remapping")
     counts={k:len(t[k]) for k in COLLECTIONS}
     counts["devices"]=len(t.get("hub_devices",[]));counts["telemetry"]=len(t.get("telemetry",[]))

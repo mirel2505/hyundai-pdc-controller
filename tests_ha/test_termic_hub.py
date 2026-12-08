@@ -802,3 +802,26 @@ def test_auxiliary_counter_history_rejects_resets_gaps_and_unpriced_intervals():
     assert day["costs"]["RON"]==pytest.approx(.06)
     assert day["priced_kwh"]==pytest.approx(.05)
     assert day["seconds"]==60
+
+
+async def test_auxiliary_native_controller_explicit_limits_and_readback(hass):
+    import pytest
+    from custom_components.hyundai_controller.installation_devices import apply
+    from custom_components.hyundai_controller.auxiliary_control import capabilities,execute
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    hass.states.async_set("number.dhw_controller","45",{"min":30,"max":70,"step":1,"unit_of_measurement":"°C"})
+    config={"reference":"Synthetic tank controller","enabled":True,"bindings":{"target":"number.dhw_controller"},"options":{},"limits":{"target":{"minimum":40,"maximum":50,"unit":"°C"}}}
+    t=apply(hass,empty_topology(),{"name":"Tank","kind":"dhw_tank","controller":config})
+    d=t["hub_devices"][0]
+    assert capabilities(hass,t,d)["target"]["maximum"]==50
+    calls=[]
+    async def set_value(call):
+        calls.append(call.data["value"])
+        hass.states.async_set("number.dhw_controller",str(call.data["value"]),{"min":30,"max":70,"step":1,"unit_of_measurement":"°C"})
+    hass.services.async_register("number","set_value",set_value)
+    with pytest.raises(ValueError,match="invalid_range_or_step"):await execute(hass,t,d,"target",60,45)
+    with pytest.raises(ValueError,match="state_changed"):await execute(hass,t,d,"target",46,44)
+    assert calls==[]
+    assert (await execute(hass,t,d,"target",46,45))["confirmed"]
+    assert calls==[46]
+    with pytest.raises(ValueError,match="shared_auxiliary_control"):apply(hass,t,{"name":"Duplicate","kind":"dhw_tank","controller":config})

@@ -25,7 +25,7 @@ def conflicts(topology,sid,bindings):
     for s in topology["sources"]:
         if targets.intersection(control_entities(s).values()):return True
         if s["id"]!=sid and targets.intersection(s.get("hub_source",{}).get(KEY,{}).get("bindings",{}).values()):return True
-    return False
+    return any(targets.intersection(d.get("controller",{}).get("bindings",{}).values()) for d in topology.get("hub_devices",[]))
 
 def configure(hass,topology,sid,payload):
     t=deepcopy(topology);leader=next(s for s in t["sources"] if s["id"]==sid)

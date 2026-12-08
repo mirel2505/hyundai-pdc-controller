@@ -92,3 +92,6 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Lotul 2 — etapa 5: trepte electrice și istoric separat
 - Semnal fizic explicit obligatoriu pentru rezistența electrică, nu deducere din circulator/AHS. Trepte cu putere nominală separată de măsurată, asociere la sursa electrică, istoric de activitate și contor cumulativ independent, cost observat pe intervale fixe acoperite, fără dublarea contoarelor, refuz reset/goluri, 14 zile vizibile și 366 reținute. Schimbarea mapării treptei creează identitate nouă. Tarife variabile și istoric de activitate multizilnic rămân de completat. Teste lansate pe commit.
+
+## Lotul 2 — etapa 6: controlere auxiliare explicite
+- Prioritate ACM raportată independent, istoric de activitate și energie prin ledger-ul auxiliar. Adaptor documentat, allowlist opțiuni native, interval suplimentar declarat pentru ținte ACM/amestec și cerere turație, validare unități/revizie/expected/readback; fără comenzi brute relee sau secvențiere pompe/vane. Importul portabil dezactivează autorizațiile. Configurare JSON expert disponibilă în editor. CI de confirmat.
