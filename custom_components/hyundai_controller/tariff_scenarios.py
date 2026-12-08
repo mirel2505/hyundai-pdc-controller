@@ -83,7 +83,39 @@ def current(hass,source,now=None):
         result.update(price=None,status="invalid")
     return result
 
-def overview(hass,topology):
+def configure_export(topology,sid,payload):
+    if not isinstance(payload,dict) or set(payload)!={"price","currency"}:raise ValueError("invalid_export_price")
+    t=deepcopy(topology)
+    source=next(s for s in t["sources"] if s["id"]==sid)
+    if payload["price"] is None:
+        source.pop("hub_export_price",None)
+        return t
+    source["hub_export_price"]={"price":price(payload["price"],negative=True),"currency":currency(payload["currency"])}
+    return t
+
+
+def export_scenarios(topology,tariffs,installation_summary):
+    """Marginal scenario per kWh, not allocation, guaranteed savings or control."""
+    grid=installation_summary.get("grid",{})
+    if grid.get("status")!="measured" or not isinstance(grid.get("export_w"),(int,float)) or grid["export_w"]<=0 or grid.get("import_w")!=0:
+        return {}
+    result={}
+    for source in topology["sources"]:
+        if source["source_type"] not in ("heat_pump","electric"):continue
+        rate=tariffs.get(source["id"],{})
+        sale=source.get("hub_export_price")
+        if not sale or rate.get("status")!="current" or sale.get("currency")!=rate.get("currency"):continue
+        try:
+            avoided=price(rate["price"],negative=True)
+            opportunity=price(sale["price"],negative=True)
+        except (ValueError,TypeError,KeyError):continue
+        result[source["id"]]={"export_w":grid["export_w"],"grid_import_price":avoided,
+            "foregone_export_price":opportunity,"difference_per_kwh":avoided-opportunity,
+            "currency":rate["currency"],"advisory_only":True,"basis":"hypothetical_diversion_of_measured_export"}
+    return result
+
+
+def overview(hass,topology,installation_summary=None):
     now=dt_util.utcnow()
     tariffs={s["id"]:current(hass,s,now) for s in topology["sources"]}
     costs={}
@@ -101,4 +133,4 @@ def overview(hass,topology):
         if len(eligible)<2 or len({costs[s["id"]]["currency"] for s in eligible})!=1:continue
         order=sorted(eligible,key=lambda s:costs[s["id"]]["amount"])
         comparisons.append({"zone_id":zone["id"],"zone_name":zone["name"],"sources":[{"id":s["id"],"name":s["name"],**costs[s["id"]]} for s in order],"advisory_only":True,"basis":"declared_performance_current_price"})
-    return {"tariffs":tariffs,"costs":costs,"comparisons":comparisons}
+    return {"tariffs":tariffs,"costs":costs,"comparisons":comparisons,"export_scenarios":export_scenarios(topology,tariffs,installation_summary or {})}

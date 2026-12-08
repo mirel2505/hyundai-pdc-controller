@@ -575,7 +575,7 @@ async def test_current_tariffs_and_zone_scenarios(hass):
     import pytest
     from homeassistant.util import dt as dt_util
     from custom_components.hyundai_controller.source_inventory import apply
-    from custom_components.hyundai_controller.tariff_scenarios import current, overview
+    from custom_components.hyundai_controller.tariff_scenarios import current, overview, export_scenarios
     from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology, add_item
     hass.config.time_zone="Europe/Bucharest"
     t,zone=add_item(empty_topology(),"zones","Test zone")
@@ -590,6 +590,11 @@ async def test_current_tariffs_and_zone_scenarios(hass):
         "tariff_plan":{"mode":"dynamic","currency":"RON","entity_id":"sensor.test_spot_price"}})
     electric=t["sources"][1]
     assert current(hass,electric)["price"]==pytest.approx(.9)
+    t=apply(hass,t,{"id":electric["id"],"name":"Electric","source_type":"electric","export_price":{"price":.3,"currency":"RON"}})
+    grid={"grid":{"status":"measured","import_w":0,"export_w":1200}}
+    scenarios=overview(hass,t,grid)["export_scenarios"]
+    assert scenarios[electric["id"]]["difference_per_kwh"]==pytest.approx(.6)
+    assert export_scenarios(t,overview(hass,t)["tariffs"],{"grid":{"status":"measured","import_w":50,"export_w":1200}})=={}
     assert current(hass,electric,dt_util.utcnow()+timedelta(minutes=20))["status"]=="stale"
     result=overview(hass,t)
     assert result["comparisons"][0]["sources"][0]["id"]==hp["id"]

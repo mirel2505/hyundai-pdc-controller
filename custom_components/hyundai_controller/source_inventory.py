@@ -181,14 +181,15 @@ def legacy_boilers(hass, topology):
 def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
     devices=installation_devices.readings(hass,t)
+    installation_summary=installation_devices.summary(t,devices)
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "bindings":deepcopy(t.get("telemetry",[])),
-            "devices":devices,"installation_summary":installation_devices.summary(t,devices),"device_types":installation_devices.DEVICE_TYPES,
+            "devices":devices,"installation_summary":installation_summary,"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
             "registry_devices":registry_devices(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
-            "economics":tariff_scenarios.overview(hass,t),
+            "economics":tariff_scenarios.overview(hass,t,installation_summary),
             **source_overview(hass,entry,t)}
 
 
@@ -313,6 +314,8 @@ def apply(hass, topology, payload):
         t=tariff_scenarios.configure(hass,t,sid,payload["tariff_plan"])
     if "scenario_cop" in payload:
         t=configure_electric_scenario(t,sid,payload["scenario_cop"])
+    if "export_price" in payload:
+        t=tariff_scenarios.configure_export(t,sid,payload["export_price"])
     return t
 
 

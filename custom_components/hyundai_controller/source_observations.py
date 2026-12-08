@@ -197,6 +197,12 @@ def overview(hass,entry,topology):
     energy_monitor=runtime.get("energy_monitors",{}).get(entry.entry_id)
     telemetry=read_telemetry(hass,topology)
     energy=energy_monitor.overview(topology,telemetry) if energy_monitor else {}
+    for source in topology["sources"]:
+        if source.get("hub_tariff"):
+            # Never report an old fixed-tariff estimate when a variable plan exists.
+            for period in energy.get(source["id"],{}).values():
+                period["current_tariff_cost"]=None
+                if "estimated_cost" in period:period["estimated_cost"]=None
     # Compare independently reported actual states, not AHS/IBH requests.
     heaters={}
     for s in topology["sources"]:

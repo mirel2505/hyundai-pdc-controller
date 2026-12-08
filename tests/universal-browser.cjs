@@ -94,6 +94,16 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Tur",{exact:true}).locator("option").count(),2); // empty and Ariston return
  assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
+ await editor.getByLabel("Tip tarif electric").selectOption("day_night");
+ await editor.getByLabel("Început tarif zi").fill("07:00");
+ await editor.getByLabel("Început tarif noapte").fill("23:00");
+ await editor.getByLabel("Tarif zi / kWh").fill("1.2");
+ await editor.getByLabel("Tarif noapte / kWh").fill("0.6");
+ assert.equal(await editor.getByLabel("Tarif electric / kWh",{exact:true}).isVisible(),false);
+ assert.equal(await editor.getByLabel("Senzor preț electric").isVisible(),false);
+ await editor.getByLabel("Tip tarif electric").selectOption("dynamic");
+ assert.equal(await editor.getByLabel("Senzor preț electric").isVisible(),true);
+ assert.equal(await editor.getByLabel("Tarif zi / kWh").isVisible(),false);
  assert.equal(await page.evaluate(()=>window.commands.length),1);
  assert.deepEqual(errors,[]);
  console.log("Universal browser: gas-only, explicit command, PV and four pumps PASS");
