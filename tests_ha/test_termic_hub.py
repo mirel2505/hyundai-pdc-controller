@@ -1162,3 +1162,63 @@ def test_cooling_response_uses_separate_model_and_configured_margin():
     a=simulate({"r":model},[r],latest,[-29]*3,[-19]*3)
     b=simulate({"r":model},[r],latest,[-29]*3,[-21]*3)
     assert a and b and -a["steps"][-1]["rooms"]["r"]["temperature_c"] < -b["steps"][-1]["rooms"]["r"]["temperature_c"]
+
+
+async def test_asymmetric_comfort_limits_atomic_and_persistent(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.thermelyvo_engine.temperature import comfort_bounds,error_within,summarize_room
+    from custom_components.hyundai_controller.thermelyvo_engine.intelligence import stats
+    from custom_components.hyundai_controller.thermelyvo_engine.weekly_report import temperature_stats
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    from custom_components.hyundai_controller.thermelyvo_engine.dashboard_config import apply_action
+    from custom_components.hyundai_controller.portable_configuration import export,prepare
+    import pytest
+    assert comfort_bounds({"comfort_tolerance_c":.7})==(-.7,.7)
+    assert error_within(-1.2,(-1.2,.5)) and error_within(.5,(-1.2,.5))
+    assert not error_within(-1.21,(-1.2,.5)) and not error_within(.51,(-1.2,.5))
+    assert not error_within(.45,(-1.2,.5),.1)
+    def reading(temp):
+        return summarize_room([{"entity_id":"sensor.test","temperature_c":temp}],22,(-1.2,.5))
+    assert reading(20.8)["status"]=="within" and reading(22.6)["status"]=="warm"
+    assert reading(20.7)["status"]=="cold" and reading(20.8)["target_c"]==22
+    assert stats([20.8,22.5,22.6],22,(-1.2,.5))["within"]==2
+    assert temperature_stats({"0":20.8,"300":22.6},0,600,22,(-1.2,.5))["within_observed"]==.5
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"","source_mode":"universal"},options={})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass);view=EntryView(hass,owner.entry_id);seq=0
+    async def call(typ,success=True,**kw):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":typ,"entry_id":view.entry_id,**kw})
+        out=await client.receive_json()
+        assert out["success"] is success,out
+        return out.get("result")
+    async def action(config,kind,payload,success=True):
+        return await call("hyundai_controller_thermelyvo/configuration_action",success,revision=config["revision"],action=kind,payload=payload)
+    cfg=await call("hyundai_controller_thermelyvo/configuration")
+    cfg=await action(cfg,"add_floor",{"name":"Floor"})
+    fid=cfg["topology"]["floors"][0]["id"]
+    for name in ("One","Two"):
+        cfg=await action(cfg,"add_room",{"name":name,"floor_id":fid,"heating_target_c":22,"cooling_target_c":25})
+    ids=[r["id"] for r in cfg["topology"]["rooms"]]
+    stale=cfg
+    cfg=await action(cfg,"comfort_bounds",{"room_ids":ids,"lower_c":-1.2,"upper_c":.5})
+    assert all(comfort_bounds(r)==(-1.2,.5) and r["heating_target_c"]==22 for r in cfg["topology"]["rooms"])
+    await action(stale,"comfort_bounds",{"room_ids":ids,"lower_c":-3,"upper_c":3},False)
+    for lower,upper in [(-3.1,.5),(-1.23,.5),(.1,.5),(-1.2,3.1),(False,.5)]:
+        await action(cfg,"comfort_bounds",{"room_ids":ids,"lower_c":lower,"upper_c":upper},False)
+    await action(cfg,"comfort_bounds",{"room_ids":[ids[0],"missing"],"lower_c":-3,"upper_c":3},False)
+    cfg=await action(cfg,"comfort_bounds",{"room_ids":[ids[0]],"lower_c":-3,"upper_c":3})
+    assert [comfort_bounds(r) for r in cfg["topology"]["rooms"]]==[(-3,3),(-1.2,.5)]
+    restored,_=prepare(hass,cfg["topology"],export(cfg["topology"]),{},cfg["revision"])
+    assert [comfort_bounds(r) for r in restored["rooms"]]==[(-3,3),(-1.2,.5)]
+    from copy import deepcopy
+    before=deepcopy(view.options["topology"])
+    assert await hass.config_entries.async_reload(owner.entry_id)
+    await hass.async_block_till_done()
+    after=await call("hyundai_controller_thermelyvo/configuration")
+    assert after["topology"]==before and after["revision"]==cfg["revision"]
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()
