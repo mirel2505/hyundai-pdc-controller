@@ -688,6 +688,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(child&&child.panelLanguage!==value){child.panelLanguage=value;child.render?.();}
     if(this._hass&&this._panel)this.refresh();
     if(this.page==="source-catalog")this.renderInventoryList();
+    if(["settings","diagnostics"].includes(this.page))this.buildCatalog();
   }
   connectedCallback(){
     if(this.initializedConnection){if(this.page==="thermelyvo")this.openThermelyvo();return;}
@@ -1235,7 +1236,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
         value.onclick=()=>this.moreInfo(id);row.append(name,value);section.append(row);
       }
       if(source.fuel?.billing_kwh_per_unit){const p=document.createElement("p");p.textContent="Tarif: "+source.fuel.tariff+" "+source.fuel.currency+"/"+source.fuel.billing_unit+" · "+(source.fuel.tariff/source.fuel.billing_kwh_per_unit).toFixed(3)+" "+source.fuel.currency+"/kWh combustibil";section.append(p);}
-      if(meta.profile==="midea"&&meta.prefix){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent=this.uiText("Diagnostic Midea · registre disponibile");fold.append(sum);fold.open=this.openSourceDiagnostics?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceDiagnostics??=new Set();if(fold.open)this.openSourceDiagnostics.add(source.id);else this.openSourceDiagnostics.delete(source.id);};const groups=new Map();for(const item of catalog){const id=item.domain+"."+meta.prefix+"_"+item.key,state=this._hass.states[id];if(!state)continue;if(!groups.has(item.group)){const d=document.createElement("details"),title=document.createElement("summary");title.textContent=item.group;d.append(title);groups.set(item.group,d);fold.append(d);}const row=document.createElement("div"),name=document.createElement("span"),value=document.createElement("button");row.className="row";name.textContent=item.title;value.textContent=usable(state.state)?state.state+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:""):"Necunoscut";value.onclick=()=>this.moreInfo(id);row.append(name,value);groups.get(item.group).append(row);}section.append(fold);}
+      if(meta.profile==="midea"&&meta.prefix){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent=this.uiText("Diagnostic Midea · registre disponibile");fold.append(sum);fold.open=this.openSourceDiagnostics?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceDiagnostics??=new Set();if(fold.open)this.openSourceDiagnostics.add(source.id);else this.openSourceDiagnostics.delete(source.id);};const groups=new Map();for(const item of catalog){const id=item.domain+"."+meta.prefix+"_"+item.key,state=this._hass.states[id];if(!state)continue;if(!groups.has(item.group)){const d=document.createElement("details"),title=document.createElement("summary");title.textContent=this.catalogGroup(item);d.append(title);groups.set(item.group,d);fold.append(d);}const row=document.createElement("div"),name=document.createElement("span"),value=document.createElement("button");row.className="row";name.textContent=this.catalogTitle(item);value.textContent=usable(state.state)?state.state+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:""):"Necunoscut";value.onclick=()=>this.moreInfo(id);row.append(name,value);groups.get(item.group).append(row);}section.append(fold);}
       const simultaneous=inv?.heaters?.[source.id];if(simultaneous){const p=document.createElement("p");p.textContent=this.uiText("Rezistență + PDC simultan: ")+(simultaneous.simultaneous===true?"DA":simultaneous.simultaneous===false?"NU":"Necunoscut");section.append(p);}
       const currentTariff=inv?.economics?.tariffs?.[source.id],cost=inv?.economics?.costs?.[source.id];if(currentTariff){const p=document.createElement("p");p.textContent=this.uiText("Tarif electric curent: ")+(Number.isFinite(currentTariff.price)?currentTariff.price.toFixed(4)+" "+currentTariff.currency+"/kWh":"Indisponibil · "+currentTariff.status);section.append(p);}if(cost){const p=document.createElement("p");p.textContent=this.uiText("Cost util scenariu: ")+cost.amount.toFixed(4)+" "+cost.currency+"/kWh termic · performanță declarată";section.append(p);}
       const solarScenario=inv?.economics?.export_scenarios?.[source.id];if(solarScenario){const p=document.createElement("p");p.textContent=this.uiText("Scenariu redirecționare export: ")+solarScenario.difference_per_kwh.toFixed(4)+" "+solarScenario.currency+"/kWh electric față de import, dacă energia exportată ar putea înlocui importul ulterior. Fără comandă sau economie garantată.";section.append(p);}
@@ -1723,6 +1724,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId},bubbles:true,composed:true}));
   }
   catalogId(item){return item.domain+"."+this._panel.config.prefix+"_"+item.key;}
+  catalogTitle(item){return this.uiLanguage==="en"?item.title_en||item.title:item.title;}
+  catalogGroup(item){return this.uiLanguage==="en"?item.group_en||item.group:item.group;}
   buildCatalog(){
     const root=this.$("#groups");
     root.replaceChildren();
@@ -1732,11 +1735,11 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     for(const item of catalog){
       if(item.tab!==this.page || !this._hass.states[this.catalogId(item)])continue;
       if(item.tab==="settings" && this.$("#editable").checked && !item.range)continue;
-      if(search && !normalize([item.title,item.key,item.menu,item.register,item.group].join(" ")).includes(search))continue;
+      if(search && !normalize([item.title,item.title_en,item.key,item.menu,item.register,item.group,item.group_en].join(" ")).includes(search))continue;
       if(!groups.has(item.group)){
         const box=document.createElement("details");
         box.className="surface";box.open=!!search;
-        const summary=document.createElement("summary");summary.textContent=item.group;summary.className="category-summary";box.append(summary);root.append(box);
+        const summary=document.createElement("summary");summary.textContent=this.catalogGroup(item);summary.className="category-summary";box.append(summary);root.append(box);
         if(item.group==="Curbă meteo · încălzire"){
           const line=document.createElement("p");line.className="curve-line";line.id="curve-points";
           box.append(line);
@@ -1745,9 +1748,9 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       }
       const box=groups.get(item.group),row=document.createElement("div");
       row.className="row";
-      const text=document.createElement("span");text.className="item-text";text.textContent=item.title;
+      const text=document.createElement("span");text.className="item-text";text.textContent=this.catalogTitle(item);
       const info=document.createElement("small");
-      info.textContent=[item.menu&&"Meniu "+item.menu,item.register!=null&&"Reg. "+item.register].filter(Boolean).join(" · ");
+      info.textContent=[item.menu&&(this.uiLanguage==="en"?"Menu ":"Meniu ")+item.menu,item.register!=null&&"Reg. "+item.register].filter(Boolean).join(" · ");
       text.append(info);
       const interactive=item.range || this.page==="diagnostics";
       const value=document.createElement(interactive?"button":"span");value.className="reading";

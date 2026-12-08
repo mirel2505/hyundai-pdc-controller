@@ -1,3 +1,15 @@
+# TERMIC_HUB_HANDOFF — checkpoint universal, 2026-12-08
+
+**Acest antet înlocuiește instrucțiunile de continuare din checkpointul vechi de mai jos.** Repository public: fără date private, secrete sau istoricul locuinței.
+
+- Ramură activă: `development/termic-hub-universal`. Citește întâi `docs/UNIVERSAL_ROADMAP.md` și `docs/FINAL-ACCEPTANCE.md`. Main și backupul original rămân neatinse.
+- Ultima beta publicată: [v0.7.0-beta.2](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.7.0-beta.2). Nu confunda cu un release stabil. Ultima stabilă rămâne v0.6.1.
+- Motor ThermelYVO pin RC5 d0c682d0bbc7e274f93ec8e4fccc7840553f349b; toate modificările motorului trebuie să fie reproductibile prin `tools/vendor_thermelyvo.py`. Nu schimba domeniul și entitățile legacy. Două taburi: Surse de căldură și Termoreglare, temă comună.
+- CI complet verde: [48110268738](https://github.com/mirel2505/hyundai-pdc-controller/actions/runs/48110268738) pentru db8c13d0e236696c345cb7d23b85560d9f787324, include prognoză de confort validată condiționată și tarif orar 24h. Modificări ulterioare: localizare configurator 6fb00497929dd3838d10cc0dcb40528bba1d3572 și catalog 208 titluri EN (commitul acestui document). Verifică CI la HEAD, nu presupune succes.
+- Rămân: traducerea tuturor narațiunilor legacy, validarea fizică pe HA, paritatea completă a configurării, modelarea efectului schimbării turului/puterii (prognoza actuală presupune regim neschimbat). Nicio secvențiere autonomă, nicio comandă fără confirmare explicită, nicio publicare stabilă prematură. Beta.2 rămâne separată.
+
+## Checkpoint istoric (nu reprezintă starea curentă)
+
 # TERMIC_HUB_HANDOFF — continuarea proiectului într-un chat nou
 
 Checkpoint: 2026-12-08. Document public, fără date private, tokenuri, adrese sau istoric brut al locuinței. Nu este un release și nu autorizează instalarea sau eliminarea ThermelYVO.

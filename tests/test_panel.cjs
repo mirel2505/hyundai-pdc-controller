@@ -110,3 +110,12 @@ test("user thermal recommendation prioritizes evidence and refuses stale or inco
   assert.match(run({...base,status:"collecting"}).title,/strângem date/);
   assert.equal(run({...base,status:"comfort",rooms:[{temp:22.3,target:22},{temp:21.7,target:22}]}).cold.length,0);
 });
+
+
+test("every Midea catalog item has an English title and group, without changing native identifiers",()=>{
+  const panel=Object.create(HyundaiPanel.prototype);panel.uiLanguage="en";
+  assert.equal(catalog.length,208);assert.equal(new Set(catalog.map(x=>x.domain+"."+x.key)).size,catalog.length);
+  for(const item of catalog){assert.ok(item.title_en&&item.group_en);assert.equal(panel.catalogTitle(item),item.title_en);assert.equal(panel.catalogGroup(item),item.group_en);}
+  assert.equal(panel.catalogTitle(catalog.find(x=>x.key==="water_outlet_temperature")),"Heat pump water outlet temperature (supply)");
+  panel.uiLanguage="ro";assert.equal(panel.catalogTitle(catalog[0]),catalog[0].title);
+});
