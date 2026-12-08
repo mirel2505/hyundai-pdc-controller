@@ -76,7 +76,7 @@ const TERMIC_HUB_THEME = "\n/* Termic Hub / AHS Control shared visual identity. 
 function applyTermicHubTheme(child){
   const root=child.shadowRoot;
   if(!root)throw Error("Interfața ThermelYVO nu are rădăcină nativă.");
-  const normalizeLabels=()=>{const title=root.querySelector(".brand h1");if(title&&title.textContent!=="Termoreglare")title.textContent=this.uiText("Termoreglare");for(const b of root.querySelectorAll(".dashboard-controls button")){if(["Explorează demo","Explore demo"].includes(b.textContent)||b.classList.contains("setup-launch"))b.hidden=true;if(b.textContent==="Simplu")b.textContent=this.uiText("Utilizator");}const version=root.querySelector(".version-label");if(version)version.hidden=true;};
+  const normalizeLabels=()=>{const title=root.querySelector(".brand h1");const titleText=child.panelLanguage==="en"?"Thermal regulation":"Termoreglare";if(title&&title.textContent!==titleText)title.textContent=titleText;for(const b of root.querySelectorAll(".dashboard-controls button")){if(["Explorează demo","Explore demo"].includes(b.textContent)||b.classList.contains("setup-launch"))b.hidden=true;if(b.textContent==="Simplu")b.textContent=child.panelLanguage==="en"?"User":"Utilizator";}const version=root.querySelector(".version-label");if(version)version.hidden=true;};
   const labelObserver=new MutationObserver(normalizeLabels);labelObserver.observe(root,{childList:true,subtree:true});normalizeLabels();
   // Constructable sheets survive every upstream render without changing its DOM.
   if(typeof CSSStyleSheet==="function"&&"adoptedStyleSheets" in root){
@@ -251,15 +251,16 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   changeUiLanguage(value){
     if(!["ro","en"].includes(value)||value===this.uiLanguage)return;
     const editor=this.$("#source-editor");
+    if(this.thermelyvoChild?.confirmDiscard&&!this.thermelyvoChild.confirmDiscard()){this.$("#hub-language").value=this.uiLanguage;return;}
     if(editor?.children.length&&!window.confirm(this.uiLanguage==="en"?"Discard unsaved editor changes?":"Renunți la modificările nesalvate?")){this.$("#hub-language").value=this.uiLanguage;return;}
     if(editor?.children.length)editor.replaceChildren();
     this.uiLanguage=value;this.$("#hub-language").value=value;
     try{localStorage.setItem("termic-hub.language",value);localStorage.setItem("thermelyvo.language",value);}catch(e){}
     this.applyStaticLanguage();
-    const child=this.thermelyvoCurrent?.element||this.shadowRoot.querySelector("#thermelyvo-page [data-thermelyvo]");
+    const child=this.thermelyvoChild;
     if(child){child.panelLanguage=value;child.render?.();}
     if(this._hass&&this._panel)this.refresh();
-    if(this.page==="sources")this.renderInventoryList?.();
+    if(this.page==="source-catalog")this.renderInventoryList();
   }
   connectedCallback(){
     if(this.initializedConnection){if(this.page==="thermelyvo")this.openThermelyvo();return;}

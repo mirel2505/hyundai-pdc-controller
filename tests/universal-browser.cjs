@@ -121,6 +121,14 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await root.getByRole("button",{name:"Verifică importul integral"}).click();await root.getByRole("button",{name:"Arhivează și restaurează"}).waitFor();
  assert.equal(await page.evaluate(()=>window.restoreRequests.length),1);page.once("dialog",d=>d.dismiss());await root.getByRole("button",{name:"Arhivează și restaurează"}).click();assert.equal(await page.evaluate(()=>window.restoreRequests.length),1);
  page.once("dialog",d=>d.accept());await root.getByRole("button",{name:"Arhivează și restaurează"}).click();await page.waitForFunction(()=>window.restoreRequests.length===2);assert.equal(await page.evaluate(()=>window.restoreRequests[1].token),"test-review");
+ await root.locator("#hub-language").selectOption("en");
+ await root.getByRole("button",{name:"Heating sources",exact:true}).waitFor();
+ await root.locator("#source-catalog-back").click();
+ await root.getByText("Equipment commands",{exact:true}).first().waitFor();
+ await page.setViewportSize({width:320,height:850});
+ assert.equal(await root.locator("#source-cards").evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await root.locator("#hub-language").selectOption("ro");
+ await root.getByRole("button",{name:"Surse de căldură",exact:true}).waitFor();
  assert.deepEqual(errors,[]);
  console.log("Universal browser: gas-only, explicit command, PV and four pumps PASS");
  }finally{await browser.close();}
