@@ -167,6 +167,10 @@ class Observations:
             if key!=b["room_key"]:
                 b["room_mixed"]=True
             b["room_last"]=[t,s["room"]]
+            if "room_stamp" in s:
+                if "room_stamp_first" not in b:
+                    b["room_stamp_first"]=s["room_stamp"]
+                b["room_stamp_last"]=s["room_stamp"]
         # Independent cumulative counters. Never bridge telemetry gaps or counter resets.
         if last and 0<t-last["t"]<=150 and last.get("meter_key")==s.get("meter_key"):
             differences={}
@@ -205,10 +209,39 @@ class Observations:
             a,z=b["room_first"],b["room_last"]
             if b["room_mixed"] or not a or not z or z[0]-a[0]<600 or b["samples"]<11 or b["counts"].get("room",0)<11:
                 return None
+            if "room_stamp_first" in b:
+                first,last=b.get("room_stamp_first"),b.get("room_stamp_last")
+                if not finite(first) or not finite(last) or last-first<600:
+                    return None
+                return (z[1]-a[1])*3600/(last-first)
             return (z[1]-a[1])*3600/(z[0]-a[0])
         def similar(phase):
             out=[]
-            for b in near:
+            windows=[]
+            # With slow room sensors, compare non-overlapping hours, not repeated minute values.
+            if "room_stamp" in s:
+                for i in range(0,len(near)-3,4):
+                    group=near[i:i+4]
+                    a,z=group[0],group[-1]
+                    if any(y["t"]-x["t"]!=PERIOD for x,y in zip(group,group[1:])):
+                        continue
+                    if any(b["room_mixed"] or b["room_key"]!=a["room_key"] or b["samples"]<11 or b["counts"].get("room",0)<11 for b in group):
+                        continue
+                    first,last=a.get("room_stamp_first"),z.get("room_stamp_last")
+                    if not finite(first) or not finite(last) or last-first<2700:
+                        continue
+                    merged=dict(a)
+                    for k in ("sums","counts","minutes","regimes"):
+                        total=Counter()
+                        for b in group: total.update(b[k])
+                        merged[k]=dict(total)
+                    merged["samples"]=sum(b["samples"] for b in group)
+                    merged["room_last"]=z["room_last"]
+                    merged["room_stamp_last"]=last
+                    windows.append(merged)
+            else:
+                windows=near
+            for b in windows:
                 v=rate(b)
                 outdoor=b["sums"].get("outside",0)/max(1,b["counts"].get("outside",0))
                 reg=s.get("regime") if phase=="PDC" else s.get("boiler_regime")

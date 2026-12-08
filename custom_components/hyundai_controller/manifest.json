@@ -1,7 +1,7 @@
 {
   "domain": "hyundai_controller",
   "name": "AHS Control",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "config_flow": true,
   "dependencies": [
     "frontend",

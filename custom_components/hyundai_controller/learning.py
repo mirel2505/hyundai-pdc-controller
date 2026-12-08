@@ -1,5 +1,6 @@
 """Read-only local learning sensor; no networking or service calls."""
 from datetime import timedelta
+import logging
 from hashlib import sha256
 from math import isfinite
 from time import time
@@ -14,6 +15,9 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .model import LocalModel
 from .hybrid import HybridModel
 from .observations import Observations
+from .freshness import age_seconds, usable_state, ROOM_MAX, THERMAL_MAX, BOILER_MAX, DYNAMIC_MAX, ENERGY_MAX
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class LearningSensor(SensorEntity):
@@ -28,6 +32,12 @@ class LearningSensor(SensorEntity):
         self.prefix = entry.data["prefix"]
         self.source_options = dict(entry.options)
         self.last_analysis = 0
+        self.ready = False
+        self.restoring = False
+        self.errors = {}
+        self.enabled = entry.options.get("learning", True)
+        self._attr_native_value = "Inițializare" if self.enabled else "Pauză"
+        self._attr_extra_state_attributes = {"learning_enabled":self.enabled}
 
     def eid(self, domain, suffix):
         return f"{domain}.{self.prefix}_{suffix}"
@@ -35,10 +45,7 @@ class LearningSensor(SensorEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.store = Store(self.hass, 1, f"hyundai_controller.{self.entry.entry_id}.learning", private=True)
-        history = await self.store.async_load() or {}
-        self.model = LocalModel(history)
-        self.hybrid = HybridModel(history.get("system"))
-        self.observations = Observations(history.get("observations_v2"))
+        await self.restore_models()
         transitions = [self.eid("binary_sensor", s) for s in (
             "status_bit_1_defrosting","compressor_running","load_output_auxiliary_heat_source")]
         transitions += [self.eid("switch","weather_compensation_zone_1"),self.eid("select","operational_mode"),
@@ -52,20 +59,64 @@ class LearningSensor(SensorEntity):
             ) if eid]
         self.async_on_remove(async_track_state_change_event(self.hass, transitions, self.transition))
         self.async_on_remove(async_track_time_interval(self.hass, self.tick, timedelta(minutes=1)))
-        self.update_model(False)
+        if self.ready and self.enabled:
+            self.update_model(False)
+
+    def failure(self, stage, error):
+        detail=f"{type(error).__name__}: {error}"
+        if self.errors.get(stage)!=detail:
+            _LOGGER.error("AHS Control learning [%s]: %s",stage,detail,exc_info=True)
+        self.errors[stage]=detail
+        self._attr_extra_state_attributes["learning_errors"]=dict(self.errors)
+
+    def recovered(self, stage):
+        self.errors.pop(stage,None)
+        self._attr_extra_state_attributes["learning_errors"]=dict(self.errors)
+
+    async def restore_models(self):
+        if self.ready or self.restoring or not self.enabled:
+            return
+        self.restoring=True
+        try:
+            raw=await self.store.async_load()
+            if raw is not None and not isinstance(raw,dict):
+                raise ValueError("Format istoric necunoscut; fișierul este păstrat.")
+            history=raw if raw is not None else {}
+            for key in ("system","observations_v2"):
+                if key in history and not isinstance(history[key],dict):
+                    raise ValueError("Istoric incompatibil: "+key)
+            self.model=LocalModel(history)
+            self.hybrid=HybridModel(history.get("system"))
+            self.observations=Observations(history.get("observations_v2"))
+            self.ready=True
+            self.recovered("storage_load")
+        except Exception as error:
+            self.failure("storage_load",error)
+            self._attr_native_value="Eroare istoric"
+        finally:
+            self.restoring=False
 
     async def async_will_remove_from_hass(self):
-        await self.store.async_save(self.snapshot())
+        if self.ready and self.enabled and not self.errors:
+            try:
+                await self.store.async_save(self.snapshot())
+            except Exception:
+                _LOGGER.exception("AHS Control: salvare istoric la descărcare eșuată")
         await super().async_will_remove_from_hass()
 
     @callback
     def transition(self, event):
-        self.update_model(False)
-        self.async_write_ha_state()
+        if self.ready and self.enabled:
+            self.update_model(False)
+            self.async_write_ha_state()
 
-    @callback
-    def tick(self, now):
-        self.update_model(True)
+    async def tick(self, now):
+        if not self.enabled:
+            return
+        if not self.ready:
+            await self.restore_models()
+        if self.ready:
+            self.update_model(True)
         self.async_write_ha_state()
 
     def sample(self):
@@ -76,7 +127,7 @@ class LearningSensor(SensorEntity):
             state=read(domain,suffix)
             return state.state if state else None
         def numeric(state, max_age=None, temp=False):
-            if not state or (max_age and now-state.last_reported.timestamp()>max_age):
+            if not usable_state(state,now,max_age):
                 return None
             try:
                 value=float(state.state)
@@ -85,25 +136,26 @@ class LearningSensor(SensorEntity):
                 return value if isfinite(value) else None
             except (TypeError,ValueError,KeyError):
                 return None
-        def sensor(suffix,temp=False):
-            return numeric(read("sensor",suffix),900,temp)
+        def sensor(suffix,temp=False,age=THERMAL_MAX):
+            return numeric(read("sensor",suffix),age,temp)
         flags=[raw("binary_sensor",s) for s in ("compressor_running","status_bit_1_defrosting","load_output_auxiliary_heat_source")]
         outdoor=sensor("outdoor_ambient_temperature",True)
         flow=sensor("water_outlet_temperature",True)
-        water=sensor("water_flow")
-        hz=sensor("compressor_operating_frequency")
+        water=sensor("water_flow",age=DYNAMIC_MAX)
+        hz=sensor("compressor_operating_frequency",age=DYNAMIC_MAX)
         weather=raw("switch","weather_compensation_zone_1")
-        target=(sensor("climate_curve_t1s_calculated_value_1",True) if weather=="on" else
+        target=(numeric(read("sensor","climate_curve_t1s_calculated_value_1"),temp=True) if weather=="on" else
                 numeric(read("number","set_water_temperature_t1s_zone_1"),temp=True) if weather=="off" else None)
         meter=self.source_options.get("meter") or self.eid("sensor","electricity_consumption")
         energy=self.hass.states.get(meter)
-        kwh=numeric(energy)
+        kwh=numeric(energy,ENERGY_MAX)
         factor=({"Wh":0.001,"kWh":1,"MWh":1000}.get(energy.attributes.get("unit_of_measurement")) if energy else None)
         room_values=[]
         contributors=[]
+        room_reports=[]
         for entity in sorted(self.source_options.get("temperatures",{})):
             state=self.hass.states.get(entity)
-            if not state or state.state in ("unknown","unavailable") or now-state.last_reported.timestamp()>7200:
+            if not usable_state(state,now,ROOM_MAX):
                 continue
             if entity.startswith("climate."):
                 try:
@@ -115,6 +167,7 @@ class LearningSensor(SensorEntity):
             if value is not None and isfinite(value):
                 contributors.append(entity)
                 room_values.append(value)
+                room_reports.append(now-age_seconds(state,now))
         key=sha256("|".join([self.prefix,meter,*contributors]).encode()).hexdigest()[:16]
         curve="Manual" if weather=="off" else "Curba "+str(raw("number","weather_compensation_curve_zone_1"))
         if weather=="on" and numeric(read("number","weather_compensation_curve_zone_1"))==9:
@@ -124,7 +177,8 @@ class LearningSensor(SensorEntity):
             compressor=flags[0]=="on",defrost=flags[1]=="on",ahs=flags[2]=="on",
             target=target if target is not None and 5<=target<=70 else None,
             energy=kwh*factor if kwh is not None and factor is not None else None,
-            room=sum(room_values)/len(room_values) if room_values else None)
+            room=sum(room_values)/len(room_values) if room_values else None,
+            room_stamp=min(room_reports) if room_reports else None,room_sources=len(contributors))
 
     def snapshot(self):
         return {**self.model.snapshot(), "system": self.hybrid.snapshot(), "observations_v2": self.observations.snapshot()}
@@ -149,7 +203,7 @@ class LearningSensor(SensorEntity):
         def state(domain, suffix):
             eid = self.boiler_id(root, domain, suffix)
             s = self.hass.states.get(eid) if eid else None
-            if not s or now - s.last_reported.timestamp() > 420 or s.state in ("unknown", "unavailable"):
+            if not usable_state(s,now,BOILER_MAX if domain=="sensor" else None):
                 return None
             return s.state
 
@@ -181,7 +235,7 @@ class LearningSensor(SensorEntity):
         def get(domain,suffix):
             return self.hass.states.get(self.eid(domain,suffix))
         def val(state, kind, age=None):
-            if not state or (age and now-state.last_reported.timestamp()>age):
+            if not usable_state(state,now,age):
                 return None
             try:
                 v=float(state.state)
@@ -200,52 +254,104 @@ class LearningSensor(SensorEntity):
                 return None
         def flag(state):
             return {"on":True,"off":False}.get(state.state) if state else None
-        def temp(suffix,age=900):
+        def temp(suffix,age=THERMAL_MAX):
             return val(get("sensor",suffix),"temperature",age)
         root=self.boiler_root()
         def boiler(domain,suffix):
             eid=self.boiler_id(root,domain,suffix)
             return self.hass.states.get(eid) if eid else None
-        def bt(suffix,age=1800):
+        def bt(suffix,age=BOILER_MAX):
             return val(boiler("sensor",suffix),"temperature",age)
         bw=flag(boiler("switch","automatic_thermoregulation"))
         # Binary flags may remain unchanged for hours. They describe the last reported
         # HA state, not independent proof of a fresh cloud request. Thermal readings
         # retain age checks; unavailable flags are never treated as OFF.
         meter_id=self.source_options.get("meter") or self.eid("sensor","electricity_consumption")
-        manual=val(boiler("number","heating_flow_temperature_1"),"temperature")
+        manual_state=boiler("number","heating_flow_temperature_1")
+        manual=val(manual_state,"temperature")
+        if manual is None and usable_state(manual_state,now) and not manual_state.attributes.get("unit_of_measurement"):
+            try:
+                candidate=float(manual_state.state)
+                manual=candidate if isfinite(candidate) and 5<=candidate<=90 else None
+            except (TypeError,ValueError):
+                pass
         effective=bt("ch_flow_setpoint_temp")
         target=manual if bw is False else effective if bw is True else None
         # A native Ariston CH request is optional; do not infer CH from DHW flame.
         ch=flag(boiler("binary_sensor","ch_heat_request_1"))
         return dict(t=now,key=p["key"],meter_key=meter_id+"|"+str(root),mode=p["mode"],regime=p["curve"],
-            outside=p["outside"],room=p["room"],flow=p["flow"],back=p.get("back"),target=p["target"],hz=p["hz"],water=p["water"],
+            outside=p["outside"],room=p["room"],room_stamp=p["room_stamp"],flow=p["flow"],back=p.get("back"),target=p["target"],hz=p["hz"],water=p["water"],
             compressor=flag(get("binary_sensor","compressor_running")),defrost=flag(get("binary_sensor","status_bit_1_defrosting")),
             ahs=flag(get("binary_sensor","load_output_auxiliary_heat_source")),flame=flag(boiler("binary_sensor","is_flame_on")) if root else False,ch_request=ch,
             boiler_regime=("Manual" if bw is False else "Meteo" if bw is True else None),
             boiler_flow=bt("ch_flow_temp"),boiler_back=bt("ch_return_temp"),boiler_target=target if target is not None and 5<=target<=90 else None,
-            thermal=val(get("sensor","ability_of_hydraulic_module"),"power",900),
-            electric=val(self.hass.states.get(meter_id),"energy",3600),produced=val(get("sensor","power_output"),"energy",3600),
-            gas=val(boiler("sensor","central_heating_gas_consumption"),"energy",3600),
-            boiler_electric=val(boiler("sensor","central_heating_electricity_consumption"),"energy",3600))
+            thermal=val(get("sensor","ability_of_hydraulic_module"),"power",DYNAMIC_MAX),
+            electric=val(self.hass.states.get(meter_id),"energy",ENERGY_MAX),produced=val(get("sensor","power_output"),"energy",ENERGY_MAX),
+            gas=val(boiler("sensor","central_heating_gas_consumption"),"energy",ENERGY_MAX),
+            boiler_electric=val(boiler("sensor","central_heating_electricity_consumption"),"energy",ENERGY_MAX))
+
+    def signal_diagnostics(self,sample):
+        now=sample["t"]
+        signals={}
+        for key,domain,suffix,limit in (
+            ("outside","sensor","outdoor_ambient_temperature",THERMAL_MAX),
+            ("flow","sensor","water_outlet_temperature",THERMAL_MAX),
+            ("back","sensor","water_inlet_temperature",THERMAL_MAX),
+            ("water","sensor","water_flow",DYNAMIC_MAX),
+            ("hz","sensor","compressor_operating_frequency",DYNAMIC_MAX),
+        ):
+            state=self.hass.states.get(self.eid(domain,suffix))
+            age=age_seconds(state,now)
+            signals[key]={"age_seconds":round(age) if age is not None else None,"limit_seconds":limit,
+                          "valid":sample.get(key) is not None}
+        signals["room"]={"age_seconds":round(now-sample["room_stamp"]) if sample["room_stamp"] is not None else None,
+                         "limit_seconds":ROOM_MAX,"valid":sample["room"] is not None,
+                         "sources":sample["room_sources"],"configured":len(self.source_options.get("temperatures",{}))}
+        return signals
 
     @callback
-    def update_model(self, minute):
-        sample=self.sample()
-        self.model.observe(sample,minute,self.source_options.get("comfort",22.0))
-        system = self.system_sample(sample)
-        self.hybrid.observe(system, minute)
-        observed=self.observation_sample(sample)
-        self.observations.observe(observed,minute)
-        self._attr_native_value = "Observare" if sample["valid"] else "Date incomplete"
-        self._attr_extra_state_attributes = {
-            **(getattr(self, "_attr_extra_state_attributes", None) or {}),
-            "last_sample": int(sample["t"]),
-        }
-        if not minute or sample["t"]-self.last_analysis>=295:
+    def update_model(self,minute):
+        attrs=self._attr_extra_state_attributes
+        attrs["last_attempt"]=int(time())
+        try:
+            sample=self.sample()
+            attrs["last_sample"]=int(sample["t"])
+            attrs["signals"]=self.signal_diagnostics(sample)
+            self.recovered("sample")
+        except Exception as error:
+            self.failure("sample",error)
+            self._attr_native_value="Eroare citire"
+            return
+        comfort=self.source_options.get("comfort",22.0)
+        analyze=not minute or sample["t"]-self.last_analysis>=295 or bool(self.errors)
+        if analyze:
             self.last_analysis=sample["t"]
-            self._attr_extra_state_attributes.update({"insights":self.model.insights(sample,self.source_options.get("comfort",22.0)),
-                                               "trend": list(self.model.trend)})
-            self._attr_extra_state_attributes["system_insights"] = self.hybrid.insights(system)
-            self._attr_extra_state_attributes["observations"] = self.observations.report(observed,self.source_options.get("comfort",22.0),len(self.model.cycles))
-            self.store.async_delay_save(self.snapshot,10)
+        for stage in ("legacy","hybrid","observations"):
+            try:
+                if stage=="legacy":
+                    self.model.observe(sample,minute,comfort)
+                    if analyze:
+                        attrs["insights"]=self.model.insights(sample,comfort)
+                        attrs["trend"]=list(self.model.trend)
+                elif stage=="hybrid":
+                    system=self.system_sample(sample)
+                    self.hybrid.observe(system,minute)
+                    if analyze:
+                        attrs["system_insights"]=self.hybrid.insights(system)
+                else:
+                    observed=self.observation_sample(sample)
+                    self.observations.observe(observed,minute)
+                    if analyze:
+                        attrs["observations"]=self.observations.report(observed,comfort,len(self.model.cycles))
+                self.recovered(stage)
+            except Exception as error:
+                self.failure(stage,error)
+        if not (set(self.errors)-{"storage_save"}) and analyze:
+            try:
+                self.store.async_delay_save(self.snapshot,10)
+                self.recovered("storage_save")
+            except Exception as error:
+                self.failure("storage_save",error)
+        self._attr_native_value=("Observare parțială" if self.errors else
+                                 "Observare" if sample["valid"] else "Date incomplete")
+        attrs["learning_enabled"]=True
