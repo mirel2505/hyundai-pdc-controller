@@ -29,6 +29,10 @@ def build(upstream):
     shutil.copytree(source, TARGET, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copy2(upstream / "LICENSE", TARGET / "LICENSE")
     shutil.copy2(ROOT / "tools/embedded_entry.py", TARGET / "embedded_entry.py")
+    shutil.copy2(ROOT / "tools/unified_options.py", TARGET / "unified_options.py")
+    shutil.copy2(ROOT / "tools/advanced_config.py", TARGET / "advanced_config.py")
+    shutil.copy2(ROOT / "LICENSE", TARGET.parent / "LICENSE")
+    shutil.copy2(ROOT / "NOTICE.md", TARGET.parent / "NOTICE.md")
     # Keep all pure calculations, history, stores and frontend. Isolate HA
     # runtime and WebSocket namespace; the original integration may coexist.
     path = TARGET / "const.py"
@@ -49,8 +53,75 @@ def build(upstream):
     start = text.index("@callback\ndef async_remove")
     text = text[:start] + '@callback\ndef async_remove(hass):\n    """No separate sidebar panel to remove."""\n    return None\n'
     path.write_text(text)
+    path = TARGET / "options_flow.py"
+    text = path.read_text()
+    text = replace(text, "from .const import DOMAIN, OPERATING_MODES, CIRCUIT_CONTROLS",
+                   "from .const import DOMAIN, OPERATING_MODES, CIRCUIT_CONTROLS\nfrom .embedded_entry import update_options", count=1)
+    text = replace(text, "self.config_entry", "self.thermal_entry")
+    text = replace(text, "self.hass.config_entries.async_update_entry(", "update_options(self.hass, ")
+    start = text.index("                    # Runtime monitors capture configuration at startup.")
+    stop = text.index("                return True", start)
+    # The embedded runtime reads current options; native edits must not reload AHS.
+    text = text[:start] + "                    # Embedded monitors use the live entry facade.\n" + text[stop:]
+    path.write_text(text)
+    path = TARGET / "dashboard_config.py"
+    text = path.read_text()
+    text = replace(text, "from .topology import TopologyError, add_item, empty_topology",
+                   "from .topology import TopologyError, add_item, empty_topology\nfrom . import advanced_config", count=1)
+    text = replace(text, '"source_entities": source_entities(hass),',
+                   '"source_entities": source_entities(hass), "advanced_entities": advanced_config.candidates(hass),', count=1)
+    text = replace(text, '    data = deepcopy(topology)\n    if action == "advanced_context":',
+                   '    if action in advanced_config.EXTRA_ACTIONS:\n        return advanced_config.apply(hass, topology, action, p)\n    data = deepcopy(topology)\n    if action == "advanced_context":', count=1)
+    path.write_text(text)
+    # Prefix native step translations; retain all original error/selector text.
+    import json
+    for parent_file in [TARGET.parent / "strings.json", *sorted((TARGET.parent / "translations").glob("*.json"))]:
+        original_file = TARGET / parent_file.relative_to(TARGET.parent)
+        if not original_file.exists():
+            continue
+        host = json.loads(parent_file.read_text())
+        original = json.loads(original_file.read_text())
+        ro = parent_file.name == "ro.json"
+        opts = host.setdefault("options", {})
+        original_opts = original["options"]
+        steps = opts.setdefault("step", {})
+        for key, value in original_opts["step"].items():
+            value = dict(value)
+            if "menu_options" in value:
+                value["menu_options"] = {"thermelyvo_native_" + k: v for k, v in value["menu_options"].items()}
+            steps["thermelyvo_native_" + key] = value
+        steps["init"].setdefault("menu_options", {})["thermelyvo_native"] = "ThermelYVO · configurare avansată" if ro else "ThermelYVO · advanced configuration"
+        for section in ("error", "abort"):
+            for key, value in original_opts.get(section, {}).items():
+                opts.setdefault(section, {}).setdefault(key, value)
+        opts.setdefault("abort", {}).update({
+            "thermelyvo_saved": "Configurare ThermelYVO salvată." if ro else "ThermelYVO configuration saved.",
+            "thermelyvo_unavailable": "Motorul ThermelYVO intern nu este activ." if ro else "Embedded ThermelYVO is not active."})
+        for key, value in original.get("selector", {}).items():
+            host.setdefault("selector", {}).setdefault(key, value)
+        host["title"] = "Termic Hub"
+        parent_file.write_text(json.dumps(host, ensure_ascii=False, indent=2) + "\n")
     path = TARGET / "frontend/panel.js"
     text = path.read_text()
+    text = replace(text, "  renderSetup(main) {", (ROOT / "tools/advanced_ui.js").read_text() + "\n  renderSetup(main) {", count=1)
+    text = replace(text, "row.append(this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room));",
+                   "row.append(this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));", count=1)
+    text = replace(text, "row.append(diagram);\n        for(const c of circuits){",
+                   "row.append(diagram,this.advancedTelemetry('manifolds',m,t,d));\n        for(const c of circuits){", count=1)
+    text = replace(text, '          this.setupRemove(row,"circuits",c.id,this.t("Circuit ","Loop ")+c.position);',
+                   """          const details=this.node("details",undefined,"remove-confirm");
+          details.append(this.node("summary",this.t("Date circuit","Loop details")));
+          const cf=this.setupForm(details,this.t("Salvează datele circuitului","Save loop details"),()=>this.setupAction("advanced_circuit",{id:c.id,name:cn.value,position:Number(cp.value),length_m:cl.value===""?null:Number(cl.value)}));
+          const cn=this.setupField(cf.form,this.t("Nume","Name"),"text",c.name);cn.required=true;
+          const cp=this.setupField(cf.form,this.t("Poziție","Position"),"number",c.position);cp.required=true;cp.min=1;cp.step=1;
+          const cl=this.setupField(cf.form,this.t("Lungime (m)","Length (m)"),"number",c.length_m??"");cl.min=0.01;
+          cf.finish();row.append(details);
+          this.setupRemove(row,"circuits",c.id,this.t("Circuit ","Loop ")+c.position);""", count=1)
+    text = replace(text, '        this.setupRemove(row,"sources",source.id,source.name);section.append(row);',
+                   '        row.append(this.advancedEconomics(source,d));\n        this.setupRemove(row,"sources",source.id,source.name);section.append(row);', count=1)
+    text = replace(text, 'zf.finish();section.append(row);', 'zf.finish();row.append(this.advancedHybrid(zone));section.append(row);', count=1)
+    text = replace(text, 'const advanced=this.node("a",this.t("Setări avansate / Expert în Home Assistant","Advanced / Expert settings in Home Assistant"),"action");advanced.href="/config/integrations";box.append(advanced);',
+                   'const advanced=this.node("p",this.t("Toate formularele native sunt disponibile și în Configure → Termic Hub → ThermelYVO · configurare avansată.","All native forms are also available in Configure → Termic Hub → ThermelYVO · advanced configuration."),"muted");box.append(advanced);', count=1)
     text = replace(text, "irpat_efficiency/", "hyundai_controller_thermelyvo/")
     text = replace(text, '"irpat-efficiency-panel"', '"termic-hub-thermelyvo-panel"')
     path.write_text(text)
@@ -60,7 +131,7 @@ def build(upstream):
         "# ThermelYVO embedded source\n\n"
         "Source: https://github.com/mirel2505/irpat-efficiency/tree/" + PIN +
         "\n\nGPL-3.0; original license included. Termic Hub adapts only the entry facade, "
-        "runtime/API namespace, static path and custom-element identity.\n")
+        "runtime/API namespace, static path, custom-element identity, native options and advanced graphical configuration.\n")
     print("Bundled", len(list(TARGET.rglob("*.py"))), "Python files, pinned", PIN)
 
 

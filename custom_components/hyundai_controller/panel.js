@@ -715,15 +715,15 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       if(this.thermelyvoToken!==token||this.page!=="thermelyvo"||!this.isConnected)return;
       const provider=thermelyvoProvider(info);
       if(!provider){
-        const messages={migration_ready:"ThermelYVO separat este oprit. Poți copia configurația și istoricul în motorul Termic Hub după un backup HA.",fresh_ready:"Nu există o instalare ThermelYVO de migrat. Poți crea o configurație nouă.",conflict:"Există o migrare salvată, dar motorul separat nu este oprit sau motorul intern nu a pornit. Verifică starea înainte de continuare.",missing:"Motorul ThermelYVO nu este disponibil. Controlul surselor rămâne funcțional.",unsupported:"Versiunea ThermelYVO separată nu a fost validată pentru acest candidat."};
+        const messages={retry_ready:"Configurația este copiată, dar motorul nu a pornit. Poți reîncerca pornirea fără recopiere.",migration_ready:"ThermelYVO separat este oprit. Poți copia configurația și istoricul în motorul Termic Hub după un backup HA.",fresh_ready:"Nu există o instalare ThermelYVO de migrat. Poți crea o configurație nouă.",conflict:"Există o migrare salvată, dar motorul separat nu este oprit sau motorul intern nu a pornit. Verifică starea înainte de continuare.",missing:"Motorul ThermelYVO nu este disponibil. Controlul surselor rămâne funcțional.",unsupported:"Versiunea ThermelYVO separată nu a fost validată pentru acest candidat."};
         show(messages[info?.mode]||"Motorul ThermelYVO nu este disponibil.",()=>this.openThermelyvo());
-        if(["migration_ready","fresh_ready"].includes(info?.mode)){
-          const button=document.createElement("button");button.type="button";button.textContent=info.mode==="migration_ready"?"Copiază configurația și istoricul":"Creează configurație ThermelYVO";
+        if(["migration_ready","fresh_ready","retry_ready"].includes(info?.mode)){
+          const button=document.createElement("button");button.type="button";button.textContent=info.mode==="migration_ready"?"Copiază configurația și istoricul":info.mode==="retry_ready"?"Repornește motorul intern":"Creează configurație ThermelYVO";
           button.onclick=async()=>{
-            if(!window.confirm(info.mode==="migration_ready"?"Confirmi că ai făcut un backup HA complet, ai dezactivat integrarea ThermelYVO separată și dorești copierea datelor fără ștergerea originalelor?":"Confirmi crearea unei configurații noi, fără istoric?"))return;
+            if(!window.confirm(info.mode==="retry_ready"?"Confirmi reîncercarea pornirii motorului intern?":info.mode==="migration_ready"?"Confirmi că ai făcut un backup HA complet, ai dezactivat integrarea ThermelYVO separată și dorești copierea datelor fără ștergerea originalelor?":"Confirmi crearea unei configurații noi, fără istoric?"))return;
             button.disabled=true;
             try{
-              await this._hass.callWS({type:"hyundai_controller/thermelyvo_initialize",entry_id:owner,action:info.mode==="migration_ready"?"migrate":"fresh",confirmed:true});
+              await this._hass.callWS({type:"hyundai_controller/thermelyvo_initialize",entry_id:owner,action:info.mode==="migration_ready"?"migrate":info.mode==="retry_ready"?"retry":"fresh",confirmed:true});
               if(this.page==="thermelyvo")await this.openThermelyvo();
             }catch(e){if(this.page==="thermelyvo")show("Operația nu a fost confirmată: "+(e.message||"eroare")+". Datele originale nu sunt șterse.",()=>this.openThermelyvo());}
             finally{button.disabled=false;}

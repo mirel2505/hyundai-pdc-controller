@@ -121,3 +121,86 @@ async def test_real_legacy_to_embedded_then_remove_legacy(hass, hass_ws_client, 
     assert final["profiles"] == after["profiles"]
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_native_advanced_options_preserve_host_entry(hass, hass_ws_client, enable_custom_integrations):
+    from homeassistant.data_entry_flow import FlowResultType
+    owner = MockConfigEntry(domain="hyundai_controller", title="Termic Hub",
+                            data={"prefix":"test"}, options={"learning":False,"temperatures":{},"pump_name":"Test pump"})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    await bridge.initialize(hass, owner, "fresh")
+    manager = hass.config_entries.options
+    result = await manager.async_init(owner.entry_id)
+    fid = result["flow_id"]
+    assert "thermelyvo_native" in result["menu_options"]
+    result = await manager.async_configure(fid, {"next_step_id":"thermelyvo_native"})
+    assert result["step_id"] == "thermelyvo_native_init"
+    result = await manager.async_configure(fid, {"next_step_id":"thermelyvo_native_all_actions"})
+    assert "thermelyvo_native_floor" in result["menu_options"]
+    assert "thermelyvo_native_beta_reset" not in result["menu_options"]
+    result = await manager.async_configure(fid, {"next_step_id":"thermelyvo_native_floor"})
+    assert result["step_id"] in ("thermelyvo_native_floor", "thermelyvo_native_floor_custom")
+    if result["step_id"] == "thermelyvo_native_floor":
+        # Native selector may present registry versus manual option.
+        if result["type"] is FlowResultType.MENU:
+            result = await manager.async_configure(fid, {"next_step_id":"thermelyvo_native_floor_custom"})
+    result = await manager.async_configure(fid, {"name":"Advanced floor"})
+    assert result["type"] is FlowResultType.MENU, result
+    assert owner.options[bridge.OPTION]["options"]["topology"]["floors"][0]["name"] == "Advanced floor"
+    assert owner.options["pump_name"] == "Test pump"
+    assert owner.state is ConfigEntryState.LOADED
+    result = await manager.async_configure(fid, {"next_step_id":"thermelyvo_native_save"})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "thermelyvo_saved"
+    assert owner.state is ConfigEntryState.LOADED
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_advanced_graphical_configuration_and_permissions(hass, hass_ws_client, enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.dashboard_config import revision
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.thermelyvo_engine.advanced_config import apply
+    topology, floor = add_item(empty_topology(),"floors","Floor")
+    topology, zone = add_item(topology,"zones","Zone")
+    topology, room = add_item(topology,"rooms","Room",floor_id=floor,heating_target_c=22)
+    topology, manifold = add_item(topology,"manifolds","Manifold",floor_id=floor,zone_id=zone)
+    topology, circuit = add_item(topology,"circuits","Loop",manifold_id=manifold,room_id=room,position=1)
+    topology, pump = add_item(topology,"sources","Pump",source_type="heat_pump",zone_ids=[zone])
+    topology, gas = add_item(topology,"sources","Gas",source_type="gas",zone_ids=[zone])
+    hass.states.async_set("sensor.humidity_test","50",{"unit_of_measurement":"%"})
+    hass.states.async_set("sensor.flow_test","1.2",{"unit_of_measurement":"m³/h"})
+    owner = MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"test"},
+        options={"learning":False,"temperatures":{},"thermelyvo_embedded":{
+        "source_entry_id":"abc123","title":"Home","data":{},"options":{"topology":topology},"transferred":[],"missing":[]}})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    assert bridge.status(hass,owner)["mode"] == "embedded"
+    client = await hass_ws_client(hass)
+    seq = 0
+    async def action(name,payload,success=True):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":"hyundai_controller_thermelyvo/configuration_action",
+        "entry_id":"abc123","revision":revision(EntryView(hass,owner.entry_id)),"action":name,"payload":payload})
+        response=await client.receive_json()
+        assert response["success"] is success,response
+        return response.get("result")
+    await action("advanced_telemetry",{"group":"rooms","id":room,"bindings":{"humidity":"sensor.humidity_test"}})
+    await action("advanced_telemetry",{"group":"manifolds","id":manifold,"bindings":{"flow":"sensor.flow_test"}})
+    await action("advanced_telemetry",{"group":"rooms","id":room,"bindings":{"humidity":"sensor.flow_test"}},False)
+    await action("advanced_cop",{"id":pump,"cop":3.4})
+    await action("advanced_fuel",{"id":gas,"fields":{"kind":"lpg","basis":"LHV","billing_unit":"L","tariff":4.65,"fuel_currency":"RON","billing_kwh_per_unit":6.5,"efficiency_percent":95,"auxiliary_kwh_per_heat_kwh":0}})
+    await action("advanced_hybrid",{"id":zone,"strategy":"alternate","threshold_c":-5})
+    result=await action("advanced_circuit",{"id":circuit,"name":"Loop","position":1,"length_m":90})
+    assert result["topology"]["circuits"][0]["id"]==circuit
+    assert result["topology"]["circuits"][0]["length_m"]==90
+    assert result["topology"]["sources"][0]["scenario_cop"]==3.4
+    assert result["topology"]["sources"][1]["fuel"]["kind"]=="lpg"
+    assert result["topology"]["zones"][0]["source_strategy"]=="alternate"
+    assert owner.options["learning"] is False
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()

@@ -124,6 +124,8 @@ def status(hass, owner):
         if not old_active(hass) and info["source_entry_id"] in data.get("active_entries", set()):
             return dict(mode="embedded", asset=data.get("panel_asset_url"),
                         tag="termic-hub-thermelyvo-panel", version=data.get("integration_version"))
+        if not old_active(hass) and all(stopped(e) for e in old_entries(hass)):
+            return dict(mode="retry_ready")
         return dict(mode="conflict")
     legacy = hass.data.get(LEGACY, {})
     if old_active(hass):
@@ -178,6 +180,12 @@ async def initialize(hass, owner, action):
     # Global transfer lock prevents two config entries racing for one source.
     transfer_lock = runtime(hass).setdefault("transfer_lock", asyncio.Lock())
     async with transfer_lock, lock(hass, owner):
+        if action == "retry":
+            if OPTION not in owner.options:
+                raise ValueError("No previous transfer")
+            await _start(hass, owner)
+            info = owner.options[OPTION]
+            return {"mode": "embedded", "transferred": info["transferred"], "missing": info["missing"]}
         if OPTION in owner.options:
             raise ValueError("Embedded installation already configured")
         if not available():
@@ -226,7 +234,7 @@ def ws_status(hass, connection, msg):
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/thermelyvo_initialize",
                                   vol.Required("entry_id"): str,
-                                  vol.Required("action"): vol.In(("migrate", "fresh")),
+                                  vol.Required("action"): vol.In(("migrate", "fresh", "retry")),
                                   vol.Required("confirmed"): vol.In((True,))})
 @websocket_api.require_admin
 @websocket_api.async_response

@@ -20,3 +20,10 @@ Schimbarea cerinței: Termic Hub trebuie să poată funcționa după eliminarea 
 Ramură development/termic-hub, nu main și nu ramura de producție. Workflow candidat generează motorul și pachetul offline, testează Chromium cu frontend real și Core. Fără release automat. Nu modifica instalația reală până la verificare. Testele trebuie confirmate; migrarea pe datele reale, backupul și echivalența completă a funcțiilor nu sunt demonstrate încă.
 
 Test de migrare pe HA Core cu integrarea RC5 reală, încărcată doar în mediul CI: se salvează jurnal și profil, se dezactivează vechiul entry, se copiază, se verifică datele și se șterge exclusiv entry-ul sintetic înainte de reload Termic Hub. Nu este test pe datele utilizatorului. Migrarea reală nu este autorizată de acest test.
+
+## Paritate configurare avansată și licență
+- Termic Hub GPL-3.0-only, LICENSE și NOTICE incluse în pachet; notificările originale ThermelYVO păstrate.
+- Formularele native originale de configurare sunt reutilizate în Configure → Termic Hub → ThermelYVO · configurare avansată. Prefixe de pași și traduceri separate; opțiunile sunt scrise numai în zona ThermelYVO a config entry-ului; nu se reîncarcă sursele de căldură la editare. Resetul beta (funcție de dezvoltare, nu de exploatare) nu este expus, pentru a proteja istoricul.
+- Editor grafic suplimentar: umiditate/suprafețe, senzori distribuitoare, lungime/poziție circuit, COP scenariu, combustibil/randament/conversii și strategie hibridă declarată. Validatoare originale, fără comenzi de echipament. Teste HA Core pentru configurare și migrare.
+- Posibilitate de reîncercare a pornirii interne după copierea datelor; fără recopiere sau ștergere.
+- Licența a fost declarată la solicitarea titularului, sub rezerva drepturilor asupra contribuțiilor terților. Testele și migrarea reală trebuie validate înainte de release.

@@ -32,6 +32,10 @@ class HyundaiControllerFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
+        from .thermelyvo_bridge import available
+        if available():
+            from .thermelyvo_engine.unified_options import make_options
+            return make_options(SourceOptions)()
         return SourceOptions()
 
     async def async_step_user(self, user_input=None):
@@ -70,6 +74,8 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
         steps = ["pump", "meter", "temperature", "learning", "thermal_power"]
         if self.config_entry.options.get("temperatures"):
             steps.extend(["rename", "remove", "room_thermal", "thermal_revision"])
+        if self.config_entry.options.get("thermelyvo_embedded") and hasattr(self, "async_step_thermelyvo_native"):
+            steps.append("thermelyvo_native")
         return self.async_show_menu(step_id="init", menu_options=steps)
 
     async def async_step_pump(self, user_input=None):

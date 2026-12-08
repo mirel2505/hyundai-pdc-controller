@@ -44,3 +44,7 @@ node tests/mobile.cjs
 ```
 
 CI folosește entități și comenzi simulate; succesul testelor nu demonstrează funcționarea instalației reale. Publicarea este condiționată de testele Python, JS și Chromium. Pentru dezvoltare pornește de la [PROJECT_STATE.md](PROJECT_STATE.md), nu de la documentația istorică.
+
+## Licență
+
+Codul Termic Hub este licențiat GPL-3.0-only; vezi [LICENSE](LICENSE) și [NOTICE.md](NOTICE.md). Ramura de dezvoltare Termic Hub este `development/termic-hub`; ultima versiune publicată rămâne cea indicată mai sus. Vezi [TERMIC_HUB_MIGRATION.md](TERMIC_HUB_MIGRATION.md).
