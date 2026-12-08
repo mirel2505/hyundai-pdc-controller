@@ -568,3 +568,34 @@ async def test_heater_activity_and_declared_cascade_strategy(hass):
     assert signal(hass,t,t["sources"][0],dt_util.utcnow().timestamp())[1] is True
     t=apply(hass,t,{"name":"PDC","source_type":"heat_pump","cascade_group":"A","cascade_role":"leader","cascade_strategy":"alternate"})
     assert t["sources"][-1]["hub_source"]["cascade_strategy"]=="alternate"
+
+
+async def test_current_tariffs_and_zone_scenarios(hass):
+    from datetime import datetime, timezone, timedelta
+    import pytest
+    from homeassistant.util import dt as dt_util
+    from custom_components.hyundai_controller.source_inventory import apply
+    from custom_components.hyundai_controller.tariff_scenarios import current, overview
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology, add_item
+    hass.config.time_zone="Europe/Bucharest"
+    t,zone=add_item(empty_topology(),"zones","Test zone")
+    t=apply(hass,t,{"name":"PDC","source_type":"heat_pump","zone_ids":[zone],"scenario_cop":3,
+        "tariff_plan":{"mode":"day_night","currency":"RON","day_start":"07:00","night_start":"23:00","day_price":1.2,"night_price":.6}})
+    hp=t["sources"][0]
+    assert hp["tariff"] is None
+    assert current(hass,hp,datetime(2026,12,8,6,tzinfo=timezone.utc))["price"]==1.2
+    assert current(hass,hp,datetime(2026,12,8,0,tzinfo=timezone.utc))["price"]==.6
+    hass.states.async_set("sensor.test_spot_price","900",{"unit_of_measurement":"RON/MWh"})
+    t=apply(hass,t,{"name":"Electric","source_type":"electric","zone_ids":[zone],"scenario_cop":1,
+        "tariff_plan":{"mode":"dynamic","currency":"RON","entity_id":"sensor.test_spot_price"}})
+    electric=t["sources"][1]
+    assert current(hass,electric)["price"]==pytest.approx(.9)
+    assert current(hass,electric,dt_util.utcnow()+timedelta(minutes=20))["status"]=="stale"
+    result=overview(hass,t)
+    assert result["comparisons"][0]["sources"][0]["id"]==hp["id"]
+    assert current(hass,{**electric,"tariff":1})["status"]=="conflicting_fixed_tariff"
+    hass.states.async_set("sensor.test_spot_price","-100",{"unit_of_measurement":"RON/MWh"})
+    assert current(hass,electric)["price"]==pytest.approx(-.1)
+    assert electric["id"] not in overview(hass,t)["costs"]
+    with pytest.raises(ValueError,match="invalid_price_unit"):
+        apply(hass,t,{"name":"Invalid","source_type":"electric","tariff_plan":{"mode":"dynamic","currency":"EUR","entity_id":"sensor.test_spot_price"}})

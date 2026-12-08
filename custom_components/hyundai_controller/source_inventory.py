@@ -20,7 +20,8 @@ from .thermelyvo_engine.topology_remove import remove_item
 from .source_control import describe, validate_mapping, control_entities
 from .source_observations import overview as source_overview
 from .thermelyvo_engine.operation_mode import configure_mode
-from . import installation_devices
+from . import installation_devices, tariff_scenarios
+from .thermelyvo_engine.fuel_economics import configure_electric_scenario
 
 KEY = "hub_source"
 TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "hybrid", "other", "unintegrated")
@@ -187,6 +188,7 @@ def snapshot(hass, entry):
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
             "registry_devices":registry_devices(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
+            "economics":tariff_scenarios.overview(hass,t),
             **source_overview(hass,entry,t)}
 
 
@@ -307,6 +309,10 @@ def apply(hass, topology, payload):
         if args["billing_unit"] not in (("kWh",) if args["kind"]=="natural_gas" else ("L","kg")):
             raise ValueError("invalid_fuel_unit")
         t=configure_fuel(t,sid,**args)
+    if "tariff_plan" in payload:
+        t=tariff_scenarios.configure(hass,t,sid,payload["tariff_plan"])
+    if "scenario_cop" in payload:
+        t=configure_electric_scenario(t,sid,payload["scenario_cop"])
     return t
 
 
