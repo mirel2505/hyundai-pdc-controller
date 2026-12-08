@@ -9,7 +9,7 @@ from statistics import mean
 from .calculations import balancing_capability
 from .adjustment_effect import latest_effect, apply_effect_guard
 from .adjustment_memory import effect_token, enrich_effect, learning_summary
-from .curve_gate import gate, coupled_zones
+from .curve_gate import gate, coupled_zones, floor_compatible
 from .weather_history import daily_observations
 from .flow_observations import intervention_events
 from .thermal_balance import analyze_zone
@@ -77,7 +77,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
             row["earliest_review_at"] = ready
             row["elapsed_hours"] = max(0, (now-last)/3600)
             row["remaining_hours"] = max(0, (ready-now)/3600)
-        if balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":
+        if not floor_compatible(topology,zid) or balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":
             row["status"] = "configure_operation"
             continue
         circuits = [c for c in topology["circuits"] if mids.get(c["manifold_id"]) == zid]

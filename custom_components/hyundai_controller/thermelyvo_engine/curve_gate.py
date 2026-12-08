@@ -27,9 +27,20 @@ def coupled_zones(topology, zone_id):
         group = expanded
 
 
+def floor_compatible(topology, zone_id):
+    """Only legacy/declared hydronic floor circuits can use the existing floor algorithm."""
+    zones=coupled_zones(topology,zone_id)
+    mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
+    room_ids={c.get("room_id") for c in topology["circuits"] if mids.get(c["manifold_id"]) in zones}
+    return all(not r.get("hub_emitters") or set(r["hub_emitters"])=={"floor_water"}
+               for r in topology["rooms"] if r["id"] in room_ids or (valid(r.get("heating_target_c")) and not any(c.get("room_id")==r["id"] for c in topology["circuits"])))
+
+
 def group_inputs(topology, zone_id, journal):
     """Return complete room membership and latest intervention for a source group."""
     zones = coupled_zones(topology, zone_id)
+    if not floor_compatible(topology,zone_id):
+        return None,None
     if not zones or any(balancing_capability(z["operating_mode"], z["circuit_control"]) == "monitor_only"
                         for z in topology["zones"] if z["id"] in zones):
         return None, None

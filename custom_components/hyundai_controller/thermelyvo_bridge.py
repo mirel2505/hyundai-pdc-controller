@@ -303,6 +303,9 @@ async def reset_configuration(hass, owner, mode):
                     if x["group"] == "sources" and x["owner_id"] in retained]
                 if not kept:
                     options["topology"].pop("telemetry", None)
+                # Preserve equipment inventory, detach old room/zone references.
+                if old_topology.get("hub_devices"):
+                    options["topology"]["hub_devices"]=[{**deepcopy(d),"zone_id":None,"room_id":None,"source_id":d.get("source_id") if d.get("source_id") in retained else None} for d in old_topology["hub_devices"]]
                 info = {**previous, "data": {}, "options": options, "archives": archives}
                 hass.config_entries.async_update_entry(owner, options={**owner.options, OPTION: info})
                 committed = True

@@ -1,3 +1,12 @@
+  emitterConfiguration(room) {
+    const box=this.node("details",undefined,"remove-confirm");box.append(this.node("summary",this.t("Terminale termice","Heat emitters")));
+    const checks={};const f=this.setupForm(box,this.t("Salvează terminalele","Save emitters"),()=>this.setupAction("advanced_emitters",{id:room.id,emitters:Object.keys(checks).filter(k=>checks[k].checked)}));
+    for(const [k,ro,en] of [["floor_water","Pardoseală cu apă","Hydronic floor"],["radiator","Calorifere","Radiators"],["fan_coil","Ventiloconvectoare","Fan coils"],["wall_radiant","Pereți radianți","Radiant walls"],["ceiling_radiant","Tavan radiant","Radiant ceiling"],["floor_electric","Pardoseală electrică","Electric floor"],["other","Alt tip","Other"]]){
+      const label=this.node("label",this.t(ro,en));const check=this.node("input");check.type="checkbox";check.checked=(room.hub_emitters||[]).includes(k);label.append(check);f.form.append(label);checks[k]=check;
+    }
+    f.form.append(this.node("small",this.t("Pentru terminalele diferite de IPAT, recomandările specifice pardoselii rămân dezactivate; monitorizarea continuă.","For non-floor emitters, floor-specific recommendations are disabled; monitoring continues."),"muted"));
+    f.finish();return box;
+  }
 
   advancedTelemetry(group,item,t,d) {
     const box=this.node("details",undefined,"remove-confirm");

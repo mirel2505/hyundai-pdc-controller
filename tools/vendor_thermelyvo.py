@@ -73,6 +73,16 @@ def build(upstream):
     text = replace(text, '    data = deepcopy(topology)\n    if action == "advanced_context":',
                    '    if action in advanced_config.EXTRA_ACTIONS:\n        return advanced_config.apply(hass, topology, action, p)\n    data = deepcopy(topology)\n    if action == "advanced_context":', count=1)
     path.write_text(text)
+    path = TARGET / "curve_gate.py"
+    text = path.read_text()
+    text = replace(text, 'def group_inputs(topology, zone_id, journal):', "def floor_compatible(topology, zone_id):\n    \"\"\"Only legacy/declared hydronic floor circuits can use the existing floor algorithm.\"\"\"\n    zones=coupled_zones(topology,zone_id)\n    mids={m[\"id\"]:m[\"zone_id\"] for m in topology[\"manifolds\"]}\n    room_ids={c.get(\"room_id\") for c in topology[\"circuits\"] if mids.get(c[\"manifold_id\"]) in zones}\n    return all(not r.get(\"hub_emitters\") or set(r[\"hub_emitters\"])=={\"floor_water\"}\n               for r in topology[\"rooms\"] if r[\"id\"] in room_ids or (valid(r.get(\"heating_target_c\")) and not any(c.get(\"room_id\")==r[\"id\"] for c in topology[\"circuits\"])))\n\n\ndef group_inputs(topology, zone_id, journal):", count=1)
+    text = replace(text, '    zones = coupled_zones(topology, zone_id)\n    if not zones', '    zones = coupled_zones(topology, zone_id)\n    if not floor_compatible(topology,zone_id):\n        return None,None\n    if not zones', count=1)
+    path.write_text(text)
+    path = TARGET / "balance_advice.py"
+    text = path.read_text()
+    text = replace(text, 'from .curve_gate import gate, coupled_zones', 'from .curve_gate import gate, coupled_zones, floor_compatible', count=1)
+    text = replace(text, '        if balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":', '        if not floor_compatible(topology,zid) or balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":', count=1)
+    path.write_text(text)
     # Prefix native step translations; retain all original error/selector text.
     import json
     for parent_file in [TARGET.parent / "strings.json", *sorted((TARGET.parent / "translations").glob("*.json"))]:
@@ -105,7 +115,7 @@ def build(upstream):
     text = path.read_text()
     text = replace(text, "  renderSetup(main) {", (ROOT / "tools/advanced_ui.js").read_text() + "\n  renderSetup(main) {", count=1)
     text = replace(text, "row.append(this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room));",
-                   "row.append(this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));", count=1)
+                   "row.append(this.emitterConfiguration(room),this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));", count=1)
     text = replace(text, "row.append(diagram);\n        for(const c of circuits){",
                    "row.append(diagram,this.advancedTelemetry('manifolds',m,t,d));\n        for(const c of circuits){", count=1)
     text = replace(text, '          this.setupRemove(row,"circuits",c.id,this.t("Circuit ","Loop ")+c.position);',

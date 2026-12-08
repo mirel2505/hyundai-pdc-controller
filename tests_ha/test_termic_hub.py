@@ -371,3 +371,44 @@ def test_activity_and_cascade_coverage_never_invent_data():
     assert result["active"]==1 and result["unknown"]==1
     readings[-1]["entity_id"]=readings[1]["entity_id"]
     assert cascade_totals(topology,readings,{}, {})["A"]["thermal_w"] is None
+
+
+async def test_auxiliary_devices_and_mixed_emitters(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.thermelyvo_engine.advanced_config import apply
+    from custom_components.hyundai_controller.thermelyvo_engine.curve_gate import floor_compatible
+    from custom_components.hyundai_controller.installation_devices import apply as device_apply
+    import pytest
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"","source_mode":"universal"},options={})
+    owner.add_to_hass(hass)
+    hass.states.async_set("sensor.pv_power","1500",{"unit_of_measurement":"W"})
+    hass.states.async_set("sensor.buffer_top","39",{"unit_of_measurement":"°C"})
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass)
+    async def call(i,typ,**kw):
+        await client.send_json({"id":i,"type":"hyundai_controller/"+typ,"entry_id":owner.entry_id,**kw})
+        result=await client.receive_json()
+        assert result["success"],result
+        return result["result"]
+    result=await call(1,"source_inventory")
+    result=await call(2,"device_save",revision=result["revision"],payload={"kind":"pv","name":"PV","bindings":{"power":"sensor.pv_power"}})
+    assert result["devices"][0]["readings"]["power"]["value"]==1500
+    result=await call(3,"device_save",revision=result["revision"],payload={"kind":"buffer","name":"Buffer","bindings":{"top_temperature":"sensor.buffer_top"}})
+    view=EntryView(hass,owner.entry_id)
+    assert len(view.options["topology"]["hub_devices"])==2
+    with pytest.raises(ValueError):
+        device_apply(hass,view.options["topology"],{"kind":"buffer","name":"Invalid","bindings":{"top_temperature":"sensor.pv_power"}})
+    topology=empty_topology()
+    topology,floor=add_item(topology,"floors","Floor")
+    topology,zone=add_item(topology,"zones","Zone",operating_mode="weather",circuit_control="manual")
+    topology,room=add_item(topology,"rooms","Room",floor_id=floor,heating_target_c=22)
+    topology,manifold=add_item(topology,"manifolds","Manifold",floor_id=floor,zone_id=zone)
+    topology,_=add_item(topology,"circuits","Loop",manifold_id=manifold,room_id=room,position=1)
+    assert floor_compatible(topology,zone)
+    topology=apply(hass,topology,"advanced_emitters",{"id":room,"emitters":["floor_water","radiator"]})
+    assert not floor_compatible(topology,zone)
+    await bridge.reset_configuration(hass,owner,"archive")
+    assert len(view.options["topology"]["hub_devices"])==2
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()

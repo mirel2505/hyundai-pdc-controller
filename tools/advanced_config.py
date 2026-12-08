@@ -7,7 +7,7 @@ from .topology_edit import edit_item
 from .topology import TopologyError
 
 EXTRA_ACTIONS = {"advanced_telemetry", "advanced_fuel", "advanced_cop",
-                 "advanced_hybrid", "advanced_circuit"}
+                 "advanced_hybrid", "advanced_circuit", "advanced_emitters"}
 
 
 def candidates(hass):
@@ -40,6 +40,16 @@ def candidates(hass):
 
 
 def apply(hass, topology, action, payload):
+    if action == "advanced_emitters":
+        choices = payload["emitters"]
+        allowed={"floor_water","radiator","fan_coil","wall_radiant","ceiling_radiant","floor_electric","other"}
+        if not isinstance(choices,list) or not set(choices)<=allowed:
+            raise TopologyError("invalid_emitter")
+        data=deepcopy(topology)
+        room=next((r for r in data["rooms"] if r["id"]==payload["id"]),None)
+        if room is None: raise TopologyError("invalid_reference")
+        room["hub_emitters"]=list(dict.fromkeys(choices))
+        return data
     if action == "advanced_telemetry":
         group, owner = payload["group"], payload["id"]
         bindings = payload["bindings"]

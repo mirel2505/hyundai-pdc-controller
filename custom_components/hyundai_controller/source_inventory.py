@@ -20,6 +20,7 @@ from .thermelyvo_engine.topology_remove import remove_item
 from .source_control import describe, validate_mapping, control_entities
 from .source_observations import overview as source_overview
 from .thermelyvo_engine.operation_mode import configure_mode
+from . import installation_devices
 
 KEY = "hub_source"
 TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "hybrid", "other", "unintegrated")
@@ -93,7 +94,9 @@ def midea_candidates(hass):
 def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
-            "zones":deepcopy(t["zones"]), "bindings":deepcopy(t.get("telemetry",[])),
+            "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "bindings":deepcopy(t.get("telemetry",[])),
+            "devices":installation_devices.readings(hass,t),"device_types":installation_devices.DEVICE_TYPES,
+            "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":midea_candidates(hass),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             **source_overview(hass,entry,t)}
@@ -259,7 +262,7 @@ async def ws_remove(hass,connection,msg):
                 if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
                 t=view.options.get("topology",empty_topology())
                 sid=msg["source_id"]
-                if any(s.get(KEY,{}).get("parent_id")==sid for s in t["sources"]): raise ValueError("object_in_use")
+                if any(s.get(KEY,{}).get("parent_id")==sid for s in t["sources"]) or any(d.get("source_id")==sid for d in t.get("hub_devices",[])): raise ValueError("object_in_use")
                 if any(s["id"]==sid and s.get(KEY,{}).get("prefix")==owner.data.get("prefix") and owner.data.get("prefix") for s in t["sources"]):
                     raise ValueError("legacy_primary")
                 t=remove_item(t,"sources",sid,confirmed=True)
@@ -269,10 +272,34 @@ async def ws_remove(hass,connection,msg):
             connection.send_error(msg["id"],"remove_failed",str(exc))
 
 
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/device_save",vol.Required("entry_id"):str,
+    vol.Required("revision"):str,vol.Required("payload"):dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_save(hass,connection,msg):
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"],"invalid_reference","Unknown installation")
+        return
+    async with lock(hass,owner):
+        try:
+            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            view=EntryView(hass,owner.entry_id)
+            import asyncio
+            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+                if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
+                t=installation_devices.apply(hass,view.options.get("topology",empty_topology()),msg["payload"])
+                update_options(hass,view,options={**view.options,"topology":t})
+                connection.send_result(msg["id"],snapshot(hass,view))
+        except (ValueError,TypeError,KeyError) as exc:
+            connection.send_error(msg["id"],"device_configuration_failed",str(exc))
+
+
 def async_register_api(hass):
     key="hyundai_controller_source_api_registered"
     if not hass.data.get(key):
         websocket_api.async_register_command(hass,ws_inventory)
         websocket_api.async_register_command(hass,ws_save)
         websocket_api.async_register_command(hass,ws_remove)
+        websocket_api.async_register_command(hass,ws_device_save)
         hass.data[key]=True
