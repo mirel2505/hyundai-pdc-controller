@@ -95,3 +95,5 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Lotul 2 — etapa 6: controlere auxiliare explicite
 - Prioritate ACM raportată independent, istoric de activitate și energie prin ledger-ul auxiliar. Adaptor documentat, allowlist opțiuni native, interval suplimentar declarat pentru ținte ACM/amestec și cerere turație, validare unități/revizie/expected/readback; fără comenzi brute relee sau secvențiere pompe/vane. Importul portabil dezactivează autorizațiile. Configurare JSON expert disponibilă în editor. CI de confirmat.
+
+- CI 48101200299: candidate PASS; Core a eșuat exclusiv în fixture-ul testului auxiliar (timezone transmis ca tip). Corecție timezone.utc; retestare obligatorie.

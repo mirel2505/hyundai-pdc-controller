@@ -791,11 +791,11 @@ def test_auxiliary_counter_history_rejects_resets_gaps_and_unpriced_intervals():
     records={}
     rate={"price":1.2,"currency":"RON"}
     def sample(ts,v):return {"stamp":ts,"value":v,"unit":"kWh","entity_id":"sensor.stage"}
-    update_counter(records,"stage",sample(60,10),timezone,rate)
-    update_counter(records,"stage",sample(90,10.05),timezone,rate)
-    update_counter(records,"stage",sample(120,1),timezone,rate)
-    update_counter(records,"stage",sample(240,1.3),timezone,rate)
-    update_counter(records,"stage",sample(270,1.4),timezone,None)
+    update_counter(records,"stage",sample(60,10),timezone.utc,rate)
+    update_counter(records,"stage",sample(90,10.05),timezone.utc,rate)
+    update_counter(records,"stage",sample(120,1),timezone.utc,rate)
+    update_counter(records,"stage",sample(240,1.3),timezone.utc,rate)
+    update_counter(records,"stage",sample(270,1.4),timezone.utc,None)
     import pytest
     day=summary(records,"stage","1970-01-01")["today"]
     assert day["kwh"]==pytest.approx(.15)
