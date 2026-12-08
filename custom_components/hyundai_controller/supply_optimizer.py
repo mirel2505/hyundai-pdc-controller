@@ -10,7 +10,7 @@ from math import isfinite,sqrt
 from statistics import mean
 from .thermelyvo_engine.forecast_model import _fit,predict,observations
 from .thermelyvo_engine.universal_emitters import membership
-from .thermelyvo_engine.temperature import comfort_tolerance
+from .thermelyvo_engine.temperature import comfort_bounds, error_within
 HOUR=3600
 HORIZON=3
 
@@ -150,7 +150,7 @@ def simulate(models,rooms,latest,weather,supplies,power=None):
             delta=predict(m["model"],x)
             if delta is None or abs(delta)>1.5 or not within_support(x,m["examples"],(.6,2,1.5,1.5)):return None
             value=temps[rid]+delta;margin=m["margin"]
-            next_t[rid]=value;bounds[rid]={"temperature_c":value,"margin_c":margin,"within":abs(value-target)+margin<=comfort_tolerance(room)+1e-9}
+            next_t[rid]=value;bounds[rid]={"temperature_c":value,"margin_c":margin,"within":error_within(value-target,comfort_bounds(room),margin)}
         if power:
             x=power_features(out,supply,previous);w=predict(power["model"],x)
             if w is None or w<=0 or not within_support(x,power["examples"],(2,1.5,1.5)):power=None;energy=[]
