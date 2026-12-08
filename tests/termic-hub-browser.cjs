@@ -74,6 +74,12 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     }
     await nav.first().click();
     await root.locator("#thermal-settings").click();
+    await root.locator("#thermal-reset-toggle").click();
+    assert.equal(await root.locator("[data-thermal-reset=archive]").isVisible(),true);
+    assert.equal(await root.locator("[data-thermal-reset=fresh]").isVisible(),true);
+    await root.locator("#thermal-reset-cancel").click();
+    assert.equal(await root.locator("#thermal-reset-options").isVisible(),false);
+    assert.equal((await page.evaluate(()=>window.calls)).includes("hyundai_controller/thermelyvo_reset"),false);
     await root.locator("#thermal-configure").click();
     await child.locator(".setup-nav").waitFor();
     assert.equal(await child.locator(".setup-nav button").first().evaluate(el=>getComputedStyle(el).borderRadius),"14px");
