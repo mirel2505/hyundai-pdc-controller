@@ -15,7 +15,7 @@ DEVICE_TYPES={
     "three_way_valve":("activity","position","supply_temperature"),
     "actuator":("activity","position"),
     "pv":("power","energy"),
-    "battery":("soc","power","energy"),
+    "battery":("soc","power","energy","charge_power","discharge_power"),
     "grid":("import_power","export_power","import_energy","export_energy"),
     "meter":("power","energy","flow"),
     "other":("temperature","activity","power","energy"),

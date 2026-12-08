@@ -825,3 +825,25 @@ async def test_auxiliary_native_controller_explicit_limits_and_readback(hass):
     assert (await execute(hass,t,d,"target",46,45))["confirmed"]
     assert calls==[46]
     with pytest.raises(ValueError,match="shared_auxiliary_control"):apply(hass,t,{"name":"Duplicate","kind":"dhw_tank","controller":config})
+
+
+def test_solar_advice_respects_comfort_battery_and_economic_guard():
+    from custom_components.hyundai_controller.solar_advice import assess
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    t,f=add_item(empty_topology(),"floors","Ground")
+    t,z=add_item(t,"zones","Heat")
+    t,r=add_item(t,"rooms","Room",floor_id=f,heating_target_c=22)
+    t,m=add_item(t,"manifolds","M",floor_id=f,zone_id=z)
+    t,_=add_item(t,"circuits","Loop",manifold_id=m,room_id=r,position=1)
+    t,sid=add_item(t,"sources","HP",source_type="heat_pump",zone_ids=[z])
+    source=t["sources"][0];source["hub_solar_plan"]={"additional_w":500,"reserve_w":100,"min_soc":40};source["mode_binding"]={"entity_id":"sensor.mode","mapping":{"Heat":"heating"}}
+    def reading(e,v,u="W"):return {"entity_id":e,"value":v,"unit":u,"timestamp":100}
+    devices=[{"kind":"grid","readings":{"import_power":reading("i",0),"export_power":reading("e",1000)}},{"kind":"pv","readings":{"power":reading("p",2000)}},{"kind":"battery","readings":{"soc":reading("soc",70,"%"),"discharge_power":reading("d",0)}}]
+    rooms={r:{"readings":[{"status":"reported","age_seconds":5}],"heating":{"status":"cold"}}}
+    economics={"export_scenarios":{sid:{"difference_per_kwh":.6,"currency":"RON"}}}
+    assert assess(t,source,devices,rooms,economics,100)["available_w"]==900
+    assert assess(t,source,devices,rooms,economics,100)["status"]=="opportunity"
+    devices[-1]["readings"]["discharge_power"]["value"]=100
+    assert assess(t,source,devices,rooms,economics,100)["status"]=="battery_protection"
+    rooms[r]["heating"]["status"]="warm"
+    assert assess(t,source,devices,rooms,economics,100)["status"]=="comfort_limit"

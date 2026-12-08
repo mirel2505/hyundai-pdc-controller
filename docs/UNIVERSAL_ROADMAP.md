@@ -97,3 +97,6 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 - Prioritate ACM raportată independent, istoric de activitate și energie prin ledger-ul auxiliar. Adaptor documentat, allowlist opțiuni native, interval suplimentar declarat pentru ținte ACM/amestec și cerere turație, validare unități/revizie/expected/readback; fără comenzi brute relee sau secvențiere pompe/vane. Importul portabil dezactivează autorizațiile. Configurare JSON expert disponibilă în editor. CI de confirmat.
 
 - CI 48101200299: candidate PASS; Core a eșuat exclusiv în fixture-ul testului auxiliar (timezone transmis ca tip). Corecție timezone.utc; retestare obligatorie.
+
+## Lotul 2 — etapa 7: recomandări fotovoltaice condiționate
+- Scenariu per sursă cu putere suplimentară declarată, rezervă export și SOC minim. Cere zonă/camere explicit asociate, date proaspete, cerere termică fără cameră peste țintă, încălzire raportată, export și PV măsurate sincronizat, baterie fără descărcare, SOC suficient și avantaj economic. Nu schimbă setpoint sau strategia bateriei; niciun export nu este atribuit garantat PV. Remapare backup și UI; test Core. Optimizarea predictivă pe prognoză și stocarea termică calibrată rămân dependente de etapa 9.

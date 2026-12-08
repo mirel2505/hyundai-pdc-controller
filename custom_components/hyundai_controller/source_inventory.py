@@ -194,10 +194,11 @@ def registry_entities(hass):
 
 
 def snapshot(hass, entry):
-    from . import cascade_control, auxiliary_control
+    from . import cascade_control, auxiliary_control, solar_advice
     t = entry.options.get("topology", empty_topology())
     devices=installation_devices.readings(hass,t)
     installation_summary=installation_devices.summary(t,devices)
+    economics=tariff_scenarios.overview(hass,t,installation_summary)
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "floors":deepcopy(t["floors"]), "manifolds":deepcopy(t["manifolds"]),
             "legacy_primary":entry.owner.data.get("prefix") or None, "bindings":deepcopy(t.get("telemetry",[])),
@@ -206,7 +207,7 @@ def snapshot(hass, entry):
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
             "registry_devices":registry_devices(hass,t), "registry_entities":registry_entities(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
-            "economics":tariff_scenarios.overview(hass,t,installation_summary),
+            "economics":economics,"solar_advice":solar_advice.overview(hass,t,devices,economics),
             "cascade_controls":cascade_control.overview(hass,t),
             "auxiliary_controls":{d["id"]:auxiliary_control.capabilities(hass,t,d) for d in t.get("hub_devices",[])},
             "auxiliary_control_roles":auxiliary_control.ROLES,
@@ -348,6 +349,9 @@ def apply(hass, topology, payload):
         t=configure_electric_scenario(t,sid,payload["scenario_cop"])
     if "export_price" in payload:
         t=tariff_scenarios.configure_export(t,sid,payload["export_price"])
+    if "solar_plan" in payload:
+        from .solar_advice import configure
+        t=configure(t,sid,payload["solar_plan"])
     from . import cascade_control
     if "cascade_controller" in payload:
         t=cascade_control.configure(hass,t,sid,payload["cascade_controller"])

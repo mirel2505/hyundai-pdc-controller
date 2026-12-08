@@ -32,7 +32,7 @@ MEAS=("fluid_type","density_kg_m3","cp_j_kgk","tariff","currency","power_boundar
 EXTRA={
     "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c"},
     "rooms":{"ha_area_id","comfort_tolerance_c","condensation_margin_c","room_physics","advanced_context","hub_emitters"},
-    "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price"},
+    "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
     "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
 }
 META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id","cascade_controller"}
@@ -190,6 +190,9 @@ def prepare(hass,current,content,mapping,revision):
             if p.get("entity_id"):p["entity_id"]=entity(p["entity_id"])
             t=tariff_scenarios.configure(hass,t,sid,p)
         if "hub_export_price" in old:t=tariff_scenarios.configure_export(t,sid,old["hub_export_price"])
+        if "hub_solar_plan" in old:
+            from .solar_advice import configure
+            t=configure(t,sid,old["hub_solar_plan"])
     for d in desired.get("hub_devices",[]):
         keys(d,{"id","kind","name","source_id","zone_id","room_id","bindings","nominal_kw","controller"})
         controller=deepcopy(d.get("controller"))
