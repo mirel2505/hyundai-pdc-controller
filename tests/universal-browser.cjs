@@ -68,6 +68,11 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
    window.inventory.sources.push({id:"old",name:"PDC existentă",source_type:"heat_pump",zone_ids:[],hub_source:{profile:"generic",control_enabled:true}});
    window.inventory.bindings.push({group:"sources",owner_id:"old",role:"supply_temperature",entity_id:supply});
    window.inventory.midea.push({prefix,name:"Modul detectat",bindings:{supply_temperature:supply},existing_sources:[{id:"old",name:"PDC existentă",roles:["supply_temperature"],strong:false,linked:false}]});
+   const ret="sensor.test_ariston_ch_return_temp",burner="binary_sensor.test_ariston_is_flame_on";
+   el._hass.states[ret]={entity_id:ret,state:"30",attributes:{unit_of_measurement:"°C"}};
+   el._hass.states[burner]={entity_id:burner,state:"off",attributes:{}};
+   window.inventory.registry_devices=[{id:"device_ariston",name:"Ariston test",integrations:["ariston"],entities:[ret,burner]}];
+   window.inventory.legacy_boilers=[{name:"Ariston test",root:"test_ariston",bindings:{return_temperature:ret,burner},existing_sources:[]}];
  });
  await root.locator("#source-settings").click();
  await root.locator("#source-add").click();
@@ -78,6 +83,16 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Denumire",{exact:true}).inputValue(),"PDC existentă");
  assert.equal(await editor.getByLabel("Modul 3DStar").inputValue(),"test_existing");
  assert.equal(await editor.getByLabel("Tur",{exact:true}).inputValue(),"sensor.test_existing_water_outlet_temperature");
+ assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
+ assert.equal(await page.evaluate(()=>window.commands.length),1);
+ await editor.getByRole("button",{name:"Anulează"}).click();
+ await root.getByRole("button",{name:"Configurează centrala detectată"}).click();
+ assert.equal(await editor.getByLabel("Tip sursă").inputValue(),"gas");
+ assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
+ assert.equal(await editor.getByLabel("Arzător",{exact:true}).inputValue(),"binary_sensor.test_ariston_is_flame_on");
+ await editor.getByLabel("Filtrează după dispozitiv HA").selectOption("device_ariston");
+ assert.equal(await editor.getByLabel("Tur",{exact:true}).locator("option").count(),2); // empty and Ariston return
+ assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
  assert.equal(await page.evaluate(()=>window.commands.length),1);
  assert.deepEqual(errors,[]);

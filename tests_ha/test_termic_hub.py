@@ -288,6 +288,25 @@ async def test_universal_gas_only_and_cascade_shared_topology(hass,hass_ws_clien
     assert gas["hub_source"]["activity_entity"]=="binary_sensor.test_burner"
     view=EntryView(hass,owner.entry_id)
     assert view.options["topology"]["sources"][0]["id"]==gas["id"]
+    exported=(await call("catalog_export"))["content"]
+    import json
+    backup=json.loads(exported)
+    backup["catalog"]["sources"][0]["name"]="Boiler restored"
+    backup["catalog"]["sources"][0]["fuel"]["tariff"]=4.25
+    content=json.dumps(backup)
+    review=await call("catalog_restore",revision=result["revision"],content=content)
+    assert review["count"]==2
+    assert view.options["topology"]["sources"][0]["name"]==gas["name"]
+    await call("catalog_restore",False,revision=result["revision"],content=content,confirmed=True,token="bad")
+    restored=await call("catalog_restore",revision=result["revision"],content=content,confirmed=True,token=review["token"])
+    result=restored["inventory"]
+    assert result["sources"][0]["id"]==gas["id"]
+    assert result["sources"][0]["name"]=="Boiler restored"
+    assert result["sources"][0]["fuel"]["tariff"]==4.25
+    await call("catalog_restore",False,revision="stale",content=content)
+    review=await call("catalog_restore",revision=result["revision"],content=exported)
+    result=(await call("catalog_restore",revision=result["revision"],content=exported,confirmed=True,token=review["token"]))["inventory"]
+    assert result["sources"][0]==gas
     await call("source_save",False,revision="stale",payload={"name":"bad","source_type":"gas"})
     # Four distinct Midea prefixes in a named cascade, no guessed aggregate COP.
     for i in range(4):
@@ -501,4 +520,9 @@ async def test_legacy_boiler_association_and_catalog_review(hass):
     bad=json.loads(saved)
     bad["catalog"]["sources"][0]["hub_source"]["control_enabled"]=True
     with pytest.raises(ValueError,match="unsupported_control"):
+        prepare(changed,json.dumps(bad),"entry","generation","revision")
+    bad=json.loads(saved)
+    bad["catalog"]["sources"][0]["tariff"]=-10
+    bad["catalog"]["sources"][0]["currency"]="RON"
+    with pytest.raises(ValueError,match="unsupported_tariff_structure"):
         prepare(changed,json.dumps(bad),"entry","generation","revision")
