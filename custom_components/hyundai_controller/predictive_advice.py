@@ -176,7 +176,7 @@ def snapshot(hass,entry,topology,solar=None):
                 e=sc.get("kwh_by_hour")
                 if e and len(e)==3:sc.update(cost=sum(k*r["amount"] for k,r in zip(e,rates)),currency=rates[0]["currency"])
             base=next(q for q in row["scenarios"] if q["name"]=="baseline")
-            eligible=[q for q in row["scenarios"] if q["all_comfort"] and "cost" in q and all(abs(v["temperature_c"]-base["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in q["steps"][-1]["rooms"].items())]
+            eligible=[q for q in row["scenarios"] if q["all_comfort"] and "cost" in q and (not finite(base.get("target_mae_c")) or finite(q.get("target_mae_c")) and q["target_mae_c"]<=base["target_mae_c"]+.05) and all(abs(v["temperature_c"]-base["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in q["steps"][-1]["rooms"].items())]
             margin=row.get("power_margin_w")
             if eligible and base["all_comfort"] and "cost" in base and finite(margin):
                 best=min(eligible,key=lambda q:q["cost"])
@@ -198,7 +198,7 @@ def snapshot(hass,entry,topology,solar=None):
             q["cost_margin"]=sum(w*abs(rates[i][h]["amount"]) for h,step in enumerate(q["electrical_margin_by_hour"]) for i,w in enumerate(step))
             q["currency"]=rates[0][0]["currency"]
         base=next(q for q in row["scenarios"] if q["name"]=="baseline")
-        eligible=[q for q in row["scenarios"] if q["all_comfort"] and "cost" in q and all(abs(v["temperature_c"]-base["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in q["steps"][-1]["rooms"].items())]
+        eligible=[q for q in row["scenarios"] if q["all_comfort"] and "cost" in q and (not finite(base.get("target_mae_c")) or finite(q.get("target_mae_c")) and q["target_mae_c"]<=base["target_mae_c"]+.05) and all(abs(v["temperature_c"]-base["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in q["steps"][-1]["rooms"].items())]
         if eligible and base["all_comfort"] and "cost" in base:
             best=min(eligible,key=lambda q:q["cost"])
             if base["cost"]-best["cost"]>base["cost_margin"]+best["cost_margin"]:row["economic_candidate"]=best["name"]
