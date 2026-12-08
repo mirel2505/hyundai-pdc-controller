@@ -86,3 +86,6 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Lotul 1 — acceptanță integrată
 - CI 48091599444 (etapa 1), 48093163584 (etapa 2), 48093867198 (etapa 3), 48094322432 (etapa 4): success. Finalizare suplimentară migrare circuite legacy cu distribuitor ales explicit, refuz conflicte și debite ca referințe declarate (nu măsurători/jurnal fabricat), includere în backup portabil. Test WS pentru export, preview, token invalid, restaurare în generație nouă, arhivă exactă și refuz revizie expirată. CI integrat de confirmat înainte de beta. Istoricul AHS rămâne separat și utilizabil prin modul legacy, fără conversie nesusținută.
+
+## Lotul 1 — distribuție beta separată
+- Versiune 0.7.0-beta.1, cache assets versionat, domeniul și identificatorii HA păstrați. Teste Chromium suplimentare pentru confirmare master și preview/import complet. Publicarea autorizată de utilizator numai pe ramura test/termic-hub-universal-lot1, numai după candidate și Core success, prerelease (nu latest stable). Artefact complet offline și SHA256. Main/v0.6.1 neatinse. Testarea în HA real rămâne necesară; nu se declară suportul fizic universal.

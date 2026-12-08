@@ -8,14 +8,14 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await page.route("http://universal.test/**",async route=>{
  const p=new URL(route.request().url()).pathname;
  if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
- const file=p.endsWith("/panel-0.6.1.js")?"panel.js":p.endsWith("/catalog-0.6.1.js")?"catalog.js":null;
+ const file=p.endsWith("/panel-0.7.0-beta.1.js")?"panel.js":p.endsWith("/catalog-0.7.0-beta.1.js")?"catalog.js":null;
  return file?route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,file),"utf8")}):route.fulfill({status:404});
  });
  await page.goto("http://universal.test/");
  await page.evaluate(async()=>{
- await import("/hyundai_controller/panel-0.6.1.js");
+ await import("/hyundai_controller/panel-0.7.0-beta.1.js");
  const el=document.createElement("hyundai-pdc-panel-v0601");
- window.commands=[];window.saved=[];
+ window.commands=[];window.saved=[];window.cascadeCommands=[];window.restoreRequests=[];
  const states={"binary_sensor.burner":{entity_id:"binary_sensor.burner",state:"off",attributes:{friendly_name:"Arzător"}},
  "number.boiler_target":{entity_id:"number.boiler_target",state:"35",attributes:{min:25,max:60,step:1,unit_of_measurement:"°C"}},
  "sensor.pv":{entity_id:"sensor.pv",state:"1500",attributes:{unit_of_measurement:"W"}}};
@@ -26,6 +26,8 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  el.hass={user:{is_admin:true},states,callWS:async req=>{
  if(req.type.endsWith("/source_inventory"))return inv;
  if(req.type.endsWith("/source_command")){window.commands.push(req);states["number.boiler_target"].state=String(req.value);inv.controls.gas.target.value=req.value;return {confirmed:true,value:req.value};}
+ if(req.type.endsWith("/cascade_command")){window.cascadeCommands.push(req);inv.cascade_controls[req.leader_id].capabilities[req.role].value=req.value;return {confirmed:true,value:req.value};}
+ if(req.type.endsWith("/configuration_restore")){window.restoreRequests.push(req);if(req.confirmed)return {inventory:inv,archive_id:"synthetic"};return {counts:{sources:1},changes:[{field:"entities",before:"sensor.old",after:"sensor.new"}],token:"test-review"};}
  if(req.type.endsWith("/device_save")){window.saved.push(req);inv.devices.push({...req.payload,id:"pv",readings:{power:{value:1500,unit:"W",entity_id:"sensor.pv"}}});return inv;}
  throw Error(req.type);
  },callService:async()=>{throw Error("Unexpected direct service call");}};
@@ -59,6 +61,9 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await root.getByRole("heading",{name:"Cascadă · A"}).waitFor();
  assert.equal(await root.locator("#primary-legacy").isVisible(),false);
  assert.equal(await root.locator("#source-cards").evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await page.evaluate(()=>{window.inventory.cascades.A.leader_id="p0";window.inventory.cascade_controls={p0:{reference:"Synthetic master",capabilities:{strategy:{entity_id:"select.synthetic_master",kind:"select",value:"Manual",options:["Manual","Auto"],reason:null}}}};const el=document.querySelector("hyundai-pdc-panel-v0601");el.inventoryCardsKey=null;el.renderInventoryCards();});
+ await root.getByRole("button",{name:"Strategie controler · Manual"}).click();await dialog.waitFor();await dialog.getByLabel("Valoare controler cascadă").selectOption("Auto");page.once("dialog",d=>d.dismiss());await dialog.getByRole("button",{name:"Confirmă comanda"}).click();assert.equal(await page.evaluate(()=>window.cascadeCommands.length),0);
+ page.once("dialog",d=>d.accept());await dialog.getByRole("button",{name:"Confirmă comanda"}).click();await page.waitForFunction(()=>window.cascadeCommands.length===1);assert.equal(await page.evaluate(()=>window.cascadeCommands[0].expected),"Manual");await dialog.getByRole("button",{name:"Anulează"}).click();
  await page.screenshot({path:"termic-hub-universal.png",fullPage:true});
  // Existing source association must preserve its identity and require a new control opt-in.
  await page.evaluate(()=>{
@@ -107,6 +112,13 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Senzor preț electric").isVisible(),true);
  assert.equal(await editor.getByLabel("Tarif zi / kWh").isVisible(),false);
  assert.equal(await page.evaluate(()=>window.commands.length),1);
+ await editor.getByRole("button",{name:"Anulează"}).click();
+ await root.getByText("Backup integral și restaurare portabilă",{exact:true}).click();
+ await root.getByLabel("Fișier configurație integrală").setInputFiles({name:"backup.json",mimeType:"application/json",buffer:Buffer.from("{}")});
+ await root.getByLabel("Remapare JSON").fill(JSON.stringify({entities:{"sensor.old":"sensor.new"}}));
+ await root.getByRole("button",{name:"Verifică importul integral"}).click();await root.getByRole("button",{name:"Arhivează și restaurează"}).waitFor();
+ assert.equal(await page.evaluate(()=>window.restoreRequests.length),1);page.once("dialog",d=>d.dismiss());await root.getByRole("button",{name:"Arhivează și restaurează"}).click();assert.equal(await page.evaluate(()=>window.restoreRequests.length),1);
+ page.once("dialog",d=>d.accept());await root.getByRole("button",{name:"Arhivează și restaurează"}).click();await page.waitForFunction(()=>window.restoreRequests.length===2);assert.equal(await page.evaluate(()=>window.restoreRequests[1].token),"test-review");
  assert.deepEqual(errors,[]);
  console.log("Universal browser: gas-only, explicit command, PV and four pumps PASS");
  }finally{await browser.close();}
