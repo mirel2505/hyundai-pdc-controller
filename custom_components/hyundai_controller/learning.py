@@ -24,7 +24,7 @@ class LearningSensor(SensorEntity):
     _attr_name = "Controller PDC Învățare locală"
     _attr_should_poll = False
     _attr_icon = "mdi:chart-timeline-variant"
-    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations"})
+    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "last_attempt"})
 
     def __init__(self, entry):
         self.entry = entry
@@ -57,8 +57,11 @@ class LearningSensor(SensorEntity):
                 self.boiler_id(root, "switch", "automatic_thermoregulation"),
                 self.boiler_id(root, "sensor", "ch_flow_setpoint_temp"),
             ) if eid]
-        self.async_on_remove(async_track_state_change_event(self.hass, transitions, self.transition))
         self.async_on_remove(async_track_time_interval(self.hass, self.tick, timedelta(minutes=1)))
+        try:
+            self.async_on_remove(async_track_state_change_event(self.hass, transitions, self.transition))
+        except Exception as error:
+            self.failure("events",error)
         if self.ready and self.enabled:
             self.update_model(False)
 
@@ -97,7 +100,7 @@ class LearningSensor(SensorEntity):
             self.restoring=False
 
     async def async_will_remove_from_hass(self):
-        if self.ready and self.enabled and not self.errors:
+        if self.ready and self.enabled and not (set(self.errors)-{"events","storage_save"}):
             try:
                 await self.store.async_save(self.snapshot())
             except Exception:
@@ -133,7 +136,7 @@ class LearningSensor(SensorEntity):
                 value=float(state.state)
                 if temp:
                     value=TemperatureConverter.convert(value,state.attributes["unit_of_measurement"],UnitOfTemperature.CELSIUS)
-                return value if isfinite(value) else None
+                return value if isfinite(value) and (not temp or -60<=value<=100) else None
             except (TypeError,ValueError,KeyError):
                 return None
         def sensor(suffix,temp=False,age=THERMAL_MAX):
@@ -346,7 +349,7 @@ class LearningSensor(SensorEntity):
                 self.recovered(stage)
             except Exception as error:
                 self.failure(stage,error)
-        if not (set(self.errors)-{"storage_save"}) and analyze:
+        if not (set(self.errors)-{"storage_save","events"}) and analyze:
             try:
                 self.store.async_delay_save(self.snapshot,10)
                 self.recovered("storage_save")

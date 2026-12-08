@@ -71,3 +71,20 @@ class ObservationTests(unittest.TestCase):
             o.observe(sample(i*60,defrost=d,flow=35 if i==0 else 28))
         self.assertEqual(len(o.cycles),2)
         self.assertIsNone(o.cycles[0]["recovery"])
+
+    def test_slow_room_reports_do_not_count_repeated_values(self):
+        o=m.Observations()
+        for i in range(180):
+            o.observe(sample(i*60,room=20.,room_stamp=0))
+        report=o.report(sample(180*60,room=20.,room_stamp=0),22)
+        self.assertEqual(report["house"]["cases"]["PDC"],0)
+        self.assertIsNone(report["house"]["eta"])
+
+    def test_hourly_distinct_reports_can_be_compared(self):
+        o=m.Observations()
+        for i in range(360):
+            # The first reading in each hour is followed by a new hourly report.
+            stamp=((i+15)//60)*3600-900
+            o.observe(sample(i*60,room=20+stamp/3600*.1,room_stamp=stamp))
+        report=o.report(sample(360*60,room=20.3,room_stamp=20700),22)
+        self.assertGreaterEqual(report["house"]["cases"]["PDC"],3)

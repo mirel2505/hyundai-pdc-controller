@@ -289,6 +289,14 @@ class Observations:
             advice.append("Unele stări ale instalației lipsesc. Verifică disponibilitatea senzorilor în Expert.")
         if finite(room) and room<comfort-.3 and len(comparable)>=3 and median(comparable)<=.03:
             advice.append("În situații similare, casa nu s-a încălzit suficient. Verifică dacă sursa livrează căldură și dacă turul urmărește temperatura cerută.")
+        if n>=180 and phase in ("PDC","AHS") and finite(room) and room<comfort-.3 and len(comparable)>=3 and median(comparable)<=.03:
+            prefix="pdc_" if phase=="PDC" else "ahs_"
+            gap=mean(prefix+"gap")
+            if counts[prefix+"gap"]>=60 and finite(gap):
+                if gap>2:
+                    advice.append("Turul rămâne sub țintă în observațiile disponibile. Verifică puterea sursei și hidraulica înainte de a crește temperatura cerută.")
+                elif abs(gap)<=1:
+                    advice.append("Turul urmărește ținta, dar casa nu se încălzește suficient în cazurile comparabile. Verifică echilibrul camerelor; dacă acesta este confirmat, testează manual o creștere de 1°C a țintei sau a decalării și compară minimum 24 de ore.")
         if cy:
             advice.append(f"Au fost observate {len(cy)} degivrări finalizate în ultimele 24 de ore. Acestea sunt analizate separat, fără a elimina restul încălzirii.")
         if len(rates["PDC"])>=3 and len(rates["AHS"])>=3:
