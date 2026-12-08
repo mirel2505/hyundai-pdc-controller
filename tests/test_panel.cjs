@@ -5,7 +5,7 @@ const path=require("node:path");
 const dir=path.join(__dirname,"../custom_components/hyundai_controller");
 const catalog=new Function(fs.readFileSync(path.join(dir,"catalog.js"),"utf8").replace("export const catalog","const catalog")+"\nreturn catalog;")();
 const code=fs.readFileSync(path.join(dir,"panel.js"),"utf8").replace(/^import[^\n]*\n/,"");
-const {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget};")(catalog,class {},{get:()=>true});
+const {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget,learningOverview}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget,learningOverview};")(catalog,class {},{get:()=>true});
 test("AHS uses tested thresholds and safe ordering",()=>{
   assert.deepEqual(planAhs("gas",4,-5,-5,-5),[{key:"ambient_temperature_trigger_for_ahs",value:10},{key:"t4hmin",value:10}]);
   assert.deepEqual(planAhs("weather",4,-5,10,10),[{key:"t4hmin",value:-5},{key:"ambient_temperature_trigger_for_ahs",value:-5}]);
@@ -95,4 +95,18 @@ test("operation selection writes only native mode after explicit confirmation",a
  panel.confirmedWrite=async(...args)=>calls.push(args);
  await panel.applyOperation("Cool","Heat");assert.deepEqual(calls,[["select.synthetic_operational_mode","Cool","Heat"]]);
  await panel.applyOperation("Auto","Cool");assert.equal(calls.length,1);
+});
+
+test("user thermal recommendation prioritizes evidence and refuses stale or incomplete results",()=>{
+  const base={reported_at:1000,configured:2,valid:2,settings_ready:true,rooms:[{temp:21,target:22},{temp:21.1,target:22}],status:"raise_flow",checks:{coverage_24h:true,relative_balance_24h:true,distinct_reports:true,settled:true,pdc_comparable:true,target_following:true}};
+  const run=(model,extra={},now=1001)=>learningOverview({thermal_model:model,...extra},now);
+  assert.match(run(base).title,/1°C mai mare/);
+  assert.doesNotMatch(run({...base,checks:{...base.checks,coverage_24h:false}}).title,/1°C/);
+  assert.match(run(base,{},1400).title,/Raport/);
+  assert.match(run(base,{learning_errors:{thermal:"failed"}}).title,/nu pot fi validate/);
+  assert.match(run({...base,status:"balance"}).title,/echilibrarea/);
+  assert.match(run({...base,rooms:[{temp:null,target:22},{temp:21,target:22}]}).title,/senzorii/);
+  assert.match(run({...base,status:"settings_pending"}).title,/confirmă setările/);
+  assert.match(run({...base,status:"collecting"}).title,/strângem date/);
+  assert.equal(run({...base,status:"comfort",rooms:[{temp:22.3,target:22},{temp:21.7,target:22}]}).cold.length,0);
 });

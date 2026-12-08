@@ -191,9 +191,12 @@ class ThermalModel:
         # Use the last 24 fully covered consecutive hours, not scattered observations.
         day=complete[-24:]
         current_hour=int(t//HOUR)*HOUR
-        consecutive=(len(day)==24 and day[-1]["t"]==current_hour-HOUR
-                     and all(b["t"]-a["t"]==HOUR for a,b in zip(day,day[1:]))
-                     and self.since is not None and t-self.since>=DAY)
+        consecutive_hours=0
+        for h in reversed(complete):
+            if h["t"]!=current_hour-(consecutive_hours+1)*HOUR:
+                break
+            consecutive_hours+=1
+        consecutive=(consecutive_hours>=24 and self.since is not None and t-self.since>=DAY)
         def error(h,r):
             z=h["rooms"][r];return z["error"]/z["n"]
         def balanced(h):
@@ -264,6 +267,7 @@ class ThermalModel:
         following=gap_count>0 and sum(h.get("gap_follow",0) for h in day)>=.8*gap_count
         low=gap_count>0 and sum(h.get("gap_low",0) for h in day)>=.8*gap_count
         actual_gap=s.get("target")-s.get("flow") if finite(s.get("target")) and finite(s.get("flow")) else None
+        settled=all(finite(r["rates"]["24"]) and abs(r["rates"]["24"])<=.03 for r in reports) and valid
         status="collecting"
         advice="Se colectează date. Reglajele rămân neschimbate."
         if not self.settings_ready:
@@ -276,8 +280,6 @@ class ThermalModel:
             status="balance";advice="Abateri relative persistente în ultimele 6 ore. Verifică sursele de măsură, aporturile solare, pierderile și debitele circuitelor; nu modifica încă turul."
         elif consecutive and fresh and stable_hours>=24:
             daily=[mean([error(h,r) for h in day]) for r in configured]
-            rates24=[r["rates"]["24"] for r in reports]
-            settled=all(finite(v) and abs(v)<=.03 for v in rates24)
             all_cold=all(v< -TOL for v in daily) and all(v< -TOL for v in errors)
             all_warm=all(v>TOL for v in daily) and all(v>TOL for v in errors)
             if all(abs(v)<=TOL+1e-8 for v in daily+errors) and all(h.get("comfort_bad",1)==0 for h in day):
@@ -314,8 +316,14 @@ class ThermalModel:
             reading=rooms[r];circuits.append(dict(name=reading["name"],direction=direction,circuits=reading.get("circuits",{}),
                 advice="Verifică posibilitatea de a crește debitul, după verificarea cauzei." if direction=="cold" else "Verifică posibilitatea de a reduce debitul, după verificarea cauzei."))
         energy_hours=[h for h in self.hours+([self.current] if self.current else []) if h["t"]>=current_hour-23*HOUR]
-        return dict(version=1,status=status,advice=advice,rooms=reports,settings_ready=self.settings_ready,legacy_changes=len(self.legacy_changes),configured=len(configured),valid=sum(finite(r["temp"]) for r in reports),
-            stable_hours=stable_hours,complete_hours=len(day),consecutive_24h=consecutive,distinct_reports_ok=fresh,
+        return dict(version=1,status=status,advice=advice,rooms=reports,reported_at=round(t),
+            settings_ready=self.settings_ready,legacy_changes=len(self.legacy_changes),configured=len(configured),valid=sum(finite(r["temp"]) for r in reports),
+            current=dict(phase=s.get("phase"),outside=s.get("outside"),flow=s.get("flow"),back=s.get("back"),target=s.get("target"),water=s.get("water"),thermal=s.get("thermal")),
+            checks=dict(coverage_24h=consecutive,relative_balance_24h=stable_hours>=24,
+                        distinct_reports=fresh,settled=settled,pdc_comparable=pdc_comparable,
+                        target_following=following and finite(actual_gap) and abs(actual_gap)<=1,
+                        target_low=low and finite(actual_gap) and actual_gap>2),
+            stable_hours=stable_hours,complete_hours=len(day),consecutive_hours=consecutive_hours,consecutive_24h=consecutive,distinct_reports_ok=fresh,
             hours_since_change=rounded((t-self.since)/HOUR) if self.since is not None else None,
             gap=rounded(gap),mean_error=rounded(center),circuits=circuits,changes=changes,
             reported_pdc_heat_kwh=rounded(sum(h["energy"].get("thermal",0) for h in energy_hours)) if any("thermal" in h["energy"] for h in energy_hours) else None,

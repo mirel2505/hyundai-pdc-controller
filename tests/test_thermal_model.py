@@ -101,3 +101,14 @@ class ThermalTests(unittest.TestCase):
         s=dict(t=26*3600,phase="PDC",flow=30,target=35)
         rooms={str(j):dict(name=str(j),temp=21,target=22,stamp=26*3600,circuits={}) for j in range(2)}
         self.assertNotEqual(model.report(s,rooms)["status"],"raise_flow")
+
+    def test_decision_evidence_and_current_report(self):
+        _,r=self.simulate()
+        self.assertEqual(r["status"],"raise_flow")
+        self.assertGreaterEqual(r["consecutive_hours"],24)
+        self.assertTrue(r["checks"]["coverage_24h"])
+        self.assertTrue(r["checks"]["relative_balance_24h"])
+        self.assertTrue(r["checks"]["target_following"])
+        self.assertTrue(r["checks"]["settled"])
+        self.assertEqual(r["current"]["flow"],35)
+        self.assertEqual(r["reported_at"],26*3600)
