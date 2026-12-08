@@ -130,3 +130,24 @@ test("legacy learning labels use selected language and leave unknown native text
   }
   assert.equal(panel.uiText("sensor.native_device"),"sensor.native_device");
 });
+
+
+test("inventory reload during an in-flight request is queued and returns the newest revision",async()=>{
+  const panel=Object.create(HyundaiPanel.prototype),pending=[],notes={textContent:""};
+  panel._panel={config:{entry_id:"synthetic-entry"}};
+  panel._hass={user:{is_admin:true},callWS:request=>new Promise(resolve=>pending.push({request,resolve}))};
+  panel.$=()=>notes;panel.page="source-catalog";
+  const rendered=[];panel.renderInventoryCards=()=>rendered.push(panel.sourceInventory.revision);
+  panel.renderInventoryList=()=>{};
+  const initial=panel.loadInventory(false);
+  await panel.loadInventory(true);
+  assert.equal(pending.length,1);
+  pending[0].resolve({revision:"old"});
+  await Promise.resolve();
+  assert.equal(pending.length,2);
+  pending[1].resolve({revision:"new"});
+  await initial;
+  assert.deepEqual(rendered,["old","new"]);
+  assert.equal(panel.sourceInventory.revision,"new");
+  assert.equal(panel.inventoryLoading,false);
+});
