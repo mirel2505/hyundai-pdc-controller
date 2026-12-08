@@ -89,3 +89,6 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Lotul 1 — distribuție beta separată
 - Versiune 0.7.0-beta.1, cache assets versionat, domeniul și identificatorii HA păstrați. Teste Chromium suplimentare pentru confirmare master și preview/import complet. Publicarea autorizată de utilizator numai pe ramura test/termic-hub-universal-lot1, numai după candidate și Core success, prerelease (nu latest stable). Artefact complet offline și SHA256. Main/v0.6.1 neatinse. Testarea în HA real rămâne necesară; nu se declară suportul fizic universal.
+
+## Lotul 2 — etapa 5: trepte electrice și istoric separat
+- Semnal fizic explicit obligatoriu pentru rezistența electrică, nu deducere din circulator/AHS. Trepte cu putere nominală separată de măsurată, asociere la sursa electrică, istoric de activitate și contor cumulativ independent, cost observat pe intervale fixe acoperite, fără dublarea contoarelor, refuz reset/goluri, 14 zile vizibile și 366 reținute. Schimbarea mapării treptei creează identitate nouă. Tarife variabile și istoric de activitate multizilnic rămân de completat. Teste lansate pe commit.

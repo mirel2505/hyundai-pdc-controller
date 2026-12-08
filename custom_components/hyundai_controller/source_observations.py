@@ -12,6 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .thermelyvo_bridge import EMBEDDED, OPTION, load_checked
 from .thermelyvo_engine.telemetry_reader import read_telemetry
+from . import auxiliary_history, tariff_scenarios
 
 _LOGGER=logging.getLogger(__name__)
 RUNTIME="hyundai_controller_source_observations"
@@ -21,7 +22,7 @@ def signal(hass,topology,source,now):
     sid=source["id"]
     eid=source.get("hub_source",{}).get("activity_entity")
     if not eid:
-        role={"heat_pump":"compressor","gas":"burner","electric":"pump"}.get(source["source_type"])
+        role={"heat_pump":"compressor","gas":"burner"}.get(source["source_type"])
         eid=next((x["entity_id"] for x in topology.get("telemetry",[]) if x["group"]=="sources" and x["owner_id"]==sid and x["role"]==role),None)
     state=hass.states.get(eid) if eid else None
     if state is None: return eid,None,None
@@ -63,6 +64,8 @@ class SourceObservations:
         self.owner=owner
         self.store=None
         self.records={}
+        self.auxiliary={}
+        self.counters={}
         self.cancel=None
         self.lock=asyncio.Lock()
         self.closed=False
@@ -74,6 +77,10 @@ class SourceObservations:
             if raw is not None and (not isinstance(raw,dict) or not isinstance(raw.get("records"),dict)):
                 raise ValueError("invalid_activity_store")
             self.records=deepcopy(raw["records"]) if raw else {}
+            self.auxiliary=deepcopy(raw.get("auxiliary",{})) if raw else {}
+            self.counters=deepcopy(raw.get("counters",{})) if raw else {}
+            for row in self.auxiliary.values():row.update(last_at=None,last_value=None,last_changed=None)
+            for row in self.counters.values():row["previous"]=None
             # Never bridge a restart.
             for row in self.records.values():
                 row.update(last_at=None,last_value=None,last_changed=None)
@@ -91,8 +98,27 @@ class SourceObservations:
             for s in topo.get("sources",[]):
                 eid,value,changed=signal(self.hass,topo,s,now)
                 update_activity(self.records,s["id"],eid,value,changed,now,day)
+            tz=dt_util.get_time_zone(self.hass.config.time_zone)
+            if tz and topo.get("sources") is not None:
+                counts=auxiliary_history.meter_counts(topo)
+                sources={s["id"]:s for s in topo["sources"]}
+                for device in topo.get("hub_devices",[]):
+                    if device["kind"] not in ("heater_stage","dhw_tank","circulator","actuator","mixing_valve","three_way_valve"):continue
+                    identifier=device["id"];bindings=device["bindings"]
+                    eid=bindings.get("activity")
+                    state=self.hass.states.get(eid) if eid else None
+                    valid=state is not None and 0<=now-(getattr(state,"last_reported",None) or state.last_updated).timestamp()<=90
+                    value={"on":True,"off":False}.get(state.state) if valid else None
+                    update_activity(self.auxiliary,identifier,eid,value,state.last_changed.timestamp() if valid else None,now,day)
+                    meter=bindings.get("energy")
+                    sample=auxiliary_history.counter_sample(self.hass,meter,now) if meter and counts[meter]==1 else None
+                    parent=sources.get(device.get("source_id"),{})
+                    # Stage-specific costs only at explicitly configured fixed parent rate.
+                    rate=tariff_scenarios.current(self.hass,parent)
+                    fixed={"price":rate["price"],"currency":rate["currency"]} if rate["mode"]=="fixed" and rate["status"]=="current" else None
+                    auxiliary_history.update_counter(self.counters,identifier,sample,tz,fixed)
             try:
-                await self.store.async_save({"records":deepcopy(self.records)})
+                await self.store.async_save({"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters)})
             except Exception:
                 self.healthy=False
                 _LOGGER.exception("Source activity save failed")
@@ -102,6 +128,15 @@ class SourceObservations:
         if self.cancel: self.cancel();self.cancel=None
         async with self.lock:
             pass
+
+    def auxiliary_overview(self,topology):
+        day=dt_util.now().date().isoformat();counts=auxiliary_history.meter_counts(topology);out={}
+        for d in topology.get("hub_devices",[]):
+            if d["kind"] not in ("heater_stage","dhw_tank","circulator","actuator","mixing_valve","three_way_valve"):continue
+            row=self.auxiliary.get(d["id"],{});eid=d["bindings"].get("activity");meter=d["bindings"].get("energy")
+            valid=self.healthy and row.get("day")==day and row.get("entity_id")==eid
+            out[d["id"]]={"on_seconds":row.get("on_seconds") if valid else None,"observed_starts":row.get("observed_starts") if valid else None,"observed_seconds":row.get("observed_seconds") if valid else None,"energy":auxiliary_history.summary(self.counters,d["id"],day) if self.healthy and meter and counts[meter]==1 else None,"shared_meter":bool(meter and counts[meter]>1)}
+        return out
 
     def overview(self,topology):
         day=dt_util.now().date().isoformat()
@@ -210,4 +245,4 @@ def overview(hass,entry,topology):
         parent=s.get("hub_source",{}).get("parent_id")
         if not parent:continue
         heaters[s["id"]]={"parent_id":parent,"simultaneous":simultaneous_activity(activity.get(s["id"],{}),activity.get(parent,{}))}
-    return {"activity":activity,"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}
+    return {"activity":activity,"auxiliary_history":monitor.auxiliary_overview(topology) if monitor else {},"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}

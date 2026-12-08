@@ -565,6 +565,8 @@ async def test_heater_activity_and_declared_cascade_strategy(hass):
     from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
     hass.states.async_set("binary_sensor.heater_stage","on")
     t=apply(hass,empty_topology(),{"name":"Heater","source_type":"electric","subtype":"ibh","bindings":{"pump":"binary_sensor.heater_stage"}})
+    assert signal(hass,t,t["sources"][0],dt_util.utcnow().timestamp())[1] is None
+    t=apply(hass,t,{"id":t["sources"][0]["id"],"name":"Heater","source_type":"electric","activity_entity":"binary_sensor.heater_stage"})
     assert signal(hass,t,t["sources"][0],dt_util.utcnow().timestamp())[1] is True
     t=apply(hass,t,{"name":"PDC","source_type":"heat_pump","cascade_group":"A","cascade_role":"leader","cascade_strategy":"alternate"})
     assert t["sources"][-1]["hub_source"]["cascade_strategy"]=="alternate"
@@ -781,3 +783,22 @@ async def test_full_configuration_restore_ws_archives_and_rejects_bad_token(hass
     await call("configuration_restore",False,**args,confirmed=True,token=review["token"])
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+def test_auxiliary_counter_history_rejects_resets_gaps_and_unpriced_intervals():
+    from datetime import timezone
+    from custom_components.hyundai_controller.auxiliary_history import update_counter,summary
+    records={}
+    rate={"price":1.2,"currency":"RON"}
+    def sample(ts,v):return {"stamp":ts,"value":v,"unit":"kWh","entity_id":"sensor.stage"}
+    update_counter(records,"stage",sample(60,10),timezone,rate)
+    update_counter(records,"stage",sample(90,10.05),timezone,rate)
+    update_counter(records,"stage",sample(120,1),timezone,rate)
+    update_counter(records,"stage",sample(240,1.3),timezone,rate)
+    update_counter(records,"stage",sample(270,1.4),timezone,None)
+    import pytest
+    day=summary(records,"stage","1970-01-01")["today"]
+    assert day["kwh"]==pytest.approx(.15)
+    assert day["costs"]["RON"]==pytest.approx(.06)
+    assert day["priced_kwh"]==pytest.approx(.05)
+    assert day["seconds"]==60

@@ -62,8 +62,13 @@ def apply(hass,topology,payload):
     bindings=payload.get("bindings",{})
     if not isinstance(bindings,dict) or not set(bindings)<=set(DEVICE_TYPES[kind]):raise ValueError("invalid_role")
     if any(not eligible(hass,r,eid) for r,eid in bindings.items() if eid is not None):raise ValueError("invalid_entity")
+    nominal=payload.get("nominal_kw",old.get("nominal_kw") if old else None)
+    if nominal is not None and (kind!="heater_stage" or type(nominal) not in (int,float) or not isfinite(nominal) or not 0<nominal<=10000):raise ValueError("invalid_nominal_power")
+    if kind=="heater_stage" and source and not any(s["id"]==source and s["source_type"]=="electric" for s in t["sources"]):raise ValueError("heater_stage_requires_electric_source")
     record={"id":identifier or uuid4().hex,"kind":kind,"name":name.strip(),"source_id":source,
             "zone_id":zone,"room_id":room,"bindings":{r:e for r,e in bindings.items() if e is not None}}
+    if nominal is not None:record["nominal_kw"]=nominal
+    if old and (old["bindings"]!=record["bindings"] or old.get("source_id")!=source):record["id"]=uuid4().hex
     if old:items[items.index(old)]=record
     else:items.append(record)
     return t
