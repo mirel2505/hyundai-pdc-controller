@@ -29,10 +29,12 @@ class Store:
     def async_delay_save(self,fn,delay): self.saved.append(fn())
     async def async_save(self,value): self.saved.append(value)
 
+class HAError(Exception): pass
+
 class Converter:
     @staticmethod
     def convert(value,src,dst):
-        if src!="°C" or dst!="°C": raise ValueError("unit")
+        if src!="°C" or dst!="°C": raise HAError("unit")
         return value
 
 def stub(name,**values):
@@ -53,6 +55,7 @@ class LifecycleTests(IsolatedAsyncioTestCase):
           "homeassistant.components.sensor":stub("homeassistant.components.sensor",SensorEntity=Sensor),
           "homeassistant.const":stub("homeassistant.const",UnitOfTemperature=SimpleNamespace(CELSIUS="°C")),
           "homeassistant.core":stub("homeassistant.core",callback=lambda f:f),
+          "homeassistant.exceptions":stub("homeassistant.exceptions",HomeAssistantError=HAError),
           "homeassistant.helpers":stub("homeassistant.helpers",__path__=[]),
           "homeassistant.helpers.event":stub("homeassistant.helpers.event",async_track_state_change_event=lambda *a:lambda:None,async_track_time_interval=lambda *a:lambda:None),
           "homeassistant.helpers.storage":stub("homeassistant.helpers.storage",Store=Store),
@@ -153,3 +156,23 @@ class LifecycleTests(IsolatedAsyncioTestCase):
             await e.async_added_to_hass()
             self.assertEqual(e._attr_extra_state_attributes["learning_enabled"],enabled)
 
+
+    async def test_unlabelled_ariston_temperature_and_unknown_units(self):
+        e=self.engine()
+        await e.async_added_to_hass()
+        self.assertEqual(e.observation_sample(e.sample())["boiler_target"],45)
+        e.hass.states["sensor.synthetic_ariston_ch_flow_temp"].attributes["unit_of_measurement"]="bad"
+        self.now+=60
+        await e.tick(None)
+        self.assertNotIn("observations",e.errors)
+        self.assertEqual(e._attr_extra_state_attributes["observations"]["samples"],1)
+        self.assertIsNone(e.observation_sample(e.sample())["boiler_flow"])
+
+    async def test_held_frequency_requires_live_bridge_and_heating(self):
+        e=self.engine()
+        hz=e.hass.states["sensor.mock_compressor_operating_frequency"]
+        hz.last_reported=datetime.fromtimestamp(self.now-3000,timezone.utc)
+        self.assertEqual(e.sample()["hz"],75)
+        self.assertTrue(e.sample()["hz_held"])
+        e.hass.states["binary_sensor.mock_status_bit_1_defrosting"].state="on"
+        self.assertIsNone(e.sample()["hz"])

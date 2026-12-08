@@ -15,6 +15,9 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .model import LocalModel
 from .hybrid import HybridModel
 from .observations import Observations
+from .technical_reference import diagnostic as technical_diagnostic
+from homeassistant.exceptions import HomeAssistantError
+from traceback import extract_tb
 from .freshness import age_seconds, usable_state, ROOM_MAX, THERMAL_MAX, BOILER_MAX, DYNAMIC_MAX, ENERGY_MAX
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,7 +27,7 @@ class LearningSensor(SensorEntity):
     _attr_name = "Controller PDC Învățare locală"
     _attr_should_poll = False
     _attr_icon = "mdi:chart-timeline-variant"
-    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "last_attempt"})
+    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "learning_error_details", "technical_reference", "last_attempt"})
 
     def __init__(self, entry):
         self.entry = entry
@@ -35,6 +38,7 @@ class LearningSensor(SensorEntity):
         self.ready = False
         self.restoring = False
         self.errors = {}
+        self.error_details = {}
         self._learning_enabled = entry.options.get("learning", True)
         self._attr_native_value = "Inițializare" if self._learning_enabled else "Pauză"
         self._attr_extra_state_attributes = {"learning_enabled":self._learning_enabled}
@@ -70,11 +74,16 @@ class LearningSensor(SensorEntity):
         if self.errors.get(stage)!=detail:
             _LOGGER.error("AHS Control learning [%s]: %s",stage,detail,exc_info=True)
         self.errors[stage]=detail
+        frames=extract_tb(error.__traceback__)
+        self.error_details[stage]={"type":type(error).__name__,"line":frames[-1].lineno if frames else None}
         self._attr_extra_state_attributes["learning_errors"]=dict(self.errors)
+        self._attr_extra_state_attributes["learning_error_details"]=dict(self.error_details)
 
     def recovered(self, stage):
         self.errors.pop(stage,None)
+        self.error_details.pop(stage,None)
         self._attr_extra_state_attributes["learning_errors"]=dict(self.errors)
+        self._attr_extra_state_attributes["learning_error_details"]=dict(self.error_details)
 
     async def restore_models(self):
         if self.ready or self.restoring or not self._learning_enabled:
@@ -137,7 +146,7 @@ class LearningSensor(SensorEntity):
                 if temp:
                     value=TemperatureConverter.convert(value,state.attributes["unit_of_measurement"],UnitOfTemperature.CELSIUS)
                 return value if isfinite(value) and (not temp or -60<=value<=100) else None
-            except (TypeError,ValueError,KeyError):
+            except (TypeError,ValueError,KeyError,HomeAssistantError):
                 return None
         def sensor(suffix,temp=False,age=THERMAL_MAX):
             return numeric(read("sensor",suffix),age,temp)
@@ -146,6 +155,14 @@ class LearningSensor(SensorEntity):
         flow=sensor("water_outlet_temperature",True)
         water=sensor("water_flow",age=DYNAMIC_MAX)
         hz=sensor("compressor_operating_frequency",age=DYNAMIC_MAX)
+        hz_held=False
+        # A live hydraulic-module reading corroborates bridge activity, not the frequency itself.
+        heartbeat=sensor("ability_of_hydraulic_module",age=300)
+        if hz is None and (water is not None or heartbeat is not None) and flags==["on","off","off"]:
+            hz=sensor("compressor_operating_frequency",age=THERMAL_MAX)
+            hz_held=hz is not None and hz>0
+            if not hz_held:
+                hz=None
         weather=raw("switch","weather_compensation_zone_1")
         target=(numeric(read("sensor","climate_curve_t1s_calculated_value_1"),temp=True) if weather=="on" else
                 numeric(read("number","set_water_temperature_t1s_zone_1"),temp=True) if weather=="off" else None)
@@ -163,7 +180,7 @@ class LearningSensor(SensorEntity):
             if entity.startswith("climate."):
                 try:
                     value=TemperatureConverter.convert(float(state.attributes["current_temperature"]), self.hass.config.units.temperature_unit,UnitOfTemperature.CELSIUS)
-                except (KeyError,TypeError,ValueError):
+                except (KeyError,TypeError,ValueError,HomeAssistantError):
                     continue
             else:
                 value=numeric(state,temp=True)
@@ -176,7 +193,7 @@ class LearningSensor(SensorEntity):
         if weather=="on" and numeric(read("number","weather_compensation_curve_zone_1"))==9:
             curve+=" ("+", ".join(str(raw("number",s)) for s in ("t4h1","t1seth1","t4h2","t1seth2"))+")"
         return dict(t=now,valid=all(v is not None for v in (outdoor,flow,water,hz)) and all(f in ("on","off") for f in flags),
-            key=key,curve=curve,mode=raw("select","operational_mode"),outside=outdoor,flow=flow,back=sensor("water_inlet_temperature",True),hz=hz,water=water,
+            key=key,curve=curve,mode=raw("select","operational_mode"),outside=outdoor,flow=flow,back=sensor("water_inlet_temperature",True),hz=hz,water=water,hz_held=hz_held,
             compressor=flags[0]=="on",defrost=flags[1]=="on",ahs=flags[2]=="on",
             target=target if target is not None and 5<=target<=70 else None,
             energy=kwh*factor if kwh is not None and factor is not None else None,
@@ -244,6 +261,8 @@ class LearningSensor(SensorEntity):
                 v=float(state.state)
                 unit=state.attributes.get("unit_of_measurement")
                 if kind=="temperature":
+                    if unit not in ("°C","°F","K"):
+                        return None
                     v=TemperatureConverter.convert(v,unit,UnitOfTemperature.CELSIUS)
                     return v if isfinite(v) and -60<=v<=100 else None
                 if kind=="energy":
@@ -253,7 +272,7 @@ class LearningSensor(SensorEntity):
                     factor={"W":.001,"kW":1}.get(unit)
                     return v*factor if factor and isfinite(v) and 0<=v*factor<=100 else None
                 return v if isfinite(v) and v>=0 else None
-            except (ValueError,TypeError,KeyError):
+            except (ValueError,TypeError,KeyError,HomeAssistantError):
                 return None
         def flag(state):
             return {"on":True,"off":False}.get(state.state) if state else None
@@ -306,7 +325,7 @@ class LearningSensor(SensorEntity):
             state=self.hass.states.get(self.eid(domain,suffix))
             age=age_seconds(state,now)
             signals[key]={"age_seconds":round(age) if age is not None else None,"limit_seconds":limit,
-                          "valid":sample.get(key) is not None}
+                          "valid":sample.get(key) is not None,"held":key=="hz" and sample.get("hz_held",False)}
         signals["room"]={"age_seconds":round(now-sample["room_stamp"]) if sample["room_stamp"] is not None else None,
                          "limit_seconds":ROOM_MAX,"valid":sample["room"] is not None,
                          "sources":sample["room_sources"],"configured":len(self.source_options.get("temperatures",{}))}
@@ -320,6 +339,7 @@ class LearningSensor(SensorEntity):
             sample=self.sample()
             attrs["last_sample"]=int(sample["t"])
             attrs["signals"]=self.signal_diagnostics(sample)
+            attrs["learning_error_details"]=dict(self.error_details)
             self.recovered("sample")
         except Exception as error:
             self.failure("sample",error)
@@ -346,6 +366,14 @@ class LearningSensor(SensorEntity):
                     self.observations.observe(observed,minute)
                     if analyze:
                         attrs["observations"]=self.observations.report(observed,comfort,len(self.model.cycles))
+                        def meta(suffix):
+                            state=self.hass.states.get(self.eid("sensor",suffix))
+                            return state.state if state else None
+                        try:
+                            capacity=float(meta("unit_capacity"))
+                        except (TypeError,ValueError):
+                            capacity=None
+                        attrs["technical_reference"]=technical_diagnostic(observed,capacity,meta("home_appliance_sub_type"),meta("home_appliance_type"))
                 self.recovered(stage)
             except Exception as error:
                 self.failure(stage,error)
