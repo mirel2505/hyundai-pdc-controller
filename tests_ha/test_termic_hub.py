@@ -1116,6 +1116,14 @@ async def test_shared_topology_survives_reload_and_protects_associations(hass,ha
     assert native_result["topology"]["sources"][0]["hub_source"]==inv["sources"][0]["hub_source"]
     inv=await call("hyundai_controller/source_inventory")
     assert inv["revision"]==native_result["revision"] and inv["sources"][0]["name"]=="Renamed"
+    # A stale editor from either tab must not overwrite the shared topology.
+    stale_revision=native_result["revision"]
+    fresh=await native("rename",{"collection":"sources","id":sid,"name":"Renamed again"},stale_revision)
+    assert fresh["revision"]!=stale_revision
+    await call("hyundai_controller/source_save",False,revision=stale_revision,payload={"name":"Stale","source_type":"electric","zone_ids":[zid],"bindings":{"electrical_power":"sensor.test_power"}})
+    await call("hyundai_controller_thermelyvo/configuration_action",False,action="rename",payload={"collection":"sources","id":sid,"name":"Stale native"},revision=stale_revision)
+    inv=await call("hyundai_controller/source_inventory")
+    assert inv["revision"]==fresh["revision"] and inv["sources"][0]["name"]=="Renamed again"
     inv=await call("hyundai_controller/device_save",revision=inv["revision"],payload={"name":"Stage","kind":"heater_stage","source_id":sid,"zone_id":zid,"bindings":{}})
     t=view.options["topology"]
     assert "Stage" in removal_preview(t,"sources",[sid])["blockers"]
