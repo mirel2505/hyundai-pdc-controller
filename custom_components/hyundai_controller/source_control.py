@@ -5,7 +5,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from .thermelyvo_bridge import DOMAIN, owner_for, lock, status
+from .thermelyvo_bridge import DOMAIN, EMBEDDED, owner_for, lock, status
 from .thermelyvo_engine.embedded_entry import EntryView
 from .thermelyvo_engine.dashboard_config import revision
 
@@ -206,13 +206,14 @@ async def ws_command(hass,connection,msg):
         try:
             if status(hass,owner)["mode"]!="embedded": raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
-            if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
-            source=next((x for x in view.options["topology"]["sources"] if x["id"]==msg["source_id"]),None)
-            if source is None: raise ValueError("invalid_reference")
-            if owner.data.get("prefix") and source.get("hub_source",{}).get("prefix")==owner.data["prefix"]:
-                raise ValueError("use_existing_primary_controls")
-            result=await execute(hass,source,msg["role"],msg["value"],msg["expected"])
-            connection.send_result(msg["id"],result)
+            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+                if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
+                source=next((x for x in view.options["topology"]["sources"] if x["id"]==msg["source_id"]),None)
+                if source is None: raise ValueError("invalid_reference")
+                if owner.data.get("prefix") and source.get("hub_source",{}).get("prefix")==owner.data["prefix"]:
+                    raise ValueError("use_existing_primary_controls")
+                result=await execute(hass,source,msg["role"],msg["value"],msg["expected"])
+                connection.send_result(msg["id"],result)
         except Exception as exc:
             connection.send_error(msg["id"],"command_unconfirmed",str(exc) or type(exc).__name__)
 

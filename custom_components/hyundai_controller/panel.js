@@ -853,7 +853,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const root=this.$("#source-editor");root.replaceChildren();
     const inv=this.sourceInventory,form=document.createElement("form"),fields={};
     form.className="tariff-form";
-    const field=(k,label,type,val,opts=[])=>{const l=document.createElement("label"),e=document.createElement(type==="select"?"select":"input");l.textContent=label;if(type==="select"){for(const [v,t] of opts)e.add(new Option(t,v));}else e.type=type;e.value=val??"";l.append(e);form.append(l);fields[k]=e;return e;};
+    const field=(k,label,type,val,opts=[])=>{const l=document.createElement("label"),e=document.createElement(type==="select"?"select":"input");l.textContent=label;e.setAttribute("aria-label",label);e.name=k;if(type==="select"){for(const [v,t] of opts)e.add(new Option(t,v));}else e.type=type;e.value=val??"";l.append(e);form.append(l);fields[k]=e;return e;};
     field("name","Denumire componentă","text",device?.name||"").required=true;
     const names={dhw_tank:"Boiler ACM",buffer:"Puffer",hydraulic_separator:"Separator hidraulic",circulator:"Circulator",mixing_valve:"Vană amestec",three_way_valve:"Vană cu trei căi",actuator:"Actuator",pv:"Fotovoltaice",battery:"Baterie",grid:"Rețea electrică",meter:"Contor",other:"Altă componentă"};
     const kind=field("kind","Tip componentă","select",device?.kind||"buffer",Object.keys(inv.device_types||{}).map(k=>[k,names[k]||k]));kind.disabled=!!device;
@@ -871,7 +871,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const root=this.$("#source-editor");root.replaceChildren();
     const form=document.createElement("form");form.className="tariff-form";const fields={},meta=source?.hub_source||{};
     const field=(key,label,type,value,opts=[])=>{
-      const wrap=document.createElement("label");wrap.textContent=label;const e=document.createElement(type==="select"?"select":"input");
+      const wrap=document.createElement("label");wrap.textContent=label;const e=document.createElement(type==="select"?"select":"input");e.setAttribute("aria-label",label);e.name=key;
       if(type==="select"){for(const [v,t] of opts)e.add(new Option(t,v));}else e.type=type;
       e.value=value??"";wrap.append(e);form.append(wrap);fields[key]=e;return e;
     };
