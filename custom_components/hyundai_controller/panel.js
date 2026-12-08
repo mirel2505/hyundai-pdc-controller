@@ -530,7 +530,115 @@ const UI_EN=Object.freeze({
   "Configurația nu a fost salvată: ": "Configuration not saved: ",
   "Repaus": "Idle",
   "Etaj pentru camerele AHS": "Floor for AHS rooms",
-  "Distribuitor pentru circuitele AHS": "Manifold for AHS circuits"
+  "Distribuitor pentru circuitele AHS": "Manifold for AHS circuits",
+  "Se așteaptă date locale.": "Waiting for local data.",
+  "Învățarea este oprită sau senzorul este indisponibil.": "Learning is disabled or the sensor is unavailable.",
+  "Cum urmărește pompa ținta?": "How closely does the heat pump track its target?",
+  "Cât durează degivrarea?": "How long does defrost take?",
+  "Cu cât scade turul?": "How much does the supply temperature drop?",
+  "Când revine turul?": "When does the supply temperature recover?",
+  "Învățarea este în pauză; istoricul este păstrat.": "Learning is paused; history is retained.",
+  "Senzorul de învățare este indisponibil.": "The learning sensor is unavailable.",
+  "Așteptăm primele observații.": "Waiting for initial observations.",
+  "Stare învățare": "Learning status",
+  "Diagnostic motor": "Engine diagnostics",
+  "Observare parțială": "Partial observations",
+  "Unele analize nu sunt disponibile; verifică Expert.": "Some analyses are unavailable; check Expert mode.",
+  "Erori motor": "Engine errors",
+  "Analiza surselor de căldură": "Heating source analysis",
+  "Observații privind Hyundai, Ariston, degivrări și comutări.": "Observations for Hyundai, Ariston, defrost and switching.",
+  "Pentru recomandări de reglaj, deschide tabul Termoreglare.": "For adjustment advice, open the Thermal regulation tab.",
+  "OBSERVAȚII SURSE": "SOURCE OBSERVATIONS",
+  "Ce ai de făcut: ": "Next step: ",
+  "Integrarea doar recomandă. Nu schimbă singură reglajele.": "The integration provides advice only. It does not change settings by itself.",
+  "Pompa de căldură încălzește": "Heat pump is heating",
+  "Centrala încălzește": "Boiler is heating",
+  "Pompa se degivrează": "Heat pump is defrosting",
+  "Sursele sunt în repaus": "Sources are idle",
+  "Sistemul este în tranziție": "System is switching",
+  "Sursa nu poate fi confirmată": "Source cannot be confirmed",
+  "Sistemul nu este în încălzire": "System is not heating",
+  "Cum funcționează încălzirea": "Heating operation",
+  "Starea curentă se actualizează": "Current status is updating",
+  "Apa trimisă spre instalație este aproape de temperatura cerută.": "Supply water is close to its target temperature.",
+  "Temperatura apei este momentan sub cea cerută; o singură citire nu dovedește o limitare de putere.": "Water temperature is currently below target; one reading does not establish a capacity limit.",
+  "Există o abatere momentană față de ținta apei.": "There is a temporary deviation from the water temperature target.",
+  "Afară": "Outdoor",
+  "Tur real": "Actual supply",
+  "Performanța surselor · 24 h": "Source performance · 24 h",
+  "Date observate direct. Recomandările de echilibrare și tur se găsesc în Termoreglare.": "Direct observations. Balancing and supply temperature advice is in Thermal regulation.",
+  "Degivrări": "Defrost cycles",
+  "Comutări AHS": "AHS switches",
+  "Durată mediană degivrare: ": "Median defrost duration: ",
+  "Vezi datele tehnice în Expert": "View technical data in Expert mode",
+  "Calitatea datelor · 24 h": "Data quality · 24 h",
+  "Acoperirea reprezintă numărul minutelor cu citire, nu procentul de senzori corecți.": "Coverage is based on minutes with readings, not the percentage of valid sensors.",
+  "Sursă neconfirmată": "Unconfirmed source",
+  "Tranziție": "Transition",
+  "Valabilitatea semnalelor": "Signal validity",
+  "Vârsta ultimei raportări, nu vârsta valorii în sine.": "Age of the last report, not of the value itself.",
+  "Valoare păstrată · nu este o raportare nouă": "Held value · not a new report",
+  "Lipsă / expirat": "Missing / stale",
+  "Referințe tehnice Hyundai": "Hyundai technical references",
+  "Model de referință": "Reference model",
+  "Debit fluxostat orientativ": "Indicative flow switch range",
+  "Înălțime pompă maximă": "Maximum pump head",
+  "Echivalent apă pură": "Pure-water equivalent",
+  "Debitul raportat este în afara intervalului orientativ. Nu înseamnă automat defect; verifică măsurarea și condițiile hidraulice.": "Reported flow is outside the indicative range. This does not establish a fault; check measurement and hydraulic conditions.",
+  "Fișă tehnică publică": "Public technical datasheet",
+  "Referință hidraulică": "Hydraulic reference",
+  "Observații anterioare și context": "Previous observations and context",
+  "Aceste observații nu autorizează modificarea turului. Recomandarea curentă este exclusiv în tabul Termoreglare.": "These observations do not authorize a supply temperature change. Current advice is only in Thermal regulation.",
+  "Recomandările active sunt prezentate exclusiv în ThermelYVO.": "Active advice is shown only in Thermal regulation.",
+  "Hyundai · încălzire": "Hyundai · heating",
+  "Medii ale citirilor disponibile în regim activ; consumul măsurat este parțial dacă există lacune.": "Averages of available readings while active; measured consumption is partial if gaps exist.",
+  "Abatere tur": "Supply deviation",
+  "Putere termică raportată": "Reported thermal power",
+  "Energie produsă observată": "Observed heat production",
+  "Ariston · încălzire": "Ariston · heating",
+  "Gazul și energia electrică provin din contoarele raportate; nu reprezintă căldura livrată.": "Gas and electricity are from reported meters; they are not delivered heat.",
+  "Gaz observat": "Observed gas",
+  "Electricitate observată": "Observed electricity",
+  "Degivrări · 24 h": "Defrost cycles · 24 h",
+  "Cicluri noi": "New cycles",
+  "Durată mediană": "Median duration",
+  "Scădere tur": "Supply temperature drop",
+  "Cicluri din modelul vechi": "Legacy model cycles",
+  "AHS · comutări observate": "AHS · observed switching",
+  "Întârzierea se măsoară de la schimbarea cererii AHS până la confirmarea sursei, nu de la apăsarea butonului.": "Delay is measured from the AHS request change to source confirmation, not the button press.",
+  "Comutări urmărite": "Tracked switches",
+  "Întârziere mediană": "Median delay",
+  "Date lipsă sau respinse per indicator": "Missing or rejected data by metric",
+  "O citire poate avea mai multe câmpuri lipsă. Contoarele resetate nu sunt transformate în consum negativ.": "A reading may have multiple missing fields. Meter resets are not converted into negative consumption.",
+  "Țintă Hyundai": "Hyundai target",
+  "Frecvență": "Frequency",
+  "Țintă Ariston": "Ariston target",
+  "Sursă necunoscută": "Unknown source",
+  "Flacără necunoscută": "Unknown flame state",
+  "Evoluție termică · noul model": "Thermal trend · new model",
+  "Medii pe 15 minute, fără a uni puncte lipsă.": "15-minute averages without connecting missing points.",
+  "Ultima citire: ": "Last reading: ",
+  "Așteptăm date.": "Waiting for data.",
+  "Ultimele ": "Last ",
+  " ore · punct la 15 minute · °C": " hours · 15-minute points · °C",
+  "Se așteaptă primele temperaturi valide.": "Waiting for the first valid temperatures.",
+  "Consum Hyundai": "Hyundai consumption",
+  "Gaz Ariston": "Ariston gas",
+  "Citiri": "Readings",
+  "Acoperire": "Coverage",
+  "Valid": "Valid",
+  "ΔT orientativ": "Indicative ΔT",
+  "ΔT observat": "Observed ΔT",
+  "kW termici": "kW thermal",
+  "kW electrici": "kW electric",
+  "COP pe intervale pereche": "COP over paired intervals",
+  "Revenire": "Recovery",
+  "Exterior": "Outdoor",
+  "Interior": "Indoor",
+  "Tur Hyundai": "Hyundai supply",
+  "Retur Hyundai": "Hyundai return",
+  "Tur Ariston": "Ariston supply",
+  "Retur Ariston": "Ariston return"
 });
 const serviceSettings = new Map(catalog.filter(item => item.range).map(item => [item.key, item]));
 const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -684,6 +792,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.uiLanguage=value;this.$("#hub-language").value=value;
     try{localStorage.setItem("termic-hub.language",value);localStorage.setItem("thermelyvo.language",value);}catch(e){}
     this.applyStaticLanguage();
+    this.learningState=null;this.extraKey=null;
     const child=this.thermelyvoChild;
     if(child&&child.panelLanguage!==value){child.panelLanguage=value;child.render?.();}
     if(this._hass&&this._panel)this.refresh();
@@ -1850,17 +1959,18 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     return "";
   }
   renderLearning(force=false){
+    const tr=value=>this.uiText(value);
     const id=this._panel?.config?.learning_entity;
     const entity=this._hass?.states?.[id];
     if(!force && this.learningState===entity)return;
     this.learningState=entity;
     this.renderObservations(entity);
     const data=entity?.attributes?.insights||{};
-    this.$("#quality").textContent=data.quality || (id?"Se așteaptă date locale.":"Învățarea este oprită sau senzorul este indisponibil.");
+    this.$("#quality").textContent=data.quality || (id?tr("Se așteaptă date locale."):tr("Învățarea este oprită sau senzorul este indisponibil."));
     if(entity?.attributes?.last_sample) this.$("#quality").textContent += " Ultima citire: "+new Date(entity.attributes.last_sample*1000).toLocaleTimeString("ro-RO")+".";
     this.$("#chart").hidden=!entity;
     const root=this.$("#findings");root.replaceChildren();
-    for(const [key,title] of Object.entries({gap:"Cum urmărește pompa ținta?",defrost:"Cât durează degivrarea?",drop:"Cu cât scade turul?",recovery:"Când revine turul?"})){
+    for(const [key,title] of Object.entries({gap:tr("Cum urmărește pompa ținta?"),defrost:tr("Cât durează degivrarea?"),drop:tr("Cu cât scade turul?"),recovery:tr("Când revine turul?")})){
       if(!data[key])continue;
       const section=document.createElement("section");section.className="surface";
       const heading=document.createElement("h3");heading.textContent=title;
@@ -1871,6 +1981,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(entity&&this.learnMode==="expert")this.drawTrend(entity.attributes.trend||[]);
   }
   renderObservations(entity){
+    const tr=value=>this.uiText(value);
     const user=this.$("#learn-user"),expert=this.$("#learn-expert"),metrics=this.$("#learn-metrics");
     user.hidden=this.learnMode==="expert";expert.hidden=this.learnMode!=="expert";
     for(const b of this.shadowRoot.querySelectorAll("[data-learn]"))b.setAttribute("aria-pressed",String(b.dataset.learn===this.learnMode));
@@ -1888,81 +1999,83 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const area=document.createElement("div");area.className="learn-metrics-grid";section.append(area);
       for(const [label,value] of items){const tile=document.createElement("div"),name=document.createElement("small"),v=document.createElement("strong");name.textContent=label;v.textContent=value;tile.append(name,v);area.append(tile);}
     };
-    const v=(value,unit="")=>Number.isFinite(value)?display(value,unit):"Date insuficiente";
+    const v=(value,unit="")=>Number.isFinite(value)?display(value,unit):tr("Date insuficiente");
     if(!entity||entity.state==="unavailable"||entity.state==="unknown"||health.learning_enabled===false||!data||data.version!==2){
-      const reason=health.learning_enabled===false?"Învățarea este în pauză; istoricul este păstrat.":!entity||entity.state==="unavailable"?"Senzorul de învățare este indisponibil.":Object.values(health.learning_errors||{}).join(" · ")||"Așteptăm primele observații.";
-      card(user,"Stare învățare",reason);card(metrics,"Diagnostic motor",reason);return;
+      const reason=health.learning_enabled===false?tr("Învățarea este în pauză; istoricul este păstrat."):!entity||entity.state==="unavailable"?tr("Senzorul de învățare este indisponibil."):Object.values(health.learning_errors||{}).join(" · ")||tr("Așteptăm primele observații.");
+      card(user,tr("Stare învățare"),reason);card(metrics,tr("Diagnostic motor"),reason);return;
     }
-    if(Object.keys(health.learning_errors||{}).length){card(user,"Observare parțială","Unele analize nu sunt disponibile; verifică Expert.");card(metrics,"Erori motor",Object.entries(health.learning_errors).map(([k,v])=>k+": "+v).join(" · "));}
+    if(Object.keys(health.learning_errors||{}).length){card(user,tr("Observare parțială"),tr("Unele analize nu sunt disponibile; verifică Expert."));card(metrics,tr("Erori motor"),Object.entries(health.learning_errors).map(([k,v])=>k+": "+v).join(" · "));}
     const current=data.current||{},u=data.user||{},p=data.pdc||{},a=data.ariston||{},d=data.defrost||{},ahs=data.ahs||{},minutes=data.minutes||{};
-    const overview={title:"Analiza surselor de căldură",reason:"Observații privind Hyundai, Ariston, degivrări și comutări.",next:"Pentru recomandări de reglaj, deschide tabul Termoreglare.",tone:"waiting"};
+    const overview={title:tr("Analiza surselor de căldură"),reason:tr("Observații privind Hyundai, Ariston, degivrări și comutări."),next:tr("Pentru recomandări de reglaj, deschide tabul Termoreglare."),tone:"waiting"};
     const addText=(section,text,cls)=>{const el=document.createElement("p");if(cls)el.className=cls;el.textContent=text;section.append(el);return el;};
     const decision=card(user,overview.title);
     decision.classList.add("learn-decision");decision.dataset.tone=overview.tone;
-    const kicker=document.createElement("small");kicker.className="decision-label";kicker.textContent="OBSERVAȚII SURSE";decision.prepend(kicker);
+    const kicker=document.createElement("small");kicker.className="decision-label";kicker.textContent=tr("OBSERVAȚII SURSE");decision.prepend(kicker);
     addText(decision,overview.reason);
-    const next=addText(decision,"","next-step");const nextLabel=document.createElement("strong");nextLabel.textContent="Ce ai de făcut: ";next.append(nextLabel,document.createTextNode(overview.next));
-    addText(decision,"Integrarea doar recomandă. Nu schimbă singură reglajele.","learn-subtle");
+    const next=addText(decision,"","next-step");const nextLabel=document.createElement("strong");nextLabel.textContent=tr("Ce ai de făcut: ");next.append(nextLabel,document.createTextNode(overview.next));
+    addText(decision,tr("Integrarea doar recomandă. Nu schimbă singură reglajele."),"learn-subtle");
     const tc={phase:current.phase,outside:current.outside,flow:current.flow, target:current.target,back:current.back};
-    const currentPhase={PDC:"Pompa de căldură încălzește",AHS:"Centrala încălzește",defrost:"Pompa se degivrează",idle:"Sursele sunt în repaus",transition:"Sistemul este în tranziție",unknown:"Sursa nu poate fi confirmată",other:"Sistemul nu este în încălzire"};
+    const currentPhase={PDC:tr("Pompa de căldură încălzește"),AHS:tr("Centrala încălzește"),defrost:tr("Pompa se degivrează"),idle:tr("Sursele sunt în repaus"),transition:tr("Sistemul este în tranziție"),unknown:tr("Sursa nu poate fi confirmată"),other:tr("Sistemul nu este în încălzire")};
     const liveReport=Boolean(current.phase&&Number.isFinite(current.reported_at)&&Math.abs(Date.now()/1000-current.reported_at)<=360&&!health.learning_errors?.sample&&!health.learning_errors?.observations);
-    const status=card(user,"Cum funcționează încălzirea",liveReport?(currentPhase[tc.phase]||u.status):"Starea curentă se actualizează");
+    const status=card(user,tr("Cum funcționează încălzirea"),liveReport?(currentPhase[tc.phase]||u.status):tr("Starea curentă se actualizează"));
     status.classList.add("status-card");
     const waterNow=liveReport&&Number.isFinite(tc.flow)&&Number.isFinite(tc.target);
-    if(waterNow&&tc.phase==="PDC")addText(status,Math.abs(tc.target-tc.flow)<=1?"Apa trimisă spre instalație este aproape de temperatura cerută.":tc.target-tc.flow>2?"Temperatura apei este momentan sub cea cerută; o singură citire nu dovedește o limitare de putere.":"Există o abatere momentană față de ținta apei.");
-    grid(status,[["Afară",v(liveReport?tc.outside:null,"°C")],["Tur real",v(liveReport?tc.flow:null,"°C")],["Tur cerut",v(liveReport?tc.target:null,"°C")],["Retur",v(liveReport?tc.back:null,"°C")]]);
-    const sourceSummary=card(user,"Performanța surselor · 24 h","Date observate direct. Recomandările de echilibrare și tur se găsesc în Termoreglare.");
-    grid(sourceSummary,[["COP Hyundai",v(p.cop)],["Consum Hyundai",v(p.electric,"kWh")],["Gaz Ariston",v(a.gas,"kWh")],["Degivrări",String(d.count??0)],["Comutări AHS",String(ahs.switches??0)]]);
-    if(d.count>0)addText(sourceSummary,"Durată mediană degivrare: "+v(d.duration,"min"));
-    const more=document.createElement("button");more.type="button";more.className="learn-text-btn";more.textContent="Vezi datele tehnice în Expert";more.addEventListener("click",()=>this.$('[data-learn="expert"]').click());sourceSummary.append(more);
-    const quality=card(metrics,"Calitatea datelor · 24 h","Acoperirea reprezintă numărul minutelor cu citire, nu procentul de senzori corecți.");
-    grid(quality,[["Citiri",String(data.samples)],["Acoperire",v(data.coverage,"%")],["Sursă neconfirmată",v(minutes.unknown||0,"min")],["Tranziție",v(minutes.transition||0,"min")]]);
-    const signals=card(metrics,"Valabilitatea semnalelor","Vârsta ultimei raportări, nu vârsta valorii în sine.");
-    grid(signals,Object.entries(health.signals||{}).map(([k,s])=>[k,(s.held?"Valoare păstrată · nu este o raportare nouă":s.valid?"Valid":"Lipsă / expirat")+" · "+(Number.isFinite(s.age_seconds)?Math.round(s.age_seconds/60)+" min":"—")]));
+    if(waterNow&&tc.phase==="PDC")addText(status,Math.abs(tc.target-tc.flow)<=1?tr("Apa trimisă spre instalație este aproape de temperatura cerută."):tc.target-tc.flow>2?tr("Temperatura apei este momentan sub cea cerută; o singură citire nu dovedește o limitare de putere."):tr("Există o abatere momentană față de ținta apei."));
+    grid(status,[[tr("Afară"),v(liveReport?tc.outside:null,"°C")],[tr("Tur real"),v(liveReport?tc.flow:null,"°C")],[tr("Tur cerut"),v(liveReport?tc.target:null,"°C")],[tr("Retur"),v(liveReport?tc.back:null,"°C")]]);
+    const sourceSummary=card(user,tr("Performanța surselor · 24 h"),tr("Date observate direct. Recomandările de echilibrare și tur se găsesc în Termoreglare."));
+    grid(sourceSummary,[["COP Hyundai",v(p.cop)],[tr("Consum Hyundai"),v(p.electric,"kWh")],[tr("Gaz Ariston"),v(a.gas,"kWh")],[tr("Degivrări"),String(d.count??0)],[tr("Comutări AHS"),String(ahs.switches??0)]]);
+    if(d.count>0)addText(sourceSummary,tr("Durată mediană degivrare: ")+v(d.duration,"min"));
+    const more=document.createElement("button");more.type="button";more.className="learn-text-btn";more.textContent=tr("Vezi datele tehnice în Expert");more.addEventListener("click",()=>this.$('[data-learn="expert"]').click());sourceSummary.append(more);
+    const quality=card(metrics,tr("Calitatea datelor · 24 h"),tr("Acoperirea reprezintă numărul minutelor cu citire, nu procentul de senzori corecți."));
+    grid(quality,[[tr("Citiri"),String(data.samples)],[tr("Acoperire"),v(data.coverage,"%")],[tr("Sursă neconfirmată"),v(minutes.unknown||0,"min")],[tr("Tranziție"),v(minutes.transition||0,"min")]]);
+    const signals=card(metrics,tr("Valabilitatea semnalelor"),tr("Vârsta ultimei raportări, nu vârsta valorii în sine."));
+    grid(signals,Object.entries(health.signals||{}).map(([k,s])=>[k,(s.held?tr("Valoare păstrată · nu este o raportare nouă"):s.valid?tr("Valid"):tr("Lipsă / expirat"))+" · "+(Number.isFinite(s.age_seconds)?Math.round(s.age_seconds/60)+" min":"—")]));
     const ref=health.technical_reference;
     if(ref){
-      const section=card(metrics,"Referințe tehnice Hyundai",ref.note);
-      grid(section,[["Model de referință",ref.profile],["ΔT orientativ",v(ref.delta_reference,"°C")],["Debit fluxostat orientativ",ref.flow_reference.join("–")+" m³/h"],["Înălțime pompă maximă",v(ref.head_max_m,"mCA")],["ΔT observat",v(ref.delta,"°C")],["Echivalent apă pură",v(ref.water_equivalent_kw,"kW")]]);
-      if(ref.flow_outside_reference){const note=document.createElement("p");note.textContent="Debitul raportat este în afara intervalului orientativ. Nu înseamnă automat defect; verifică măsurarea și condițiile hidraulice.";section.append(note);}
-      for(const row of ref.rated||[]){const line=document.createElement("p");line.textContent="A7/W"+row.flow+": "+v(row.heat,"kW termici")+" · "+v(row.electric,"kW electrici")+" · COP "+row.cop;section.append(line);}
+      const section=card(metrics,tr("Referințe tehnice Hyundai"),ref.note);
+      grid(section,[[tr("Model de referință"),ref.profile],[tr("ΔT orientativ"),v(ref.delta_reference,"°C")],[tr("Debit fluxostat orientativ"),ref.flow_reference.join("–")+" m³/h"],[tr("Înălțime pompă maximă"),v(ref.head_max_m,"mCA")],[tr("ΔT observat"),v(ref.delta,"°C")],[tr("Echivalent apă pură"),v(ref.water_equivalent_kw,"kW")]]);
+      if(ref.flow_outside_reference){const note=document.createElement("p");note.textContent=tr("Debitul raportat este în afara intervalului orientativ. Nu înseamnă automat defect; verifică măsurarea și condițiile hidraulice.");section.append(note);}
+      for(const row of ref.rated||[]){const line=document.createElement("p");line.textContent="A7/W"+row.flow+": "+v(row.heat,tr("kW termici"))+" · "+v(row.electric,tr("kW electrici"))+" · COP "+row.cop;section.append(line);}
       if(ref.water_equivalent_note){const note=document.createElement("p");note.textContent=ref.water_equivalent_note;section.append(note);}
-      for(const [label,url] of [["Fișă tehnică publică",ref.source],["Referință hidraulică",ref.hydraulics_source]])if(typeof url==="string"&&url.startsWith("https://www.sibotherm.com/")){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=label;section.append(link,document.createElement("p"));}
+      for(const [label,url] of [[tr("Fișă tehnică publică"),ref.source],[tr("Referință hidraulică"),ref.hydraulics_source]])if(typeof url==="string"&&url.startsWith("https://www.sibotherm.com/")){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=label;section.append(link,document.createElement("p"));}
     }
-    const historicalAdvice=card(metrics,"Observații anterioare și context","Aceste observații nu autorizează modificarea turului. Recomandarea curentă este exclusiv în tabul Termoreglare.");
-    addText(historicalAdvice,"Recomandările active sunt prezentate exclusiv în ThermelYVO.");
-    const hp=card(metrics,"Hyundai · încălzire","Medii ale citirilor disponibile în regim activ; consumul măsurat este parțial dacă există lacune.");
-    grid(hp,[["Abatere tur",v(p.gap,"°C")],["ΔT",v(p.delta,"°C")],["Compresor",v(p.hz,"Hz")],["Debit",v(p.flow,"m³/h")],["Putere termică raportată",v(p.thermal,"kW")],["Energie electrică observată",v(p.electric,"kWh")],["Energie produsă observată",v(p.produced,"kWh")],["COP pe intervale pereche",v(p.cop)]]); 
-    const boiler=card(metrics,"Ariston · încălzire","Gazul și energia electrică provin din contoarele raportate; nu reprezintă căldura livrată.");
-    grid(boiler,[["Abatere tur",v(a.gap,"°C")],["ΔT",v(a.delta,"°C")],["Gaz observat",v(a.gas,"kWh")],["Electricitate observată",v(a.electric,"kWh")]]);
-    const def=card(metrics,"Degivrări · 24 h");
-    grid(def,[["Cicluri noi",String(d.count??0)],["Durată mediană",v(d.duration,"min")],["Scădere tur",v(d.drop,"°C")],["Revenire",v(d.recovery,"min")],["Cicluri din modelul vechi",String(d.legacy??0)]]);
-    const ac=card(metrics,"AHS · comutări observate","Întârzierea se măsoară de la schimbarea cererii AHS până la confirmarea sursei, nu de la apăsarea butonului.");
-    grid(ac,[["Comutări urmărite",String(ahs.switches??0)],["Întârziere mediană",v(ahs.delay,"min")]]);
-    const reasons=card(metrics,"Date lipsă sau respinse per indicator","O citire poate avea mai multe câmpuri lipsă. Contoarele resetate nu sunt transformate în consum negativ.");
-    const labels={outside:"Exterior",room:"Interior",flow:"Tur Hyundai",back:"Retur Hyundai",target:"Țintă Hyundai",hz:"Frecvență",water:"Debit",thermal:"Putere termică",boiler_flow:"Tur Ariston",boiler_back:"Retur Ariston",boiler_target:"Țintă Ariston",source_unknown:"Sursă necunoscută",source_transition:"Tranziție",flame_unknown:"Flacără necunoscută"};
+    const historicalAdvice=card(metrics,tr("Observații anterioare și context"),tr("Aceste observații nu autorizează modificarea turului. Recomandarea curentă este exclusiv în tabul Termoreglare."));
+    addText(historicalAdvice,tr("Recomandările active sunt prezentate exclusiv în ThermelYVO."));
+    const hp=card(metrics,tr("Hyundai · încălzire"),tr("Medii ale citirilor disponibile în regim activ; consumul măsurat este parțial dacă există lacune."));
+    grid(hp,[[tr("Abatere tur"),v(p.gap,"°C")],["ΔT",v(p.delta,"°C")],[tr("Compresor"),v(p.hz,"Hz")],[tr("Debit"),v(p.flow,"m³/h")],[tr("Putere termică raportată"),v(p.thermal,"kW")],[tr("Energie electrică observată"),v(p.electric,"kWh")],[tr("Energie produsă observată"),v(p.produced,"kWh")],[tr("COP pe intervale pereche"),v(p.cop)]]); 
+    const boiler=card(metrics,tr("Ariston · încălzire"),tr("Gazul și energia electrică provin din contoarele raportate; nu reprezintă căldura livrată."));
+    grid(boiler,[[tr("Abatere tur"),v(a.gap,"°C")],["ΔT",v(a.delta,"°C")],[tr("Gaz observat"),v(a.gas,"kWh")],[tr("Electricitate observată"),v(a.electric,"kWh")]]);
+    const def=card(metrics,tr("Degivrări · 24 h"));
+    grid(def,[[tr("Cicluri noi"),String(d.count??0)],[tr("Durată mediană"),v(d.duration,"min")],[tr("Scădere tur"),v(d.drop,"°C")],[tr("Revenire"),v(d.recovery,"min")],[tr("Cicluri din modelul vechi"),String(d.legacy??0)]]);
+    const ac=card(metrics,tr("AHS · comutări observate"),tr("Întârzierea se măsoară de la schimbarea cererii AHS până la confirmarea sursei, nu de la apăsarea butonului."));
+    grid(ac,[[tr("Comutări urmărite"),String(ahs.switches??0)],[tr("Întârziere mediană"),v(ahs.delay,"min")]]);
+    const reasons=card(metrics,tr("Date lipsă sau respinse per indicator"),tr("O citire poate avea mai multe câmpuri lipsă. Contoarele resetate nu sunt transformate în consum negativ."));
+    const labels={outside:tr("Exterior"),room:tr("Interior"),flow:tr("Tur Hyundai"),back:tr("Retur Hyundai"),target:tr("Țintă Hyundai"),hz:tr("Frecvență"),water:tr("Debit"),thermal:tr("Putere termică"),boiler_flow:tr("Tur Ariston"),boiler_back:tr("Retur Ariston"),boiler_target:tr("Țintă Ariston"),source_unknown:tr("Sursă necunoscută"),source_transition:tr("Tranziție"),flame_unknown:tr("Flacără necunoscută")};
     for(const [key,count] of Object.entries(data.missing||{}).sort((a,b)=>b[1]-a[1])){const row=document.createElement("div");row.className="reason";const name=document.createElement("span"),value=document.createElement("strong");name.textContent=labels[key]||key;value.textContent=count;row.append(name,value);reasons.append(row);}
-    const graph=card(metrics,"Evoluție termică · noul model","Medii pe 15 minute, fără a uni puncte lipsă.");
+    const graph=card(metrics,tr("Evoluție termică · noul model"),tr("Medii pe 15 minute, fără a uni puncte lipsă."));
     const chart=document.createElement("canvas");chart.id="observations-chart";chart.className="graph";graph.append(chart);
     const fold=graph.parentElement;fold.addEventListener("toggle",()=>{if(fold.open)this.drawObservationTrend(chart,data.trend||[]);});if(fold.open)this.drawObservationTrend(chart,data.trend||[]);
   }
   drawObservationTrend(canvas,points){
+    const tr=value=>this.uiText(value);
     if(this.learnMode!=="expert")return;
     const width=Math.max(240,canvas.clientWidth),height=145,dpr=window.devicePixelRatio||1;canvas.width=width*dpr;canvas.height=height*dpr;
     const c=canvas.getContext("2d");c.scale(dpr,dpr);const end=Date.now()/1000,start=end-48*3600;
     const rows=points.filter(r=>r[0]>=start&&r[0]<=end),values=rows.flatMap(r=>r.slice(1)).filter(Number.isFinite);
-    if(!values.length){c.fillStyle="#c0cfd1";c.fillText("Așteptăm date.",12,24);return;}
+    if(!values.length){c.fillStyle="#c0cfd1";c.fillText(tr("Așteptăm date."),12,24);return;}
     const lo=Math.min(...values)-1,hi=Math.max(...values)+1,x=t=>8+(t-start)/(end-start)*(width-16),y=v=>8+(hi-v)/(hi-lo)*(height-24);
     for(const [col,color] of [[1,"#fac381"],[2,"#f3a979"],[3,"#90d3fa"]]){c.strokeStyle=color;c.fillStyle=color;c.lineWidth=2;let prev=null;for(const row of rows){if(!Number.isFinite(row[col])){prev=null;continue;}if(prev&&row[0]-prev[0]<=900){c.beginPath();c.moveTo(x(prev[0]),y(prev[col]));c.lineTo(x(row[0]),y(row[col]));c.stroke();}c.fillRect(x(row[0])-1,y(row[col])-1,3,3);prev=row;}}
-    c.font="11px system-ui";c.fillStyle="#fac381";c.fillText("Țintă",8,height-2);c.fillStyle="#f3a979";c.fillText("Tur",72,height-2);c.fillStyle="#90d3fa";c.fillText("Retur",120,height-2);
+    c.font="11px system-ui";c.fillStyle="#fac381";c.fillText(tr("Țintă"),8,height-2);c.fillStyle="#f3a979";c.fillText(tr("Tur"),72,height-2);c.fillStyle="#90d3fa";c.fillText(tr("Retur"),120,height-2);
   }
   drawTrend(points){
+    const tr=value=>this.uiText(value);
     const canvas=this.$("#chart canvas"), width=Math.max(240,canvas.clientWidth), height=145;
     const ratio=window.devicePixelRatio||1;canvas.width=width*ratio;canvas.height=height*ratio;
     const ctx=canvas.getContext("2d");ctx.scale(ratio,ratio);
     const end=Date.now()/1000,start=end-this.hours*3600;
     const rows=points.filter(row=>row[0]>=start && row[0]<=end);
     const values=rows.flatMap(row=>row.slice(1)).filter(Number.isFinite);
-    this.$("#chart-note").textContent=values.length?"Ultimele "+this.hours+" ore · punct la 15 minute · °C":"Se așteaptă primele temperaturi valide.";
+    this.$("#chart-note").textContent=values.length?tr("Ultimele ")+this.hours+tr(" ore · punct la 15 minute · °C"):tr("Se așteaptă primele temperaturi valide.");
     if(!values.length)return;
     const lo=Math.floor(Math.min(...values))-1,hi=Math.ceil(Math.max(...values))+1;
     const x=t=>30+(t-start)/(end-start)*(width-37),y=v=>10+(hi-v)/(hi-lo)*(height-23);
