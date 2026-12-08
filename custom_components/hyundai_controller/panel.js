@@ -845,6 +845,17 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     for(const s of this.sourceInventory?.sources||[]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");name.textContent=s.name+" · "+s.source_type;edit.textContent="Configurează";edit.onclick=()=>this.editInventorySource(s);remove.textContent="Elimină";remove.onclick=async()=>{if(!window.confirm("Elimini "+s.name+" din configurație? Istoricul nu este șters."))return;remove.disabled=true;try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_remove",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,source_id:s.id,confirmed:true});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();}catch(e){this.$("#source-catalog-note").textContent=e.message||"Eliminare nereușită";}finally{remove.disabled=false;}};row.append(name,edit,remove);root.append(row);}
     this.renderInstallationDevices();
     this.renderLegacyBoilers();
+    if(this.sourceInventory?.legacy_primary){
+      const section=document.createElement("section");section.className="surface";const title=document.createElement("h3");title.textContent="Migrare AHS existent";section.append(title);
+      const floor=document.createElement("select");floor.setAttribute("aria-label","Etaj pentru camerele AHS");floor.add(new Option("Doar sursa principală",""));for(const f of this.sourceInventory.floors||[])floor.add(new Option(f.name,f.id));
+      const button=document.createElement("button"),result=document.createElement("div");button.textContent="Verifică migrarea AHS";button.type="button";section.append(floor,button,result);root.prepend(section);
+      button.onclick=async()=>{button.disabled=true;result.replaceChildren();try{
+        const request={type:"hyundai_controller/legacy_migrate",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision};if(floor.value)request.floor_id=floor.value;
+        const review=await this._hass.callWS(request);for(const row of review.operations||[]){const p=document.createElement("p");p.textContent=(row.kind==="primary"?"Pompă: ":"Cameră: ")+row.name+" · "+JSON.stringify(row.bindings||row.entity_id);result.append(p);}
+        for(const note of review.notes||[]){const p=document.createElement("p");p.textContent=note;result.append(p);}
+        if(review.count){const apply=document.createElement("button");apply.textContent="Confirmă migrarea";apply.type="button";result.append(apply);apply.onclick=async()=>{if(!window.confirm("Importă configurația verificată? Istoricul AHS rămâne neschimbat."))return;apply.disabled=true;try{const r=await this._hass.callWS({...request,confirmed:true,token:review.token});this.sourceInventory=r.inventory;this.renderInventoryList();this.renderInventoryCards();this.$("#source-catalog-note").textContent="Migrare aplicată.";}catch(e){result.textContent=e.message||"Migrare nereușită";}};}
+      }catch(e){result.textContent=e.message||"Migrare indisponibilă";}finally{button.disabled=false;}};
+    }
   }
   async exportCatalog(){
     const note=this.$("#source-catalog-note");

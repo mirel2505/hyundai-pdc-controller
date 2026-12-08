@@ -645,3 +645,31 @@ async def test_registry_identity_association_with_real_registry(hass):
     with pytest.raises(ValueError,match="physical_identity_changed"):
         apply(hass,t,{"id":sid,"name":"Boiler","source_type":"gas","device_id":None})
     assert apply(hass,t,{"id":sid,"name":"New name","source_type":"gas"})["sources"][0]["hub_source"]["device_id"]==device.id
+
+
+async def test_explicit_legacy_migration_preserves_existing_and_original_options(hass):
+    from types import SimpleNamespace
+    from custom_components.hyundai_controller.legacy_migration import prepare
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    from custom_components.hyundai_controller.source_inventory import apply
+    from copy import deepcopy
+    p="legacy_midea"
+    hass.states.async_set(f"sensor.{p}_water_outlet_temperature","30",{"unit_of_measurement":"°C"})
+    hass.states.async_set(f"sensor.{p}_water_inlet_temperature","25",{"unit_of_measurement":"°C"})
+    hass.states.async_set(f"select.{p}_operational_mode","Heat")
+    hass.states.async_set("sensor.old_room","22",{"unit_of_measurement":"°C"})
+    owner=SimpleNamespace(data={"prefix":p},options={"pump_name":"Original","temperatures":{"sensor.old_room":"Room"},"room_config":{"sensor.old_room":{"target":22,"circuits":{"1":.9}}}})
+    original=deepcopy(owner.options)
+    t,floor=add_item(empty_topology(),"floors","Ground")
+    t=apply(hass,t,{"name":"Existing","source_type":"heat_pump","bindings":{"supply_temperature":f"sensor.{p}_water_outlet_temperature","return_temperature":f"sensor.{p}_water_inlet_temperature"}})
+    sid=t["sources"][0]["id"]
+    result,review=prepare(hass,owner,t,"revision",floor)
+    assert review["count"]==2
+    assert prepare(hass,owner,t,"revision",floor)[1]["token"]==review["token"]
+    assert result["sources"][0]["id"]==sid and len(result["sources"])==1
+    assert result["sources"][0]["hub_source"]["prefix"]==p
+    assert result["sources"][0]["hub_source"]["control_enabled"] is False
+    assert result["rooms"][0]["heating_target_c"]==22
+    assert result["bindings"][0]["entity_id"]=="sensor.old_room"
+    assert owner.options==original and not t["rooms"]
+    assert prepare(hass,owner,result,"next",floor)[1]["count"]==0
