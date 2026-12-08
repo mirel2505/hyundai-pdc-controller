@@ -151,3 +151,21 @@ test("inventory reload during an in-flight request is queued and returns the new
   assert.equal(panel.sourceInventory.revision,"new");
   assert.equal(panel.inventoryLoading,false);
 });
+
+
+test("formatted legacy observations preserve numeric evidence in English and Romanian",()=>{
+  const panel=Object.create(HyundaiPanel.prototype);panel.uiLanguage="en";
+  assert.equal(panel.legacyInsightText("42 ore și 7 degivrări complete în istoricul local."),"42 hours and 7 completed defrost cycles in local history.");
+  assert.equal(panel.legacyInsightText("Durată: Istoric insuficient (2/3)."),"Duration: Insufficient history (2/3).");
+  assert.equal(panel.legacyInsightText("Scăderea turului: Mediană 4.1 °C · interval observat 2.0–6.0 °C · 5 cazuri."),"Supply temperature drop: Median 4.1 °C · observed range 2.0–6.0 °C · 5 cases.");
+  panel.uiLanguage="ro";assert.equal(panel.legacyInsightText("Durată: Istoric insuficient (2/3)."),"Durată: Istoric insuficient (2/3).");
+});
+test("a device editor saves with its original revision, not the last fetched inventory",async()=>{
+  const panel=Object.create(HyundaiPanel.prototype),requests=[];
+  panel.sourceInventory={revision:"new"};panel._panel={config:{entry_id:"synthetic-entry"}};
+  panel._hass={callWS:async request=>{requests.push(request);throw Error("configuration_changed");}};
+  const note={textContent:""};panel.$=()=>note;panel.uiLanguage="en";
+  await panel.saveInstallationDevice({name:"Test"},"old");
+  assert.equal(requests[0].revision,"old");assert.equal(panel.sourceInventory.revision,"new");
+  assert.match(note.textContent,/configuration_changed/);
+});
