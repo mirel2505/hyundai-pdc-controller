@@ -353,3 +353,21 @@ async def test_source_controls_are_explicit_and_scoped(hass,hass_ws_client,enabl
     assert len(calls)==1
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+def test_activity_and_cascade_coverage_never_invent_data():
+    from custom_components.hyundai_controller.source_observations import update_activity,cascade_totals
+    records={}
+    for t,state in [(100,False),(130,True),(160,True),(500,True),(530,None),(560,True)]:
+        update_activity(records,"a","binary_sensor.a",state,130 if state else 100,t,"2026-12-08")
+    assert records["a"]["observed_starts"]==1
+    assert records["a"]["on_seconds"]==30
+    sources=[{"id":s,"source_type":"heat_pump","hub_source":{"cascade_group":"A"},"power_boundary_confirmed":True,"energy_boundary_confirmed":True} for s in ("a","b")]
+    topology={"sources":sources}
+    readings=[{"group":"sources","owner_id":s,"role":r,"entity_id":s+"_"+r,"value":v,"status":"reported","timestamp":100} for s in ("a","b") for r,v in (("electrical_power",1000),("thermal_power",3000))]
+    result=cascade_totals(topology,readings,{},{"a":{"active":True}})["A"]
+    assert result["electrical_w"]==2000 and result["thermal_w"]==6000
+    assert result["instant_ratio"]==3 and result["daily_electric_kwh"] is None
+    assert result["active"]==1 and result["unknown"]==1
+    readings[-1]["entity_id"]=readings[1]["entity_id"]
+    assert cascade_totals(topology,readings,{}, {})["A"]["thermal_w"] is None

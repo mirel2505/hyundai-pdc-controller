@@ -17,7 +17,9 @@ from .thermelyvo_engine.telemetry import ROLE_GROUPS, BINARY, TEMPERATURES, UNIT
 from .thermelyvo_engine.fuel_economics import configure_fuel
 from .thermelyvo_engine.source_settings import set_source_settings
 from .thermelyvo_engine.topology_remove import remove_item
-from .source_control import describe, validate_mapping
+from .source_control import describe, validate_mapping, control_entities
+from .source_observations import overview as source_overview
+from .thermelyvo_engine.operation_mode import configure_mode
 
 KEY = "hub_source"
 TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "hybrid", "other", "unintegrated")
@@ -93,7 +95,8 @@ def snapshot(hass, entry):
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "bindings":deepcopy(t.get("telemetry",[])),
             "midea":midea_candidates(hass),
-            "controls":{s["id"]:describe(hass,s) for s in t["sources"]}}
+            "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
+            **source_overview(hass,entry,t)}
 
 
 def apply(hass, topology, payload):
@@ -156,6 +159,9 @@ def apply(hass, topology, payload):
     source[KEY]={"control_enabled":enabled,"controls":controls,"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
                  "model":text_value(payload.get("model","")),"capacity_kw":positive(payload.get("capacity_kw")),
                  "cascade_group":group,"cascade_role":role,"subtype":subtype,"parent_id":parent}
+    active_control_ids=set(control_entities(source).values()) if enabled else set()
+    if active_control_ids and any(x["id"]!=sid and x.get(KEY,{}).get("control_enabled") is True and active_control_ids.intersection(control_entities(x).values()) for x in t["sources"]):
+        raise ValueError("shared_control")
     for r,eid in bindings.items():
         previous=next((x for x in t.get("telemetry",[]) if x["group"]=="sources" and x["owner_id"]==sid and x["role"]==r),{})
         if eid==previous.get("entity_id"):
@@ -171,6 +177,12 @@ def apply(hass, topology, payload):
         current=next(s for s in t["sources"] if s["id"]==sid)
         properties={k:raw.get(k,current.get(k,default)) for k,default in (("fluid_type","unknown"),("density_kg_m3",None),("cp_j_kgk",None),("tariff",None),("currency",None),("power_boundary_confirmed",False),("energy_boundary_confirmed",False))}
         t=set_source_settings(t,sid,**properties)
+    if "reported_mode" in payload:
+        raw=payload["reported_mode"]
+        if not isinstance(raw,dict): raise ValueError("invalid_mode_mapping")
+        eid=raw.get("entity_id") or None
+        if eid and not registered(hass,eid): raise ValueError("invalid_entity")
+        t=configure_mode(t,sid,eid,**raw.get("states",{}))
     # Explicit tariff settings, shared with the existing Termoreglare fuel model.
     if "fuel" in payload:
         if kind!="gas" or not isinstance(payload["fuel"],dict):

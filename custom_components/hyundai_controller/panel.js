@@ -754,9 +754,14 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     area.hidden=Boolean(this._panel?.config?.prefix)&&!sources.length;
     const reading=(id)=>this._hass.states[id];
     const bind=s=>Object.fromEntries((inv?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===s.id).map(b=>[b.role,b.entity_id]));
-    const key=JSON.stringify(sources.map(s=>[s,inv?.controls?.[s.id], [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])]));
+    const key=JSON.stringify([inv?.cascades,inv?.activity,inv?.energy,sources.map(s=>[s,inv?.controls?.[s.id], [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
     if(this.inventoryCardsKey===key)return;this.inventoryCardsKey=key;root.replaceChildren();
     if(!sources.length){const p=document.createElement("p");p.textContent="Nicio sursă configurată. Adaugă echipamentele instalației.";root.append(p);}
+    for(const [name,group] of Object.entries(inv?.cascades||{})){
+      const section=document.createElement("section");section.className="surface";section.style.marginBottom="10px";const h=document.createElement("h2");h.textContent="Cascadă · "+name;section.append(h);
+      const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=label;v.textContent=value;r.append(l,v);section.append(r);};
+      line("Pompe active observate",group.active+" / "+group.members.length+(group.unknown?" · "+group.unknown+" necunoscute":""));line("Putere electrică totală",Number.isFinite(group.electrical_w)?display(group.electrical_w,"W"):"Date insuficiente");line("Putere termică totală",Number.isFinite(group.thermal_w)?display(group.thermal_w,"W"):"Date insuficiente");if(Number.isFinite(group.instant_ratio))line("Raport termic/electric instantaneu",group.instant_ratio.toFixed(2));line("Energie electrică azi (acoperire completă)",Number.isFinite(group.daily_electric_kwh)?display(group.daily_electric_kwh,"kWh"):"Date insuficiente");if(group.daily_cost)line("Cost estimat azi",display(group.daily_cost.amount,group.daily_cost.currency));root.append(section);
+    }
     for(const source of sources){
       const section=document.createElement("section");section.className="surface";section.style.marginBottom="10px";
       const head=document.createElement("h2");head.textContent=source.name;section.append(head);
@@ -771,12 +776,20 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
         value.onclick=()=>this.moreInfo(id);row.append(name,value);section.append(row);
       }
       if(source.fuel?.billing_kwh_per_unit){const p=document.createElement("p");p.textContent="Tarif: "+source.fuel.tariff+" "+source.fuel.currency+"/"+source.fuel.billing_unit+" · "+(source.fuel.tariff/source.fuel.billing_kwh_per_unit).toFixed(3)+" "+source.fuel.currency+"/kWh combustibil";section.append(p);}
+      const activity=inv?.activity?.[source.id],daily=inv?.energy?.[source.id]?.daily;
+      if(activity?.entity_id||daily){
+        const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent="Observații de astăzi";fold.append(sum);
+        const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=label;v.textContent=value;r.append(l,v);fold.append(r);};
+        if(activity?.entity_id){line("Porniri observate",String(activity.observed_starts??"—"));line("Durată ON observată",Number.isFinite(activity.on_seconds)?display(activity.on_seconds/3600,"h"):"—");line("Interval acoperit prin citiri",Number.isFinite(activity.observed_seconds)?display(activity.observed_seconds/3600,"h"):"—");}
+        if(daily){line("Energie electrică observată",Number.isFinite(daily.electric_kwh)?display(daily.electric_kwh,"kWh"):"—");line("Acoperire energie",Number.isFinite(daily.coverage)?display(daily.coverage*100,"%"):"—");if(daily.current_tariff_cost)line("Cost estimat",display(daily.current_tariff_cost.amount,daily.current_tariff_cost.currency));if(Number.isFinite(daily.modes?.heating?.cop))line("COP încălzire · intervale pereche",daily.modes.heating.cop.toFixed(2));}
+        section.append(fold);
+      }
       const controls=inv?.controls?.[source.id]||{};
       if(Object.keys(controls).length){
         const fold=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Comenzi echipament";fold.append(summary);fold.open=this.openSourceControls?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceControls??=new Set();if(fold.open)this.openSourceControls.add(source.id);else this.openSourceControls.delete(source.id);};
         const names={mode:"Mod",heating:"Încălzire zona 1",weather:"Compensare meteo zona 1",target:"Tur manual zona 1",curve:"Curbă meteo zona 1",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare meteo zona 2",zone2_target:"Tur manual zona 2",zone2_curve:"Curbă meteo zona 2",dhw:"ACM",room_target:"Țintă cameră"};
         for(const [role,cap] of Object.entries(controls)){
-          const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");row.className="row";name.textContent=names[role]||role;button.textContent=String(this._hass.states[cap.entity_id]?.state??cap.value??"—");button.disabled=!!cap.reason||!!this.sourceCommandBusy;button.title=cap.reason||"Comandă explicită";button.onclick=()=>this.editSourceCommand(source,role);row.append(name,button);fold.append(row);
+          const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");row.className="row";name.textContent=names[role]||role;button.textContent=String(this._hass.states[cap.entity_id]?.state??cap.value??"—");button.disabled=!!this.sourceCommandBusy;button.title=cap.reason||"Comandă explicită";button.onclick=()=>this.editSourceCommand(source,role);row.append(name,button);fold.append(row);
         }
         section.append(fold);
       }
@@ -867,6 +880,12 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const electricTariff=field("electric_tariff","Tarif electric / kWh","number",source?.tariff);electricTariff.min="0";electricTariff.step="any";
     const electricCurrency=field("electric_currency","Monedă electricitate","text",source?.currency||"RON");
     const flags={};for(const [k,l] of [["power_boundary_confirmed","Confirm că măsurarea puterii este independentă și completă pentru această sursă"],["energy_boundary_confirmed","Confirm că măsurarea energiei este independentă și completă pentru această sursă"]]){const label=document.createElement("label"),box=document.createElement("input");box.type="checkbox";box.checked=source?.[k]===true;label.textContent=l;label.append(box);form.append(label);flags[k]=box;}
+    const modeChoices=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith("sensor.")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
+    const oldMode=source?.mode_binding?.entity_id;if(oldMode&&!modeChoices.some(x=>x[0]===oldMode))modeChoices.push([oldMode,oldMode]);
+    const reported=field("reported_mode","Senzor mod real de funcționare","select",oldMode||"",[["","Neasociat"],...modeChoices]);
+    const actualModes={};for(const [mode,label] of [["heating","Încălzire"],["cooling","Răcire"],["dhw","ACM"],["standby","Repaus"],["defrost","Degivrare"],["off","Oprit"]]){
+      actualModes[mode]=field("reported_"+mode,"Stare exactă raportată · "+label,"text",Object.keys(source?.mode_binding?.mapping||{}).find(k=>source.mode_binding.mapping[k]===mode)||"");
+    }
     const fuel=source?.fuel||{};
     const fuelKind=field("fuel_kind","Combustibil","select",fuel.kind||"natural_gas",[["natural_gas","Gaz natural"],["lpg","GPL"]]);
     const bill=field("billing_unit","Unitate tarif","select",fuel.billing_unit||"kWh",[["kWh","kWh"],["L","Litru"],["kg","Kilogram"]]);
@@ -890,6 +909,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     form.onsubmit=async e=>{
       e.preventDefault();if(!form.reportValidity()||save.disabled)return;
       const payload={id:source?.id??null,name:fields.name.value,source_type:kind.value,profile:profile.value,prefix:prefix.value,manufacturer:fields.manufacturer.value,model:fields.model.value,capacity_kw:capacity.value===""?null:Number(capacity.value),activity_entity:fields.activity_entity.value||null,cascade_group:kind.value==="heat_pump"?fields.cascade_group.value:"",cascade_role:fields.cascade_role.value,subtype:kind.value==="electric"?fields.subtype.value:"",parent_id:kind.value==="electric"?fields.parent_id.value||null:null,bindings:Object.fromEntries(Object.entries(mapping).map(([k,v])=>[k,v.value||null]))};
+      payload.reported_mode={entity_id:reported.value||null,states:Object.fromEntries(Object.entries(actualModes).map(([k,v])=>[k,v.value||null]))};
       payload.control_enabled=controlEnabled.checked;payload.controls=profile.value==="generic"?Object.fromEntries(Object.entries(commandFields).map(([k,v])=>[k,v.value||null])):{};payload.zone_ids=zones.filter(c=>c.checked).map(c=>c.value);
       payload.measurement={fluid_type:fields.fluid.value,density_kg_m3:density.value===""?null:Number(density.value),cp_j_kgk:cp.value===""?null:Number(cp.value),tariff:electricTariff.value===""?null:Number(electricTariff.value),currency:electricCurrency.value,power_boundary_confirmed:flags.power_boundary_confirmed.checked,energy_boundary_confirmed:flags.energy_boundary_confirmed.checked};
       if(kind.value==="gas"&&tariff.value!=="")payload.fuel={kind:fuelKind.value,basis:basis.value,billing_unit:bill.value,tariff:Number(tariff.value),currency:currency.value,billing_kwh_per_unit:fuelKind.value==="natural_gas"?1:factor.value===""?null:Number(factor.value)};
@@ -1344,6 +1364,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.$("#primary-legacy").hidden=!this._panel.config.prefix;
     if(this._hass.user?.is_admin&&this._panel.config.entry_id&&!this.inventoryRequested)this.loadInventory(false);
     this.renderInventoryCards();
+    if(this.page==="home"&&this.sourceInventory&&!this.sourceCommandBusy&&Date.now()-(this.inventoryLastRefresh||0)>30000){this.inventoryLastRefresh=Date.now();this.loadInventory(false);}
     this.refreshUpdate();
     if(!this._panel.config.prefix)return;
     this.refreshHomeHeat();

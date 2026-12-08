@@ -55,6 +55,10 @@ async def async_setup_entry(hass, entry):
         await async_start_embedded(hass, entry)
     except Exception:
         _LOGGER.exception("ThermelYVO startup failed; source controls remain available")
+    from .source_observations import SourceObservations, RUNTIME
+    observations=SourceObservations(hass,entry)
+    hass.data.setdefault(RUNTIME,{})[entry.entry_id]=observations
+    await observations.start()
     return True
 
 
@@ -63,6 +67,9 @@ async def async_unload_entry(hass, entry):
         return False
     if not await hass.config_entries.async_unload_platforms(entry, ["sensor"]):
         return False
+    from .source_observations import RUNTIME
+    observations=hass.data.get(RUNTIME,{}).pop(entry.entry_id,None)
+    if observations: await observations.stop()
     frontend.async_remove_panel(hass, PATH)
     async_release_owner(hass, entry)
     return True
