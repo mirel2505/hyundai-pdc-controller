@@ -1,0 +1,617 @@
+{
+  "title": "THERMELYVO",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurează locuința",
+        "description": "Creează o configurație locală. Nu se vor trimite comenzi instalației.",
+        "data": {
+          "name": "Denumirea locuinței",
+          "operating_mode": "Regim de funcționare",
+          "circuit_control": "Controlul circuitelor"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Introdu o denumire validă."
+    },
+    "abort": {
+      "already_configured": "Integrarea este deja configurată."
+    }
+  },
+  "selector": {
+    "operating_mode": {
+      "options": {
+        "weather": "Meteoreglare (funcționare continuă)",
+        "fixed": "Temperatură fixă pe tur (funcționare continuă)",
+        "onoff": "Termostat ambiental ON/OFF",
+        "unknown": "Necunoscut"
+      }
+    },
+    "circuit_control": {
+      "options": {
+        "manual": "Reglaje manuale",
+        "open": "Actuatoare menținute deschise",
+        "automatic": "Actuatoare comandate automat",
+        "unknown": "Necunoscut"
+      }
+    },
+    "source_type": {
+      "options": {
+        "heat_pump": "Pompă de căldură",
+        "gas": "Gaz / GPL",
+        "electric": "Electrică",
+        "biomass": "Lemne / peleți",
+        "district": "Termoficare",
+        "hybrid": "Hibrid",
+        "other": "Altă sursă",
+        "unintegrated": "Neintegrată"
+      }
+    },
+    "telemetry_role": {
+      "options": {
+        "humidity": "Umiditate",
+        "surface_temperature": "Temperatura pardoselii",
+        "supply_temperature": "Temperatură tur",
+        "return_temperature": "Temperatură retur",
+        "flow": "Debit",
+        "electrical_power": "Putere electrică",
+        "electrical_energy": "Energie electrică",
+        "thermal_power": "Putere termică",
+        "thermal_energy": "Energie termică",
+        "compressor": "Compresor",
+        "defrost": "Degivrare",
+        "burner": "Arzător",
+        "pump": "Pompă",
+        "pressure": "Presiune",
+        "target_supply_temperature": "Țintă tur raportată",
+        "compressor_frequency": "Frecvență compresor",
+        "requested_compressor_frequency": "Frecvență compresor cerută",
+        "pump_pwm": "Semnal PWM circulator",
+        "auxiliary_heat_request": "Cerere sursă auxiliară"
+      }
+    },
+    "fluid_type": {
+      "options": {
+        "unknown": "Necunoscut",
+        "water": "Apă",
+        "propylene_glycol": "Amestec cu propilenglicol",
+        "ethylene_glycol": "Amestec cu etilenglicol",
+        "other": "Alt agent termic"
+      }
+    },
+    "edit_collection": {
+      "options": {
+        "floors": "Etaje",
+        "zones": "Zone hidraulice",
+        "sources": "Surse termice",
+        "rooms": "Camere",
+        "manifolds": "Distribuitoare",
+        "circuits": "Circuite",
+        "bindings": "Senzori de temperatură ai camerelor"
+      }
+    },
+    "fuel_kind": {
+      "options": {
+        "natural_gas": "Gaz natural",
+        "lpg": "GPL / propan",
+        "pellets": "Peleți",
+        "wood": "Lemne",
+        "district_heat": "Termoficare",
+        "other": "Alt combustibil"
+      }
+    },
+    "fuel_basis": {
+      "options": {
+        "HHV": "Putere calorifică superioară (PCS)",
+        "LHV": "Putere calorifică inferioară (PCI)",
+        "delivered_heat": "Căldură livrată"
+      }
+    },
+    "fuel_unit": {
+      "options": {
+        "kWh": "kWh",
+        "MWh": "MWh",
+        "Gcal": "Gcal",
+        "m3": "m³",
+        "L": "Litru",
+        "kg": "kg",
+        "t": "Tonă",
+        "cylinder": "Butelie",
+        "bag": "Sac"
+      }
+    },
+    "source_strategy": {
+      "options": {
+        "unknown": "Necunoscut",
+        "alternate": "Alternativ",
+        "parallel": "Paralel",
+        "cascade": "Cascadă",
+        "manual": "Manual"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configurația instalației",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "floor": "Adaugă sau alege nivel",
+          "zone": "Adaugă zonă hidraulică (regim comun de temperatură a apei)",
+          "room": "Adaugă sau alege încăpere",
+          "source": "Adaugă sursă termică",
+          "manifold": "Adaugă distribuitor",
+          "circuit": "Adaugă circuit",
+          "binding": "Adaugă senzor ambiental",
+          "save": "Finalizează",
+          "outdoor": "Configurează senzor exterior",
+          "telemetry_rooms": "Senzori încăperi",
+          "telemetry_sources": "Senzori surse termice",
+          "telemetry_manifolds": "Senzori distribuitor",
+          "source_settings": "Proprietăți și tarif sursă",
+          "mode_source": "Regim real sursă",
+          "edit": "Editează configurația existentă",
+          "remove": "Șterge unul sau mai multe elemente",
+          "import_structure": "Importă nivelurile și încăperile Home Assistant",
+          "discover_sensors": "Detectează senzorii încăperii",
+          "discard_draft": "Renunță la ciornă (păstrează configurația salvată)",
+          "economic_source": "Combustibil și scenarii economice",
+          "hybrid_zone": "Strategie sistem hibrid",
+          "building_menu": "1. Clădire și temperatură exterioară",
+          "hydraulics_menu": "2. Circuite și distribuitoare",
+          "rooms_menu": "3. Încăperi și senzori",
+          "sources_menu": "4. Surse termice și costuri",
+          "manage_menu": "5. Editează sau șterge",
+          "all_actions": "Expert – toate opțiunile",
+          "overview_menu": "Înapoi la configurare",
+          "room_setup": "Completează încăpere existentă (senzori și circuite)",
+          "beta_reset": "Resetează întreaga configurație (Beta)"
+        }
+      },
+      "floor": {
+        "title": "Adaugă sau alege nivel",
+        "menu_options": {
+          "floor_existing": "Alege nivel existent în Home Assistant",
+          "floor_custom": "Creează nivel propriu în THERMELYVO"
+        }
+      },
+      "zone": {
+        "title": "Adaugă zonă hidraulică",
+        "data": {
+          "name": "Denumire proprie",
+          "operating_mode": "Regim de funcționare",
+          "circuit_control": "Controlul circuitelor"
+        }
+      },
+      "room": {
+        "title": "Adaugă sau alege încăpere",
+        "menu_options": {
+          "room_existing": "Alege încăpere existentă în Home Assistant",
+          "room_custom": "Creează încăpere proprie în THERMELYVO"
+        }
+      },
+      "source": {
+        "title": "Adaugă sursă termică",
+        "data": {
+          "name": "Denumire proprie",
+          "source_type": "Tip sursă",
+          "zone_ids": "Zone deservite"
+        }
+      },
+      "manifold": {
+        "title": "Adaugă distribuitor",
+        "data": {
+          "name": "Denumire proprie",
+          "floor_id": "Nivel",
+          "zone_id": "Zonă hidraulică"
+        }
+      },
+      "circuit": {
+        "title": "Adaugă circuit",
+        "data": {
+          "name": "Denumire proprie",
+          "manifold_id": "Distribuitor",
+          "position": "Poziție de la stânga la dreapta",
+          "length_m": "Lungime circuit",
+          "room_id": "Încăpere"
+        }
+      },
+      "binding": {
+        "title": "Adaugă senzor ambiental",
+        "data": {
+          "name": "Denumire proprie",
+          "room_id": "Încăpere",
+          "entity_id": "Senzor sau termostat"
+        }
+      },
+      "outdoor": {
+        "title": "Temperatura exterioară",
+        "description": "Alege senzorul exterior. Lasă câmpul gol pentru a elimina asocierea; apoi salvează configurația.",
+        "data": {
+          "entity_id": "Senzor exterior"
+        }
+      },
+      "telemetry_rooms": {
+        "title": "Senzori încăperi",
+        "description": "Alege obiectul, rolul și entitatea. Lasă entitatea necompletată pentru a elimina asocierea rolului.",
+        "data": {
+          "owner_id": "Obiect",
+          "role": "Tip măsurătoare",
+          "name": "Denumire proprie (opțional)",
+          "entity_id": "Entitate"
+        }
+      },
+      "telemetry_sources": {
+        "title": "Senzori surse termice",
+        "description": "Alege obiectul, rolul și entitatea. Lasă entitatea necompletată pentru a elimina asocierea rolului.",
+        "data": {
+          "owner_id": "Obiect",
+          "role": "Tip măsurătoare",
+          "name": "Denumire proprie (opțional)",
+          "entity_id": "Entitate"
+        }
+      },
+      "telemetry_manifolds": {
+        "title": "Senzori distribuitoare",
+        "description": "Alege obiectul, rolul și entitatea. Lasă entitatea necompletată pentru a elimina asocierea rolului.",
+        "data": {
+          "owner_id": "Obiect",
+          "role": "Tip măsurătoare",
+          "name": "Denumire proprie (opțional)",
+          "entity_id": "Entitate"
+        }
+      },
+      "source_settings": {
+        "title": "Alege sursa",
+        "data": {
+          "source_id": "Sursă termică"
+        }
+      },
+      "source_properties": {
+        "title": "Proprietăți agent termic și costuri",
+        "description": "Completează densitatea și căldura specifică împreună, conform fișei agentului termic la temperatura relevantă. Câmpurile opționale goale elimină valorile. Confirmă numai măsurători cu limite compatibile; nu confirmă regimul real de funcționare. Tariful se aplică estimativ consumului observat.",
+        "data": {
+          "fluid_type": "Agent termic",
+          "density_kg_m3": "Densitate",
+          "cp_j_kgk": "Căldură specifică",
+          "tariff": "Tarif electric / kWh",
+          "currency": "Cod monedă (ex. RON, EUR)",
+          "power_boundary_confirmed": "Confirmă compatibilitatea măsurătorilor de putere",
+          "energy_boundary_confirmed": "Confirmă limitele contorului de energie"
+        }
+      },
+      "mode_source": {
+        "title": "Alege sursa",
+        "data": {
+          "source_id": "Sursă termică"
+        }
+      },
+      "mode_mapping": {
+        "title": "Asociază stările sursei",
+        "description": "Alege un senzor care raportează regimul efectiv, nu doar modul selectat. Introdu exact valorile brute raportate. Lasă necompletate stările inexistente. Elimină senzorul pentru a dezactiva funcția.",
+        "data": {
+          "entity_id": "Senzor regim real",
+          "heating": "Încălzire",
+          "cooling": "Răcire",
+          "dhw": "Apă caldă menajeră",
+          "standby": "Așteptare",
+          "defrost": "Degivrare",
+          "off": "Oprit"
+        }
+      },
+      "edit": {
+        "title": "Editează configurația existentă",
+        "data": {
+          "collection": "Tipul elementului"
+        }
+      },
+      "edit_select": {
+        "title": "Alege elementul existent",
+        "data": {
+          "item_id": "Element"
+        }
+      },
+      "edit_item": {
+        "title": "Editează elementul",
+        "description": "Modificările se aplică doar după Salvarea configurației. Identificatorii și observațiile înregistrate sunt păstrate. Comparațiile istorice de temperatură reîncep pentru configurația modificată; păstrează același circuit fizic când îi corectezi poziția. Câmpurile numerice opționale goale elimină valorile.",
+        "data": {
+          "name": "Denumire",
+          "operating_mode": "Regim de funcționare",
+          "circuit_control": "Controlul circuitelor",
+          "area_m2": "Suprafață",
+          "heating_target_c": "Țintă încălzire",
+          "cooling_target_c": "Țintă răcire",
+          "position": "Poziție de la stânga la dreapta",
+          "length_m": "Lungimea circuitului",
+          "entity_id": "Senzor sau termostat"
+        }
+      },
+      "remove": {
+        "title": "Alege tipul elementului de eliminat",
+        "data": {
+          "collection": "Tipul elementului"
+        }
+      },
+      "remove_item": {
+        "title": "Alege elementele de șters",
+        "data": {
+          "item_ids": "Elemente"
+        }
+      },
+      "floor_custom": {
+        "title": "Adaugă nivel",
+        "data": {
+          "name": "Denumire proprie"
+        }
+      },
+      "room_custom": {
+        "title": "Adaugă încăpere",
+        "data": {
+          "name": "Denumire proprie",
+          "floor_id": "Nivel",
+          "area_m2": "Suprafață",
+          "heating_target_c": "Țintă încălzire",
+          "cooling_target_c": "Țintă răcire"
+        }
+      },
+      "floor_existing": {
+        "title": "Alege nivel existent",
+        "description": "Reutilizează un nivel THERMELYVO cu nume identic dacă este unic, păstrând identificatorul. Nu modifică registrele Home Assistant.",
+        "data": {
+          "ha_floor_id": "Nivel Home Assistant"
+        }
+      },
+      "room_existing": {
+        "title": "Alege încăpere existentă",
+        "description": "Folosește nivelul nativ când este asociat. O încăpere fără nivel necesită un nivel local de rezervă. O încăpere locală cu nume identic și același nivel este reutilizată dacă este unică. Câmpurile goale păstrează valorile existente. Confirmă doar senzori ambientali reali la pasul următor.",
+        "data": {
+          "ha_area_id": "Încăpere Home Assistant",
+          "fallback_floor": "Nivel pentru încăpere fără nivel (opțional)",
+          "area_m2": "Suprafață",
+          "heating_target_c": "Țintă încălzire",
+          "cooling_target_c": "Țintă răcire"
+        }
+      },
+      "import_structure": {
+        "title": "Importă nivelurile și încăperile Home Assistant",
+        "description": "Am găsit {floors} niveluri și {rooms} încăperi ({unassigned} fără nivel valid). Importă nivelurile și încăperile cu nivel. Încăperile fără nivel sunt omise dacă nu alegi mai jos un nivel local adăugat anterior. Elementelor locale unice cu același nume li se asociază identificatorii nativi; țintele și senzorii rămân. Registrele HA nu sunt modificate. Verifică separat senzorii, apoi salvează.",
+        "data": {
+          "confirmed": "Confirm importul și asocierea elementelor locale existente",
+          "fallback_floor": "Nivel pentru toate încăperile fără nivel (opțional)"
+        }
+      },
+      "discover_sensors": {
+        "title": "Detectează senzorii încăperii",
+        "data": {
+          "room_id": "Încăpere asociată"
+        }
+      },
+      "confirm_sensors": {
+        "title": "Confirmă senzorii propuși",
+        "description": "{count} candidați neutilizați din această încăpere sau dispozitivele ei. Alege doar temperatura aerului (nu tur, retur sau pardoseală) ori termostate care raportează temperatura curentă. Nu selecta măsurători duplicate ale aceleiași sonde. Alege cel mult un senzor de umiditate. Selecția goală nu adaugă nimic; asocierile existente nu sunt înlocuite.",
+        "data": {
+          "temperatures": "Senzori de temperatură / termostate",
+          "humidity": "Senzor de umiditate"
+        }
+      },
+      "discard_draft": {
+        "title": "Renunță la ciornă",
+        "description": "Se elimină numai modificările neaplicate. Configurația salvată și istoricul rămân.",
+        "data": {
+          "confirmed": "Confirm renunțarea"
+        }
+      },
+      "economic_source": {
+        "title": "Alege sursa pentru analiza economică",
+        "data": {
+          "source_id": "Sursă termică"
+        }
+      },
+      "electric_scenario": {
+        "title": "Scenariu încălzire electrică",
+        "description": "Tariful electric se configurează în Proprietăți sursă. Introdu COP-ul de încălzire analizat (sau randamentul sursei electrice ca raport). Nu este COP măsurat automat. Lasă gol pentru a elimina scenariul.",
+        "data": {
+          "cop": "COP analizat / raport căldură utilă–electricitate"
+        }
+      },
+      "fuel_properties": {
+        "title": "Facturare și conversie combustibil",
+        "description": "Folosește aceeași bază PCS/PCI pentru conversii și randament. Factorii kWh și MWh sunt automați; celelalte unități necesită kWh/unitate verificați. Contorul trebuie să fie cumulativ și să aibă unitatea aleasă. Electricitatea auxiliară folosește tariful electric separat. Câmpul auxiliar gol înseamnă necunoscut, nu zero. Estimările la tariful actual nu sunt facturi.",
+        "data": {
+          "kind": "Tip combustibil",
+          "basis": "Bază energetică",
+          "billing_unit": "Unitate facturare",
+          "tariff": "Preț pe unitate facturată",
+          "fuel_currency": "Monedă (cod ISO)",
+          "billing_kwh_per_unit": "Energie per unitate facturată",
+          "meter_entity": "Contor cumulativ combustibil (opțional)",
+          "meter_unit": "Unitate contor",
+          "meter_kwh_per_unit": "Energie per unitate contor",
+          "efficiency_percent": "Randament termic util analizat",
+          "auxiliary_kwh_per_heat_kwh": "Electricitate auxiliară per kWh termic util"
+        }
+      },
+      "hybrid_zone": {
+        "title": "Alege zona hidraulică comună",
+        "data": {
+          "zone_id": "Zonă hidraulică"
+        }
+      },
+      "hybrid_policy": {
+        "title": "Strategie de funcționare declarată",
+        "description": "Doar documentare și analiză consultativă. Pragul exterior este cel declarat de tine, nu o comandă sau temperatura economică determinată automat. Regimul efectiv este citit separat.",
+        "data": {
+          "strategy": "Strategie",
+          "threshold_c": "Prag exterior declarat de comutare"
+        }
+      },
+      "building_menu": {
+        "title": "1. Clădire și temperatură exterioară",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "floor": "Adaugă sau alege nivel",
+          "import_structure": "Importă nivelurile și încăperile Home Assistant",
+          "outdoor": "Configurează senzor exterior",
+          "overview_menu": "Înapoi la configurare",
+          "save": "Finalizează"
+        }
+      },
+      "hydraulics_menu": {
+        "title": "2. Circuite și distribuitoare",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "zone": "Adaugă zonă hidraulică (regim comun de temperatură a apei)",
+          "manifold": "Adaugă distribuitor",
+          "circuit": "Adaugă circuit",
+          "telemetry_manifolds": "Senzori distribuitor",
+          "overview_menu": "Înapoi la configurare",
+          "save": "Finalizează"
+        }
+      },
+      "rooms_menu": {
+        "title": "3. Încăperi și senzori",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "room": "Adaugă sau alege încăpere",
+          "room_setup": "Completează încăpere existentă (senzori și circuite)",
+          "discover_sensors": "Detectează senzorii încăperii",
+          "binding": "Adaugă senzor ambiental",
+          "telemetry_rooms": "Senzori încăperi",
+          "overview_menu": "Înapoi la configurare",
+          "save": "Finalizează"
+        }
+      },
+      "sources_menu": {
+        "title": "4. Surse termice și costuri",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "source": "Adaugă sursă termică",
+          "source_settings": "Proprietăți și tarif sursă",
+          "telemetry_sources": "Senzori surse termice",
+          "mode_source": "Regim real sursă",
+          "economic_source": "Combustibil și scenarii economice",
+          "hybrid_zone": "Strategie sistem hibrid",
+          "overview_menu": "Înapoi la configurare",
+          "save": "Finalizează"
+        }
+      },
+      "manage_menu": {
+        "title": "5. Editează sau șterge",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "edit": "Editează configurația existentă",
+          "remove": "Șterge unul sau mai multe elemente",
+          "discard_draft": "Renunță la ciornă (păstrează configurația salvată)",
+          "overview_menu": "Înapoi la configurare",
+          "save": "Finalizează",
+          "beta_reset": "Resetează întreaga configurație (Beta)"
+        }
+      },
+      "all_actions": {
+        "title": "Expert – toate opțiunile",
+        "description": "Configurate: {floors} niveluri, {rooms} încăperi, {zones} zone hidraulice, {manifolds} distribuitoare, {circuits} circuite, {sources} surse.\nÎncăperi fără senzori de temperatură: {missing_sensors}. Încăperi fără circuite asociate: {missing_circuits} (unele pot fi neîncălzite).\nPașii confirmați se salvează și se aplică automat. Poți închide oricând meniul.",
+        "menu_options": {
+          "floor": "Adaugă sau alege nivel",
+          "zone": "Adaugă zonă hidraulică (regim comun de temperatură a apei)",
+          "room": "Adaugă sau alege încăpere",
+          "source": "Adaugă sursă termică",
+          "manifold": "Adaugă distribuitor",
+          "circuit": "Adaugă circuit",
+          "binding": "Adaugă senzor ambiental",
+          "save": "Finalizează",
+          "outdoor": "Configurează senzor exterior",
+          "telemetry_rooms": "Senzori încăperi",
+          "telemetry_sources": "Senzori surse termice",
+          "telemetry_manifolds": "Senzori distribuitor",
+          "source_settings": "Proprietăți și tarif sursă",
+          "mode_source": "Regim real sursă",
+          "edit": "Editează configurația existentă",
+          "remove": "Șterge unul sau mai multe elemente",
+          "import_structure": "Importă nivelurile și încăperile Home Assistant",
+          "discover_sensors": "Detectează senzorii încăperii",
+          "discard_draft": "Renunță la ciornă (păstrează configurația salvată)",
+          "economic_source": "Combustibil și scenarii economice",
+          "hybrid_zone": "Strategie sistem hibrid",
+          "overview_menu": "Înapoi la configurare",
+          "room_setup": "Completează încăpere existentă (senzori și circuite)",
+          "beta_reset": "Resetează întreaga configurație (Beta)"
+        }
+      },
+      "overview_menu": {
+        "title": "Înapoi la configurare"
+      },
+      "room_setup": {
+        "title": "Completează încăpere existentă (senzori și circuite)",
+        "data": {
+          "room_id": "Încăpere"
+        }
+      },
+      "room_complete": {
+        "title": "Completează configurarea încăperii",
+        "description": "{room}: {sensors} senzori de temperatură, {circuits} circuite existente. Poți modifica senzorii ambientali propuși înainte de confirmare. Confirmă pozițiile fizice pe distribuitor (de ex. 2,3); numărul reprezintă circuite SUPLIMENTARE, nu totalul. Lasă 0 pentru a omite. Circuitele și senzorii existenți rămân. Dacă nu există distribuitor, adaugă unul și revino aici.",
+        "data": {
+          "temperatures": "Senzori de temperatură ambientală propuși",
+          "humidity": "Senzor umiditate (opțional)",
+          "manual_temperature": "Senzor suplimentar de temperatură (opțional)",
+          "manifold_id": "Distribuitor",
+          "count": "Număr circuite suplimentare",
+          "positions": "Poziții fizice, separate prin virgulă"
+        }
+      },
+      "remove_confirm": {
+        "title": "Verifică ștergerea",
+        "description": "Selectate: {selected}. Elemente dependente care blochează ștergerea: {blockers}. Surse de la care se vor desprinde zone: {sources}. Nu se șterg echipamente sau înregistrări istorice. Elimină separat elementele dependente; desprinderea zonelor de la sursele păstrate necesită acord explicit. Salvează configurația pentru aplicare.",
+        "data": {
+          "confirmed": "Confirm ștergerea selectată",
+          "cancel": "Anulează și revino la meniu",
+          "detach_zone_sources": "Desprinde zonele selectate de sursele păstrate"
+        }
+      },
+      "beta_reset": {
+        "title": "Resetează întreaga configurație (Beta)",
+        "description": "Această operațiune aplică imediat o sesiune THERMELYVO nouă: toate nivelurile, încăperile, zonele, distribuitoarele, circuitele, sursele, asocierile senzorilor, tarifele și ciorna activă sunt golite. Istoricul afișat pornește de la zero. Fișierele vechi rămân izolate pe disc și sunt incluse în backupurile native; nu este ștergere fizică și nu există anulare din interfață. Zonele, dispozitivele, entitățile, automatizările și celelalte integrări Home Assistant nu sunt modificate. Fă un backup înainte. Scrie RESET și confirmă. Integrarea se reîncarcă, fără repornirea intenționată a Core.",
+        "data": {
+          "confirmation": "Scrie RESET",
+          "confirmed": "Confirm resetarea întregii configurații THERMELYVO",
+          "cancel": "Anulează și revino la meniu"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Denumire invalidă.",
+      "invalid_reference": "Referință invalidă.",
+      "invalid_number": "Valoare numerică invalidă.",
+      "invalid_mode": "Regim invalid.",
+      "invalid_source": "Sursă invalidă.",
+      "invalid_position": "Poziție invalidă.",
+      "duplicate_position": "Poziția este deja ocupată.",
+      "invalid_entity": "Entitate incompatibilă.",
+      "duplicate_entity": "Senzor deja asociat.",
+      "invalid_schema": "Configurație incompatibilă.",
+      "invalid_role": "Rol incompatibil.",
+      "invalid_fluid": "Agent termic invalid.",
+      "invalid_fluid_properties": "Introdu ambele proprietăți valide pentru un agent termic cunoscut.",
+      "invalid_tariff": "Tarif sau cod monedă invalid.",
+      "invalid_boundary": "Confirmare invalidă.",
+      "invalid_mode_mapping": "Valorile trebuie să fie distincte, valide și să includă cel puțin o stare.",
+      "unsupported_edit": "Această schimbare structurală necesită un element nou.",
+      "object_in_use": "Alte elemente depind de acesta. Elimină mai întâi dependențele.",
+      "remove_confirmation_required": "Este necesară confirmarea explicită.",
+      "registry_conflict": "Asociere locală ambiguă. Redenumește elementele locale aflate în conflict înainte de import.",
+      "registry_floor_required": "Încăperea nu are nivel asociat. Adaugă întâi un nivel local sau alege unul de rezervă.",
+      "registry_confirmation_required": "Confirmă explicit importul.",
+      "invalid_fuel_unit": "Alege o unitate acceptată.",
+      "invalid_fuel_factor": "Introdu un factor energetic verificat și coerent pentru unitate.",
+      "invalid_fuel_basis": "Alege baza energetică validă pentru combustibil.",
+      "invalid_fuel_efficiency": "Verifică randamentul și baza PCS/PCI.",
+      "beta_reset_confirmation": "Scrie RESET și activează confirmarea pentru a continua."
+    },
+    "abort": {
+      "draft_conflict": "Configurația sau ciorna s-a schimbat în altă sesiune. Redeschide Configure pentru ultima ciornă.",
+      "draft_read_failed": "Ciorna nu a putut fi citită. Verifică jurnalele Home Assistant.",
+      "draft_write_failed": "Ultimul pas nu a putut fi salvat în ciornă. Pașii salvați anterior rămân; verifică jurnalele.",
+      "autosave_reload_failed": "Configurația a fost salvată, dar integrarea nu a putut fi reîncărcată. Verifică jurnalele și reîncarcă THERMELYVO."
+    }
+  }
+}

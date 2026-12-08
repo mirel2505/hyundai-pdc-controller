@@ -1,0 +1,20 @@
+{
+  "domain": "irpat_efficiency",
+  "name": "THERMELYVO",
+  "codeowners": [
+    "@mirel2505"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/mirel2505/irpat-efficiency",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/mirel2505/irpat-efficiency/issues",
+  "requirements": [],
+  "version": "0.1.0-rc.5",
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ]
+}

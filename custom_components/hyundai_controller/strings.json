@@ -1,5 +1,5 @@
 {
-  "title": "AHS Control",
+  "title": "Termic Hub",
   "config": {
     "step": {
       "user": {
@@ -39,7 +39,8 @@
           "pump": "Heat pump name",
           "room_thermal": "Room targets and circuits",
           "thermal_revision": "Record manual adjustment",
-          "thermal_power": "Instantaneous heat pump power"
+          "thermal_power": "Instantaneous heat pump power",
+          "thermelyvo_native": "ThermelYVO · advanced configuration"
         }
       },
       "meter": {
@@ -111,6 +112,450 @@
         "data": {
           "thermal_power_sensor": "Electrical power sensor"
         }
+      },
+      "thermelyvo_native_init": {
+        "title": "System configuration",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_floor": "Add or select floor",
+          "thermelyvo_native_zone": "Add hydraulic zone (shared water-temperature regime)",
+          "thermelyvo_native_room": "Add or select room",
+          "thermelyvo_native_source": "Add heat source",
+          "thermelyvo_native_manifold": "Add distributor (manifold)",
+          "thermelyvo_native_circuit": "Add circuit",
+          "thermelyvo_native_binding": "Add room sensor",
+          "thermelyvo_native_save": "Done",
+          "thermelyvo_native_outdoor": "Configure outdoor sensor",
+          "thermelyvo_native_telemetry_rooms": "Room sensors",
+          "thermelyvo_native_telemetry_sources": "Heat source sensors",
+          "thermelyvo_native_telemetry_manifolds": "Distributor sensors",
+          "thermelyvo_native_source_settings": "Source properties and tariff",
+          "thermelyvo_native_mode_source": "Reported source mode",
+          "thermelyvo_native_edit": "Edit existing configuration",
+          "thermelyvo_native_remove": "Remove one or more objects",
+          "thermelyvo_native_import_structure": "Import Home Assistant floors and areas",
+          "thermelyvo_native_discover_sensors": "Discover room sensors",
+          "thermelyvo_native_discard_draft": "Discard draft (keep saved configuration)",
+          "thermelyvo_native_economic_source": "Fuel and economic scenarios",
+          "thermelyvo_native_hybrid_zone": "Hybrid operating strategy",
+          "thermelyvo_native_building_menu": "1. Building and outdoor temperature",
+          "thermelyvo_native_hydraulics_menu": "2. Heating circuits and distributors",
+          "thermelyvo_native_rooms_menu": "3. Rooms and sensors",
+          "thermelyvo_native_sources_menu": "4. Heat sources and costs",
+          "thermelyvo_native_manage_menu": "5. Edit or remove",
+          "thermelyvo_native_all_actions": "Expert – all configuration actions",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_room_setup": "Complete existing room (sensors and circuits)",
+          "thermelyvo_native_beta_reset": "Reset entire configuration (Beta)"
+        }
+      },
+      "thermelyvo_native_floor": {
+        "title": "Add or select floor",
+        "menu_options": {
+          "thermelyvo_native_floor_existing": "Choose existing Home Assistant floor",
+          "thermelyvo_native_floor_custom": "Create custom floor in THERMELYVO"
+        }
+      },
+      "thermelyvo_native_zone": {
+        "title": "Add hydraulic zone",
+        "data": {
+          "name": "Custom name",
+          "operating_mode": "Operating mode",
+          "circuit_control": "Circuit control"
+        }
+      },
+      "thermelyvo_native_room": {
+        "title": "Add or select room",
+        "menu_options": {
+          "thermelyvo_native_room_existing": "Choose existing Home Assistant area",
+          "thermelyvo_native_room_custom": "Create custom room in THERMELYVO"
+        }
+      },
+      "thermelyvo_native_source": {
+        "title": "Add heat source",
+        "data": {
+          "name": "Custom name",
+          "source_type": "Source type",
+          "zone_ids": "Served zones"
+        }
+      },
+      "thermelyvo_native_manifold": {
+        "title": "Add distributor (manifold)",
+        "data": {
+          "name": "Custom name",
+          "floor_id": "Floor",
+          "zone_id": "Hydraulic zone"
+        }
+      },
+      "thermelyvo_native_circuit": {
+        "title": "Add circuit",
+        "data": {
+          "name": "Custom name",
+          "manifold_id": "Distributor",
+          "position": "Position from left to right",
+          "length_m": "Circuit length",
+          "room_id": "Room"
+        }
+      },
+      "thermelyvo_native_binding": {
+        "title": "Add room sensor",
+        "data": {
+          "name": "Custom name",
+          "room_id": "Room",
+          "entity_id": "Sensor or thermostat"
+        }
+      },
+      "thermelyvo_native_outdoor": {
+        "title": "Outdoor temperature",
+        "description": "Select the outdoor sensor. Leave blank and confirm to remove the association.",
+        "data": {
+          "entity_id": "Outdoor sensor"
+        }
+      },
+      "thermelyvo_native_telemetry_rooms": {
+        "title": "Room sensors",
+        "description": "Choose an object, role and entity. Leave the entity blank to remove the role binding.",
+        "data": {
+          "owner_id": "Object",
+          "role": "Measurement type",
+          "name": "Custom name (optional)",
+          "entity_id": "Entity"
+        }
+      },
+      "thermelyvo_native_telemetry_sources": {
+        "title": "Heat source sensors",
+        "description": "Choose an object, role and entity. Leave the entity blank to remove the role binding.",
+        "data": {
+          "owner_id": "Object",
+          "role": "Measurement type",
+          "name": "Custom name (optional)",
+          "entity_id": "Entity"
+        }
+      },
+      "thermelyvo_native_telemetry_manifolds": {
+        "title": "Manifold sensors",
+        "description": "Choose an object, role and entity. Leave the entity blank to remove the role binding.",
+        "data": {
+          "owner_id": "Object",
+          "role": "Measurement type",
+          "name": "Custom name (optional)",
+          "entity_id": "Entity"
+        }
+      },
+      "thermelyvo_native_source_settings": {
+        "title": "Choose source",
+        "data": {
+          "source_id": "Heat source"
+        }
+      },
+      "thermelyvo_native_source_properties": {
+        "title": "Fluid properties and costs",
+        "description": "Enter density and specific heat together from the fluid data at the relevant temperature. Empty optional fields remove values. Confirm only compatible measurement boundaries; this does not confirm actual operating mode. The tariff estimates cost of observed consumption.",
+        "data": {
+          "fluid_type": "Heat transfer fluid",
+          "density_kg_m3": "Density",
+          "cp_j_kgk": "Specific heat",
+          "tariff": "Electricity tariff / kWh",
+          "currency": "Currency code (e.g. EUR, RON)",
+          "power_boundary_confirmed": "Confirm compatible power measurements",
+          "energy_boundary_confirmed": "Confirm energy meter boundary"
+        }
+      },
+      "thermelyvo_native_mode_source": {
+        "title": "Choose source",
+        "data": {
+          "source_id": "Heat source"
+        }
+      },
+      "thermelyvo_native_mode_mapping": {
+        "title": "Map reported source states",
+        "description": "Choose a sensor that reports actual operation, not just the selected mode. Enter exact raw state values. Leave unsupported states blank. Remove the sensor to disable this feature.",
+        "data": {
+          "entity_id": "Actual mode sensor",
+          "heating": "Heating",
+          "cooling": "Cooling",
+          "dhw": "Domestic hot water",
+          "standby": "Standby",
+          "defrost": "Defrost",
+          "off": "Off"
+        }
+      },
+      "thermelyvo_native_edit": {
+        "title": "Edit existing configuration",
+        "data": {
+          "collection": "Object type"
+        }
+      },
+      "thermelyvo_native_edit_select": {
+        "title": "Choose existing object",
+        "data": {
+          "item_id": "Object"
+        }
+      },
+      "thermelyvo_native_edit_item": {
+        "title": "Edit object",
+        "description": "Changes apply only after Save configuration. IDs and recorded observations are retained. Temperature history comparisons restart under the changed configuration; use the same physical circuit when correcting its position. Empty optional numeric fields remove their values.",
+        "data": {
+          "name": "Custom name",
+          "operating_mode": "Operating mode",
+          "circuit_control": "Circuit control",
+          "area_m2": "Area",
+          "heating_target_c": "Heating target",
+          "cooling_target_c": "Cooling target",
+          "position": "Position from left to right",
+          "length_m": "Circuit length",
+          "entity_id": "Sensor or thermostat"
+        }
+      },
+      "thermelyvo_native_remove": {
+        "title": "Choose object type to remove",
+        "data": {
+          "collection": "Object type"
+        }
+      },
+      "thermelyvo_native_remove_item": {
+        "title": "Select objects to remove",
+        "data": {
+          "item_ids": "Objects"
+        }
+      },
+      "thermelyvo_native_floor_custom": {
+        "title": "Add floor",
+        "data": {
+          "name": "Custom name"
+        }
+      },
+      "thermelyvo_native_room_custom": {
+        "title": "Add room",
+        "data": {
+          "name": "Custom name",
+          "floor_id": "Floor",
+          "area_m2": "Area",
+          "heating_target_c": "Heating target",
+          "cooling_target_c": "Cooling target"
+        }
+      },
+      "thermelyvo_native_floor_existing": {
+        "title": "Select existing floor",
+        "description": "Reuses a uniquely matching existing THERMELYVO floor by name, keeping its ID. No Home Assistant registry changes.",
+        "data": {
+          "ha_floor_id": "Home Assistant floor"
+        }
+      },
+      "thermelyvo_native_room_existing": {
+        "title": "Select existing area",
+        "description": "Uses the native floor when assigned. An unassigned area needs a local fallback floor. A unique matching local room is reused. Empty properties preserve existing values. Confirm only actual ambient sensors on the next screen.",
+        "data": {
+          "ha_area_id": "Home Assistant area",
+          "fallback_floor": "Floor for unassigned area (optional)",
+          "area_m2": "Area",
+          "heating_target_c": "Heating target",
+          "cooling_target_c": "Cooling target"
+        }
+      },
+      "thermelyvo_native_import_structure": {
+        "title": "Import Home Assistant floors and areas",
+        "description": "Found {floors} floors and {rooms} areas ({unassigned} without a valid floor). Import all assigned areas and floors. Unassigned areas are skipped unless you choose a previously added local floor below. Unique same-name local objects are linked; existing IDs, targets and bindings are preserved. Nothing is written to HA registries. Review sensors separately, then Save configuration.",
+        "data": {
+          "confirmed": "Confirm import and matching existing local objects",
+          "fallback_floor": "Floor for all unassigned areas (optional)"
+        }
+      },
+      "thermelyvo_native_discover_sensors": {
+        "title": "Discover room sensors",
+        "data": {
+          "room_id": "Linked room"
+        }
+      },
+      "thermelyvo_native_confirm_sensors": {
+        "title": "Confirm suggested room sensors",
+        "description": "{count} unused candidates assigned to this area or its devices. Select only actual ambient temperature readings (not water/floor probes), or thermostats reporting current temperature. Do not select duplicate measurements of the same probe. Select at most one humidity sensor. Empty selection adds nothing; existing bindings are not replaced.",
+        "data": {
+          "temperatures": "Temperature sensors / thermostats",
+          "humidity": "Humidity sensor"
+        }
+      },
+      "thermelyvo_native_discard_draft": {
+        "title": "Discard configuration draft",
+        "description": "Only unapplied edits are discarded. Saved configuration and history are retained.",
+        "data": {
+          "confirmed": "Confirm discard"
+        }
+      },
+      "thermelyvo_native_economic_source": {
+        "title": "Choose economic source",
+        "data": {
+          "source_id": "Heat source"
+        }
+      },
+      "thermelyvo_native_electric_scenario": {
+        "title": "Electric heating scenario",
+        "description": "Set the electricity tariff in Source properties. Enter a reviewed heating COP (or electric heater efficiency as a ratio) for the scenario. Not an automatically measured COP. Leave blank to remove the scenario.",
+        "data": {
+          "cop": "Reviewed COP / useful heat to electricity ratio"
+        }
+      },
+      "thermelyvo_native_fuel_properties": {
+        "title": "Fuel billing and conversion",
+        "description": "Use the same HHV/LHV basis for all conversions and efficiency. kWh and MWh factors are automatic; other units require verified kWh per unit. Meter must be cumulative with the selected unit. Auxiliary electricity uses the separate source electricity tariff. Empty auxiliary value means unknown, not zero. Current tariff estimates are not invoices.",
+        "data": {
+          "kind": "Fuel type",
+          "basis": "Energy basis",
+          "billing_unit": "Billing unit",
+          "tariff": "Price per billing unit",
+          "fuel_currency": "Currency (ISO code)",
+          "billing_kwh_per_unit": "Energy per billed unit",
+          "meter_entity": "Cumulative fuel meter (optional)",
+          "meter_unit": "Meter unit",
+          "meter_kwh_per_unit": "Energy per meter unit",
+          "efficiency_percent": "Reviewed useful heat efficiency",
+          "auxiliary_kwh_per_heat_kwh": "Auxiliary electricity per useful kWh"
+        }
+      },
+      "thermelyvo_native_hybrid_zone": {
+        "title": "Choose common hydraulic zone",
+        "data": {
+          "zone_id": "Hydraulic zone"
+        }
+      },
+      "thermelyvo_native_hybrid_policy": {
+        "title": "Declared operating strategy",
+        "description": "For documentation and advisory analysis only. The outdoor threshold is your existing declared setpoint, not a command or automatically determined economic switching temperature. Actual mode is read separately.",
+        "data": {
+          "strategy": "Strategy",
+          "threshold_c": "Declared outdoor switch threshold"
+        }
+      },
+      "thermelyvo_native_building_menu": {
+        "title": "1. Building and outdoor temperature",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_floor": "Add or select floor",
+          "thermelyvo_native_import_structure": "Import Home Assistant floors and areas",
+          "thermelyvo_native_outdoor": "Configure outdoor sensor",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_save": "Done"
+        }
+      },
+      "thermelyvo_native_hydraulics_menu": {
+        "title": "2. Heating circuits and distributors",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_zone": "Add hydraulic zone (shared water-temperature regime)",
+          "thermelyvo_native_manifold": "Add distributor (manifold)",
+          "thermelyvo_native_circuit": "Add circuit",
+          "thermelyvo_native_telemetry_manifolds": "Distributor sensors",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_save": "Done"
+        }
+      },
+      "thermelyvo_native_rooms_menu": {
+        "title": "3. Rooms and sensors",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_room": "Add or select room",
+          "thermelyvo_native_room_setup": "Complete existing room (sensors and circuits)",
+          "thermelyvo_native_discover_sensors": "Discover room sensors",
+          "thermelyvo_native_binding": "Add room sensor",
+          "thermelyvo_native_telemetry_rooms": "Room sensors",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_save": "Done"
+        }
+      },
+      "thermelyvo_native_sources_menu": {
+        "title": "4. Heat sources and costs",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_source": "Add heat source",
+          "thermelyvo_native_source_settings": "Source properties and tariff",
+          "thermelyvo_native_telemetry_sources": "Heat source sensors",
+          "thermelyvo_native_mode_source": "Reported source mode",
+          "thermelyvo_native_economic_source": "Fuel and economic scenarios",
+          "thermelyvo_native_hybrid_zone": "Hybrid operating strategy",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_save": "Done"
+        }
+      },
+      "thermelyvo_native_manage_menu": {
+        "title": "5. Edit or remove",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_edit": "Edit existing configuration",
+          "thermelyvo_native_remove": "Remove one or more objects",
+          "thermelyvo_native_discard_draft": "Discard draft (keep saved configuration)",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_save": "Done",
+          "thermelyvo_native_beta_reset": "Reset entire configuration (Beta)"
+        }
+      },
+      "thermelyvo_native_all_actions": {
+        "title": "Expert – all configuration actions",
+        "description": "Configured: {floors} floors, {rooms} rooms, {zones} hydraulic zones, {manifolds} distributors, {circuits} circuits, {sources} sources.\nRooms without temperature bindings: {missing_sensors}. Rooms without mapped circuits: {missing_circuits} (some rooms may be unheated).\nConfirmed steps are saved and applied automatically. You can close this menu at any time.",
+        "menu_options": {
+          "thermelyvo_native_floor": "Add or select floor",
+          "thermelyvo_native_zone": "Add hydraulic zone (shared water-temperature regime)",
+          "thermelyvo_native_room": "Add or select room",
+          "thermelyvo_native_source": "Add heat source",
+          "thermelyvo_native_manifold": "Add distributor (manifold)",
+          "thermelyvo_native_circuit": "Add circuit",
+          "thermelyvo_native_binding": "Add room sensor",
+          "thermelyvo_native_save": "Done",
+          "thermelyvo_native_outdoor": "Configure outdoor sensor",
+          "thermelyvo_native_telemetry_rooms": "Room sensors",
+          "thermelyvo_native_telemetry_sources": "Heat source sensors",
+          "thermelyvo_native_telemetry_manifolds": "Distributor sensors",
+          "thermelyvo_native_source_settings": "Source properties and tariff",
+          "thermelyvo_native_mode_source": "Reported source mode",
+          "thermelyvo_native_edit": "Edit existing configuration",
+          "thermelyvo_native_remove": "Remove one or more objects",
+          "thermelyvo_native_import_structure": "Import Home Assistant floors and areas",
+          "thermelyvo_native_discover_sensors": "Discover room sensors",
+          "thermelyvo_native_discard_draft": "Discard draft (keep saved configuration)",
+          "thermelyvo_native_economic_source": "Fuel and economic scenarios",
+          "thermelyvo_native_hybrid_zone": "Hybrid operating strategy",
+          "thermelyvo_native_overview_menu": "Back to configuration overview",
+          "thermelyvo_native_room_setup": "Complete existing room (sensors and circuits)",
+          "thermelyvo_native_beta_reset": "Reset entire configuration (Beta)"
+        }
+      },
+      "thermelyvo_native_overview_menu": {
+        "title": "Back to configuration overview"
+      },
+      "thermelyvo_native_room_setup": {
+        "title": "Complete existing room (sensors and circuits)",
+        "data": {
+          "room_id": "Room"
+        }
+      },
+      "thermelyvo_native_room_complete": {
+        "title": "Complete room setup",
+        "description": "{room}: {sensors} temperature bindings, {circuits} existing circuits. Suggested ambient sensors can be changed before submission. Confirm physical circuit positions (e.g. 2,3); count is ADDITIONAL circuits, not the total. Leave count at 0 to skip. Existing circuits and sensors are retained. If no distributor exists, add one first and return here.",
+        "data": {
+          "temperatures": "Suggested ambient temperature sensors",
+          "humidity": "Humidity sensor (optional)",
+          "manual_temperature": "Additional manual temperature sensor (optional)",
+          "manifold_id": "Distributor",
+          "count": "Number of additional circuits",
+          "positions": "Physical positions, comma separated"
+        }
+      },
+      "thermelyvo_native_remove_confirm": {
+        "title": "Review removal",
+        "description": "Selected: {selected}. Blocking dependent objects: {blockers}. Sources with zone links to detach: {sources}. No equipment or historical records are deleted. Remove blocking objects separately; selected zones can be detached from retained sources only with explicit consent. Save configuration to apply.",
+        "data": {
+          "confirmed": "Confirm selected removal",
+          "cancel": "Cancel and return to menu",
+          "detach_zone_sources": "Detach selected zones from retained sources"
+        }
+      },
+      "thermelyvo_native_beta_reset": {
+        "title": "Reset entire configuration (Beta)",
+        "description": "This immediately applies a fresh THERMELYVO test session: all floors, rooms, zones, distributors, circuits, sources, sensor links, tariffs and the active draft are cleared. All displayed history starts empty. Old storage files remain isolated on disk and are included in native backups; this is not secure erasure and there is no in-app undo. Home Assistant areas, devices, entities, automations and other integrations are unchanged. Make a backup first. Type RESET and confirm. No Core restart is intended; the integration reloads.",
+        "data": {
+          "confirmation": "Type RESET",
+          "confirmed": "I confirm the entire THERMELYVO configuration reset",
+          "cancel": "Cancel and return to menu"
+        }
       }
     },
     "error": {
@@ -120,10 +565,155 @@
       "self_reference": "Select a measured temperature.",
       "missing_source": "Source is no longer configured.",
       "invalid_circuits": "Invalid format or duplicate circuit. Use 1:0.9,2:0.8; decimal point.",
-      "power_unit": "The sensor must report W or kW."
+      "power_unit": "The sensor must report W or kW.",
+      "invalid_name": "Invalid name.",
+      "invalid_reference": "Invalid reference.",
+      "invalid_number": "Invalid numeric value.",
+      "invalid_mode": "Invalid mode.",
+      "invalid_source": "Invalid source.",
+      "invalid_position": "Invalid position.",
+      "duplicate_position": "Position already occupied.",
+      "invalid_entity": "Incompatible entity.",
+      "duplicate_entity": "Sensor already associated.",
+      "invalid_schema": "Incompatible configuration.",
+      "invalid_role": "Incompatible role.",
+      "invalid_fluid": "Invalid fluid.",
+      "invalid_fluid_properties": "Provide both valid properties for a known fluid.",
+      "invalid_tariff": "Invalid tariff or currency code.",
+      "invalid_boundary": "Invalid confirmation.",
+      "invalid_mode_mapping": "Provide at least one valid, distinct raw state value.",
+      "unsupported_edit": "This structural change requires a new object.",
+      "object_in_use": "Other configuration objects depend on this object. Remove dependencies first.",
+      "remove_confirmation_required": "Explicit confirmation is required.",
+      "registry_conflict": "Ambiguous local match. Rename the conflicting local objects before importing.",
+      "registry_floor_required": "This area has no assigned floor. Add a local floor first or choose a fallback.",
+      "registry_confirmation_required": "Confirm the import explicitly.",
+      "invalid_fuel_unit": "Choose a supported unit.",
+      "invalid_fuel_factor": "Provide a consistent verified energy conversion factor for this unit.",
+      "invalid_fuel_basis": "Choose a valid energy basis for the fuel.",
+      "invalid_fuel_efficiency": "Check efficiency and HHV/LHV basis.",
+      "beta_reset_confirmation": "Type RESET and enable confirmation to proceed."
     },
     "abort": {
-      "no_sources": "No sources configured."
+      "no_sources": "No sources configured.",
+      "draft_conflict": "Configuration or draft changed in another session. Reopen Configure to continue from the latest checkpoint.",
+      "draft_read_failed": "Could not read configuration draft. Check Home Assistant logs before retrying.",
+      "draft_write_failed": "Could not save the latest draft step. Previous saved checkpoints remain; check logs.",
+      "autosave_reload_failed": "Configuration was saved, but THERMELYVO could not reload. Check the logs and reload the integration.",
+      "thermelyvo_saved": "ThermelYVO configuration saved.",
+      "thermelyvo_unavailable": "Embedded ThermelYVO is not active."
+    }
+  },
+  "selector": {
+    "operating_mode": {
+      "options": {
+        "weather": "Weather compensation (continuous operation)",
+        "fixed": "Fixed supply temperature (continuous operation)",
+        "onoff": "ON/OFF room thermostat",
+        "unknown": "Unknown"
+      }
+    },
+    "circuit_control": {
+      "options": {
+        "manual": "Manual balancing",
+        "open": "Actuators held open",
+        "automatic": "Automatically controlled actuators",
+        "unknown": "Unknown"
+      }
+    },
+    "source_type": {
+      "options": {
+        "heat_pump": "Heat pump",
+        "gas": "Gas / LPG",
+        "electric": "Electric",
+        "biomass": "Wood / pellets",
+        "district": "District heating",
+        "hybrid": "Hybrid",
+        "other": "Other",
+        "unintegrated": "Not integrated"
+      }
+    },
+    "telemetry_role": {
+      "options": {
+        "humidity": "Humidity",
+        "surface_temperature": "Floor surface temperature",
+        "supply_temperature": "Supply temperature",
+        "return_temperature": "Return temperature",
+        "flow": "Flow",
+        "electrical_power": "Electrical power",
+        "electrical_energy": "Electrical energy",
+        "thermal_power": "Thermal power",
+        "thermal_energy": "Thermal energy",
+        "compressor": "Compressor",
+        "defrost": "Defrost",
+        "burner": "Burner",
+        "pump": "Pump",
+        "pressure": "Pressure",
+        "target_supply_temperature": "Reported supply target",
+        "compressor_frequency": "Compressor frequency",
+        "requested_compressor_frequency": "Requested compressor frequency",
+        "pump_pwm": "Circulator PWM signal",
+        "auxiliary_heat_request": "Auxiliary heat request"
+      }
+    },
+    "fluid_type": {
+      "options": {
+        "unknown": "Unknown",
+        "water": "Water",
+        "propylene_glycol": "Propylene glycol mixture",
+        "ethylene_glycol": "Ethylene glycol mixture",
+        "other": "Other fluid"
+      }
+    },
+    "edit_collection": {
+      "options": {
+        "floors": "Floors",
+        "zones": "Hydraulic zones",
+        "sources": "Heat sources",
+        "rooms": "Rooms",
+        "manifolds": "Distributors (manifolds)",
+        "circuits": "Circuits",
+        "bindings": "Room temperature sensors"
+      }
+    },
+    "fuel_kind": {
+      "options": {
+        "natural_gas": "Natural gas",
+        "lpg": "LPG / propane",
+        "pellets": "Pellets",
+        "wood": "Wood",
+        "district_heat": "District heat",
+        "other": "Other"
+      }
+    },
+    "fuel_basis": {
+      "options": {
+        "HHV": "Higher heating value (HHV)",
+        "LHV": "Lower heating value (LHV)",
+        "delivered_heat": "Delivered heat"
+      }
+    },
+    "fuel_unit": {
+      "options": {
+        "kWh": "kWh",
+        "MWh": "MWh",
+        "Gcal": "Gcal",
+        "m3": "m³",
+        "L": "L",
+        "kg": "kg",
+        "t": "tonne",
+        "cylinder": "Cylinder",
+        "bag": "Bag"
+      }
+    },
+    "source_strategy": {
+      "options": {
+        "unknown": "Unknown",
+        "alternate": "Alternative",
+        "parallel": "Parallel",
+        "cascade": "Cascade",
+        "manual": "Manual"
+      }
     }
   }
 }
