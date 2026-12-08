@@ -19,6 +19,8 @@ async def async_setup(hass, config):
     async_register_api(hass)
     from .source_inventory import async_register_api as register_inventory
     register_inventory(hass)
+    from .source_control import async_register_api as register_source_control
+    register_source_control(hass)
     await hass.http.async_register_static_paths([
         StaticPathConfig("/hyundai_controller/brand-icon-0.6.1.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),

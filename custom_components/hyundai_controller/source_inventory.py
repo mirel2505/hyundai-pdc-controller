@@ -15,6 +15,9 @@ from .thermelyvo_engine.dashboard_config import revision
 from .thermelyvo_engine.embedded_entry import EntryView, update_options
 from .thermelyvo_engine.telemetry import ROLE_GROUPS, BINARY, TEMPERATURES, UNITS, set_binding
 from .thermelyvo_engine.fuel_economics import configure_fuel
+from .thermelyvo_engine.source_settings import set_source_settings
+from .thermelyvo_engine.topology_remove import remove_item
+from .source_control import describe, validate_mapping
 
 KEY = "hub_source"
 TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "hybrid", "other", "unintegrated")
@@ -89,7 +92,8 @@ def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "bindings":deepcopy(t.get("telemetry",[])),
-            "midea":midea_candidates(hass)}
+            "midea":midea_candidates(hass),
+            "controls":{s["id"]:describe(hass,s) for s in t["sources"]}}
 
 
 def apply(hass, topology, payload):
@@ -143,7 +147,13 @@ def apply(hass, topology, payload):
     activity=payload.get("activity_entity") or None
     if activity is not None and (not isinstance(activity,str) or not activity.startswith(("binary_sensor.","climate.")) or not registered(hass,activity)):
         raise ValueError("invalid_activity_entity")
-    source[KEY]={"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
+    enabled=payload.get("control_enabled",(old or {}).get(KEY,{}).get("control_enabled",False))
+    if type(enabled) is not bool: raise ValueError("invalid_control_enabled")
+    controls=validate_mapping(hass,t,sid,payload.get("controls",(old or {}).get(KEY,{}).get("controls",{}))) if profile=="generic" else {}
+    zones=payload.get("zone_ids",source.get("zone_ids",[]))
+    if not isinstance(zones,list) or not set(zones)<={z["id"] for z in t["zones"]}: raise ValueError("invalid_zone")
+    source["zone_ids"]=list(dict.fromkeys(zones))
+    source[KEY]={"control_enabled":enabled,"controls":controls,"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
                  "model":text_value(payload.get("model","")),"capacity_kw":positive(payload.get("capacity_kw")),
                  "cascade_group":group,"cascade_role":role,"subtype":subtype,"parent_id":parent}
     for r,eid in bindings.items():
@@ -155,6 +165,12 @@ def apply(hass, topology, payload):
         if eid is not None and r in ("electrical_energy","thermal_energy") and any(x["owner_id"]!=sid and x["role"] in ("electrical_energy","thermal_energy") and x["entity_id"]==eid for x in t.get("telemetry",[])):
             raise ValueError("shared_meter")
         t=set_binding(t,"sources",sid,r,eid,previous.get("name"))
+    if "measurement" in payload:
+        raw=payload["measurement"]
+        if not isinstance(raw,dict): raise ValueError("invalid_measurement")
+        current=next(s for s in t["sources"] if s["id"]==sid)
+        properties={k:raw.get(k,current.get(k,default)) for k,default in (("fluid_type","unknown"),("density_kg_m3",None),("cp_j_kgk",None),("tariff",None),("currency",None),("power_boundary_confirmed",False),("energy_boundary_confirmed",False))}
+        t=set_source_settings(t,sid,**properties)
     # Explicit tariff settings, shared with the existing Termoreglare fuel model.
     if "fuel" in payload:
         if kind!="gas" or not isinstance(payload["fuel"],dict):
@@ -213,9 +229,38 @@ async def ws_save(hass,connection,msg):
                 connection.send_error(msg["id"],"invalid_configuration",str(exc))
 
 
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/source_remove",vol.Required("entry_id"):str,
+    vol.Required("revision"):str,vol.Required("source_id"):str,vol.Required("confirmed"):vol.In((True,))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_remove(hass,connection,msg):
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"],"invalid_reference","Unknown installation")
+        return
+    async with lock(hass,owner):
+        try:
+            if status(hass,owner)["mode"]!="embedded": raise ValueError("configuration_unavailable")
+            view=EntryView(hass,owner.entry_id)
+            import asyncio
+            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+                if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
+                t=view.options.get("topology",empty_topology())
+                sid=msg["source_id"]
+                if any(s.get(KEY,{}).get("parent_id")==sid for s in t["sources"]): raise ValueError("object_in_use")
+                if any(s["id"]==sid and s.get(KEY,{}).get("prefix")==owner.data.get("prefix") and owner.data.get("prefix") for s in t["sources"]):
+                    raise ValueError("legacy_primary")
+                t=remove_item(t,"sources",sid,confirmed=True)
+                update_options(hass,view,options={**view.options,"topology":t})
+                connection.send_result(msg["id"],snapshot(hass,view))
+        except (ValueError,TypeError,KeyError) as exc:
+            connection.send_error(msg["id"],"remove_failed",str(exc))
+
+
 def async_register_api(hass):
     key="hyundai_controller_source_api_registered"
     if not hass.data.get(key):
         websocket_api.async_register_command(hass,ws_inventory)
         websocket_api.async_register_command(hass,ws_save)
+        websocket_api.async_register_command(hass,ws_remove)
         hass.data[key]=True

@@ -310,3 +310,46 @@ async def test_universal_gas_only_and_cascade_shared_topology(hass,hass_ws_clien
     assert view.options["topology"]["sources"][0]["fuel"]==gas["fuel"]
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_source_controls_are_explicit_and_scoped(hass,hass_ws_client,enable_custom_integrations):
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"","source_mode":"universal"},options={})
+    owner.add_to_hass(hass)
+    hass.states.async_set("number.test_boiler_target","35",{"min":25,"max":60,"step":1,"unit_of_measurement":"°C"})
+    hass.states.async_set("switch.test_weather","off")
+    calls=[]
+    async def set_value(call):
+        calls.append(dict(call.data))
+        hass.states.async_set(call.data["entity_id"],str(call.data["value"]),{"min":25,"max":60,"step":1,"unit_of_measurement":"°C"})
+    hass.services.async_register("number","set_value",set_value)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass)
+    seq=0
+    async def call(command,success=True,**payload):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":"hyundai_controller/"+command,"entry_id":owner.entry_id,**payload})
+        r=await client.receive_json()
+        assert r["success"] is success,r
+        return r.get("result")
+    result=await call("source_inventory")
+    result=await call("source_save",revision=result["revision"],payload={"name":"Test boiler","source_type":"gas","profile":"generic","control_enabled":True,"controls":{"target":"number.test_boiler_target","weather":"switch.test_weather"}})
+    sid=result["sources"][0]["id"]
+    assert calls==[]
+    assert result["controls"][sid]["target"]["value"]==35
+    base={"source_id":sid,"revision":result["revision"],"role":"target","expected":35,"confirmed":True}
+    await call("source_command",False,**{**base,"value":65})
+    await call("source_command",False,**{**base,"value":36,"expected":34})
+    await call("source_command",False,**{**base,"value":36,"confirmed":False})
+    hass.states.async_set("switch.test_weather","on")
+    await call("source_command",False,**{**base,"value":36})
+    hass.states.async_set("switch.test_weather","off")
+    assert calls==[]
+    r=await call("source_command",**{**base,"value":36})
+    assert r["confirmed"] and calls==[{"entity_id":"number.test_boiler_target","value":36}]
+    await call("source_command",False,**{**base,"role":"unknown","value":37})
+    await call("source_remove",revision=result["revision"],source_id=sid,confirmed=True)
+    assert len(calls)==1
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()
