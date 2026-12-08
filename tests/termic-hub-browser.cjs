@@ -31,6 +31,11 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
         if(req.type.endsWith("/thermelyvo_archives"))return [];
         if(req.type.endsWith("/overview"))return [entry];
         if(req.type.endsWith("/configuration"))return {revision:"one",topology,native_floors:{},native_areas:{},entities:[],room_temperatures:entry.room_temperatures};
+        if(req.type.endsWith("/configuration_action")&&req.action==="comfort_bounds"){
+          window.savedBounds=req.payload;
+          for(const r of topology.rooms)if(req.payload.room_ids.includes(r.id)){r.comfort_lower_c=req.payload.lower_c;r.comfort_upper_c=req.payload.upper_c;}
+          return {revision:"two",topology};
+        }
         throw Error("Unexpected "+req.type);
       },callService:async()=>{window.writes++;throw Error("Equipment write not allowed");}};
       document.body.append(el);
@@ -65,6 +70,14 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await checkTheme("termic-hub-thermelyvo-panel");
     await page.screenshot({path:"termic-hub-embedded.png",fullPage:true});
     const child=root.locator("termic-hub-thermelyvo-panel");
+    const globalLimits=child.locator("details").filter({has:child.getByText("Setează toleranța pentru toate camerele",{exact:true})});
+    await globalLimits.locator("summary").click();
+    await globalLimits.getByLabel("Abatere inferioară (−3…0 °C)").fill("-1,2");
+    await globalLimits.getByLabel("Abatere superioară (0…+3 °C)").fill("0,5");
+    await globalLimits.getByRole("button",{name:"Aplică limitele tuturor camerelor"}).click();
+    await page.waitForFunction(()=>!!window.savedBounds);
+    assert.deepEqual(await page.evaluate(()=>window.savedBounds),{room_ids:["r"],lower_c:-1.2,upper_c:.5});
+    await child.getByText("Limite salvate. Țintele rămân neschimbate.",{exact:true}).waitFor();
     const nav=child.locator(".dashboard-nav button");
     for(let i=0;i<await nav.count();i++){
       await nav.nth(i).click();
