@@ -1520,9 +1520,9 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       remove.textContent=this.uiText("Elimină");remove.onclick=async()=>{if(!window.confirm("Elimini componenta "+d.name+"?"))return;await this.saveInstallationDevice({id:d.id,remove:true,confirmed:true});};row.append(name,edit,remove);root.append(row);
     }
   }
-  async saveInstallationDevice(payload){
+  async saveInstallationDevice(payload,revision=this.sourceInventory.revision){
     const note=this.$("#source-catalog-note");
-    try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/device_save",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,payload});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent=this.uiText("Configurația componentei a fost salvată.");}catch(e){note.textContent=this.uiText("Configurație neconfirmată: ")+(e.message||"eroare");}
+    try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/device_save",entry_id:this._panel.config.entry_id,revision,payload});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent=this.uiText("Configurația componentei a fost salvată.");}catch(e){note.textContent=this.uiText("Configurație neconfirmată: ")+(e.message||"eroare");}
   }
   editInstallationDevice(device=null){
     if(!this.sourceInventory)return;
@@ -1561,10 +1561,11 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const controllerPayload=()=>{const bindings={},options={},limits={};for(const [role,row] of Object.entries(controlFields)){if(!controlRoles[kind.value]?.[role]||!row.eid.value)continue;bindings[role]=row.eid.value;if(row.domain==="select")options[role]=row.options.value.split("|").map(x=>x.trim()).filter(Boolean);else limits[role]={minimum:Number(row.minimum.value),maximum:Number(row.maximum.value),unit:row.unit.value};}return Object.keys(bindings).length?{reference:reference.value,enabled:enabled.checked,bindings,options,limits}:null;};
     const submit=document.createElement("button");submit.type="submit";submit.textContent=this.uiText("Salvează componenta");form.append(submit);root.append(form);
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent=this.uiText("Anulează");cancel.onclick=()=>root.replaceChildren();root.append(cancel);
-    form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||submit.disabled)return;submit.disabled=true;try{await this.saveInstallationDevice({id:device?.id||null,kind:kind.value,name:fields.name.value,source_id:fields.source_id.value||null,zone_id:fields.zone_id.value||null,room_id:fields.room_id.value||null,nominal_kw:kind.value==="heater_stage"&&nominal.value!==""?Number(nominal.value):null,controller:controllerPayload(),bindings:Object.fromEntries((inv.device_types[kind.value]||[]).map(r=>[r,roles[r].value||null]))});}catch(err){this.$("#source-catalog-note").textContent=err.message||"Configurare invalidă";}finally{submit.disabled=false;}};
+    form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||submit.disabled)return;submit.disabled=true;try{await this.saveInstallationDevice({id:device?.id||null,kind:kind.value,name:fields.name.value,source_id:fields.source_id.value||null,zone_id:fields.zone_id.value||null,room_id:fields.room_id.value||null,nominal_kw:kind.value==="heater_stage"&&nominal.value!==""?Number(nominal.value):null,controller:controllerPayload(),bindings:Object.fromEntries((inv.device_types[kind.value]||[]).map(r=>[r,roles[r].value||null]))},inv.revision);}catch(err){this.$("#source-catalog-note").textContent=err.message||"Configurare invalidă";}finally{submit.disabled=false;}};
   }
   editInventorySource(source=null,legacy=null){
     if(!this.sourceInventory)return;
+    const revision=this.sourceInventory.revision;
     const root=this.$("#source-editor");root.replaceChildren();
     const form=document.createElement("form");form.className="tariff-form";const fields={},meta=source?.hub_source||{};
     const field=(key,label,type,value,opts=[])=>{
@@ -1734,7 +1735,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       if(["heat_pump","electric"].includes(kind.value)){payload.scenario_cop=scenarioCop.value===""?null:Number(scenarioCop.value);payload.export_price={price:exportPrice.value===""?null:Number(exportPrice.value),currency:electricCurrency.value};payload.solar_plan=solarWatts.value===""?null:{additional_w:Number(solarWatts.value),reserve_w:Number(solarReserve.value),min_soc:Number(solarSoc.value)};}
       if(kind.value==="gas"&&tariff.value!=="")payload.fuel={kind:fuelKind.value,basis:basis.value,billing_unit:bill.value,tariff:Number(tariff.value),currency:currency.value,billing_kwh_per_unit:fuelKind.value==="natural_gas"?1:factor.value===""?null:Number(factor.value)};
       save.disabled=true;const note=this.$("#source-catalog-note");
-      try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_save",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,payload});root.replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent=this.uiText("Echipament salvat în configurația comună.");}catch(err){note.textContent=this.uiText("Configurația nu a fost salvată: ")+(err.message||"eroare");}finally{save.disabled=false;}
+      try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_save",entry_id:this._panel.config.entry_id,revision,payload});root.replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent=this.uiText("Echipament salvat în configurația comună.");}catch(err){note.textContent=this.uiText("Configurația nu a fost salvată: ")+(err.message||"eroare");}finally{save.disabled=false;}
     };
   }
 
