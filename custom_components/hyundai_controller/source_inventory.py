@@ -17,7 +17,7 @@ from .thermelyvo_engine.telemetry import ROLE_GROUPS, BINARY, TEMPERATURES, UNIT
 from .thermelyvo_engine.fuel_economics import configure_fuel
 
 KEY = "hub_source"
-TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "other", "unintegrated")
+TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "hybrid", "other", "unintegrated")
 PROFILES = ("midea", "generic")
 MIDEA = {
     "supply_temperature": ("sensor", "water_outlet_temperature"),
@@ -107,6 +107,8 @@ def apply(hass, topology, payload):
     if old and old["source_type"]!=kind:
         raise ValueError("source_type_identity")
     prefix=text_value(payload.get("prefix",""))
+    if old and old.get(KEY,{}).get("prefix") and old[KEY]["prefix"]!=prefix:
+        raise ValueError("physical_identity_changed")
     if profile=="midea":
         if not re.fullmatch(r"[a-z0-9_]+",prefix) or prefix not in {x["prefix"] for x in midea_candidates(hass)} and (old or {}).get(KEY,{}).get("prefix")!=prefix:
             raise ValueError("missing_bridge")
@@ -138,7 +140,10 @@ def apply(hass, topology, payload):
     else:
         t=rename_item(t,"sources",sid,name)
     source=next(x for x in t["sources"] if x["id"]==sid)
-    source[KEY]={"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
+    activity=payload.get("activity_entity") or None
+    if activity is not None and (not isinstance(activity,str) or not activity.startswith(("binary_sensor.","climate.")) or not registered(hass,activity)):
+        raise ValueError("invalid_activity_entity")
+    source[KEY]={"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
                  "model":text_value(payload.get("model","")),"capacity_kw":positive(payload.get("capacity_kw")),
                  "cascade_group":group,"cascade_role":role,"subtype":subtype,"parent_id":parent}
     for r,eid in bindings.items():

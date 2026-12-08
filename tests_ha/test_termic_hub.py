@@ -249,3 +249,60 @@ async def test_reset_archives_and_fresh_session_preserve_source_controls(hass, h
     assert owner.state is ConfigEntryState.LOADED
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_universal_gas_only_and_cascade_shared_topology(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.source_inventory import apply
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from homeassistant.data_entry_flow import FlowResultType
+    import pytest
+    # Fresh setup must never require a Hyundai entity.
+    owner=MockConfigEntry(domain="hyundai_controller", title="Termic Hub",
+                          data={"prefix":"","source_mode":"universal"}, options={})
+    owner.add_to_hass(hass)
+    hass.states.async_set("binary_sensor.test_burner","off")
+    hass.states.async_set("sensor.test_gas_supply","42",{"unit_of_measurement":"°C"})
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    assert owner.state is ConfigEntryState.LOADED
+    assert bridge.status(hass,owner)["mode"]=="embedded"
+    assert not hass.services.has_service("hyundai_controller","select_heat_source")
+    client=await hass_ws_client(hass)
+    seq=0
+    async def call(command,success=True,**payload):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":"hyundai_controller/"+command,"entry_id":owner.entry_id,**payload})
+        response=await client.receive_json()
+        assert response["success"] is success,response
+        return response.get("result")
+    result=await call("source_inventory")
+    assert result["sources"]==[]
+    result=await call("source_save",revision=result["revision"],payload={
+        "name":"Generic gas boiler","source_type":"gas","profile":"generic","manufacturer":"Test",
+        "activity_entity":"binary_sensor.test_burner",
+        "bindings":{"burner":"binary_sensor.test_burner","supply_temperature":"sensor.test_gas_supply"},
+        "fuel":{"kind":"lpg","basis":"LHV","billing_unit":"L","tariff":4.65,"currency":"RON","billing_kwh_per_unit":6.5}})
+    gas=result["sources"][0]
+    assert gas["fuel"]["tariff"]/gas["fuel"]["billing_kwh_per_unit"]==pytest.approx(4.65/6.5)
+    assert gas["hub_source"]["activity_entity"]=="binary_sensor.test_burner"
+    view=EntryView(hass,owner.entry_id)
+    assert view.options["topology"]["sources"][0]["id"]==gas["id"]
+    await call("source_save",False,revision="stale",payload={"name":"bad","source_type":"gas"})
+    # Four distinct Midea prefixes in a named cascade, no guessed aggregate COP.
+    for i in range(4):
+        prefix=f"test_midea_{i}"
+        hass.states.async_set(f"sensor.{prefix}_water_outlet_temperature","30",{"unit_of_measurement":"°C"})
+        hass.states.async_set(f"select.{prefix}_operational_mode","Heat")
+        result=await call("source_save",revision=result["revision"],payload={"name":f"PDC {i+1}",
+            "source_type":"heat_pump","profile":"midea","prefix":prefix,"cascade_group":"A",
+            "cascade_role":"leader" if i==0 else "member","bindings":{"supply_temperature":f"sensor.{prefix}_water_outlet_temperature"}})
+    assert len(result["sources"])==5
+    await call("source_save",False,revision=result["revision"],payload={"name":"Duplicate","source_type":"heat_pump","profile":"midea","prefix":"test_midea_0"})
+    hass.states.async_set("binary_sensor.test_ibh","off")
+    result=await call("source_save",revision=result["revision"],payload={"name":"IBH","source_type":"electric","profile":"generic","parent_id":result["sources"][1]["id"],"subtype":"ibh","activity_entity":"binary_sensor.test_ibh"})
+    assert len(result["sources"])==6
+    assert result["sources"][-1]["hub_source"]["subtype"]=="ibh"
+    assert view.options["topology"]["sources"]==result["sources"]
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()

@@ -2705,7 +2705,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const lang=this.node("button",this.panelLanguage==="ro"?"English":"Română");lang.type="button";
     lang.setAttribute("aria-label",this.t("Schimbă limba","Change language"));
     lang.addEventListener("click",()=>{if(!this.confirmDiscard())return;this.panelLanguage=this.panelLanguage==="ro"?"en":"ro";try{localStorage.setItem("thermelyvo.language",this.panelLanguage);}catch(e){}this.render();});controls.append(lang);
-    const demoButton=this.node("button",this.t("Explorează demo","Explore demo"));demoButton.type="button";demoButton.disabled=this.busy||this.setupBusy||this.journalSaving;demoButton.addEventListener("click",()=>this.startDemo());controls.append(demoButton);
+    // Demo launch removed from Termic Hub production interface.
     if(!this.entries.length){
       const link=this.node("a",this.t("Adaugă integrarea","Add integration"),"action");link.href="/config/integrations";main.append(link);
     }

@@ -124,6 +124,7 @@ def build(upstream):
                    'const advanced=this.node("p",this.t("Toate formularele native sunt disponibile și în Configure → Termic Hub → ThermelYVO · configurare avansată.","All native forms are also available in Configure → Termic Hub → ThermelYVO · advanced configuration."),"muted");box.append(advanced);', count=1)
     text = replace(text, 'this.node("h1","THERMELYVO")', 'this.node("h1","Termoreglare")', count=1)
     text = replace(text, '["simple","Simplu","Simple"]', '["simple","Utilizator","User"]', count=1)
+    text = replace(text, "    const demoButton=this.node(\"button\",this.t(\"Explorează demo\",\"Explore demo\"));demoButton.type=\"button\";demoButton.disabled=this.busy||this.setupBusy||this.journalSaving;demoButton.addEventListener(\"click\",()=>this.startDemo());controls.append(demoButton);", '    // Demo launch removed from Termic Hub production interface.', count=1)
     text = replace(text, "irpat_efficiency/", "hyundai_controller_thermelyvo/")
     text = replace(text, '"irpat-efficiency-panel"', '"termic-hub-thermelyvo-panel"')
     path.write_text(text)

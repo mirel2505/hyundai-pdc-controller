@@ -1,0 +1,72 @@
+name: Termic Hub Universal — development validation
+on:
+  push:
+    branches: [development/termic-hub-universal]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mirel2505/irpat-efficiency
+          ref: d0c682d0bbc7e274f93ec8e4fccc7840553f349b
+          path: .upstream-thermelyvo
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/vendor_thermelyvo.py .upstream-thermelyvo
+      - run: python -m compileall -q custom_components
+      - run: cd .upstream-thermelyvo && python -m unittest discover -s tests -v
+      - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/test_panel.cjs
+      - run: node --check custom_components/hyundai_controller/thermelyvo_engine/frontend/panel.js
+      - run: npm install --no-save --ignore-scripts playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/mobile.cjs
+      - run: node tests/termic-hub-browser.cjs
+      - name: Package complete offline candidate
+        run: |
+          mkdir -p dist
+          find custom_components -type d -name __pycache__ -prune -exec rm -rf {} +
+          python -c "import shutil; shutil.make_archive('dist/termic-hub-universal-candidate','zip','.','custom_components/hyundai_controller')"
+          sha256sum dist/*.zip > dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termic-hub-candidate
+          path: |
+            dist/
+            homeheat-*.png
+            termic-hub-*.png
+          retention-days: 14
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mirel2505/irpat-efficiency
+          ref: d0c682d0bbc7e274f93ec8e4fccc7840553f349b
+          path: .upstream-thermelyvo
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          check-latest: true
+      - run: python tools/vendor_thermelyvo.py .upstream-thermelyvo
+      - run: python -m pip install homeassistant==2026.11.2 pytest-homeassistant==2026.11.2 home-assistant-frontend==20261028.6 securetar==2026.10.0 cronsim==2.7
+      - run: ln -s ../.upstream-thermelyvo/custom_components/irpat_efficiency custom_components/irpat_efficiency
+      - run: python -m pytest tests_ha -v -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -o pythonpath=.

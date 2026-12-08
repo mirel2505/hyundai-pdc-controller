@@ -138,7 +138,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await root.locator("#ahs-confirm-apply").click();
     await page.waitForFunction(()=>window.mockCalls.length===1);
     assert.deepEqual(await page.evaluate(()=>window.mockCalls[0]),["hyundai_controller","select_heat_source",{mode:"gas",threshold:-5}]);
-    assert.equal(await root.locator("#home > section.console").count(),2);
+    assert.equal(await root.locator("#primary-legacy > section.console").count(),2);
     await page.evaluate(()=>{const el=document.querySelector("hyundai-pdc-panel-v0601");el._hass.states["switch.synthetic_ariston_automatic_thermoregulation"].state="on";el.refresh();});
     assert.equal(await root.locator("#boiler-dial").getAttribute("aria-disabled"),"true");
     assert.equal(await root.locator("#boiler-dial .ring-handle").isVisible(),false);
