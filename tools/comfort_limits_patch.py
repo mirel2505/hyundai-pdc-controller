@@ -98,7 +98,7 @@ def error_within(error, tolerance, margin=0):
   }
   comfortNumber(value,min,max) {
     const raw=String(value).trim().replace(",",".");
-    if(!/^[+-]?(?:\\\\d+(?:\\\\.\\\\d)?|\\\\.\\\\d)$/.test(raw))throw Error(this.t("Introdu o valoare cu maximum o zecimală.","Enter a value with at most one decimal."));
+    if(!/^[+-]?(?:\\d+(?:\\.\\d)?|\\.\\d)$/.test(raw))throw Error(this.t("Introdu o valoare cu maximum o zecimală.","Enter a value with at most one decimal."));
     const n=Number(raw);
     if(!Number.isFinite(n)||n<min||n>max)throw Error(this.t("Valoare în afara limitelor.","Value outside limits."));
     return n;
