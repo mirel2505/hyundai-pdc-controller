@@ -253,7 +253,7 @@ async def ws_initialize(hass, connection, msg):
 
 
 
-async def reset_configuration(hass, owner, mode):
+async def reset_configuration(hass, owner, mode, replacement_builder=None):
     """Stop only the embedded engine; create a clean generation without deleting data."""
     from . import thermelyvo_engine as engine
     from .thermelyvo_engine.storage_identity import STORE_KINDS, fresh_options, storage_key
@@ -268,6 +268,7 @@ async def reset_configuration(hass, owner, mode):
             view = runtime_data.get("entry_views", {}).get(sid)
             if view is None or old_active(hass):
                 raise ValueError("Embedded runtime unavailable")
+            replacement=replacement_builder(view) if replacement_builder else None
             if not await engine.async_unload_entry(hass, view):
                 raise RuntimeError("Could not stop the embedded engine safely")
             runtime_data.get("entry_views", {}).pop(sid, None)
@@ -306,6 +307,8 @@ async def reset_configuration(hass, owner, mode):
                 # Preserve equipment inventory, detach old room/zone references.
                 if old_topology.get("hub_devices"):
                     options["topology"]["hub_devices"]=[{**deepcopy(d),"zone_id":None,"room_id":None,"source_id":d.get("source_id") if d.get("source_id") in retained else None} for d in old_topology["hub_devices"]]
+                if replacement is not None:
+                    options["topology"]=replacement
                 info = {**previous, "data": {}, "options": options, "archives": archives}
                 hass.config_entries.async_update_entry(owner, options={**owner.options, OPTION: info})
                 committed = True

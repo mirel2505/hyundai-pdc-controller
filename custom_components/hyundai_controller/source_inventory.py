@@ -510,6 +510,49 @@ async def ws_legacy_migrate(hass,connection,msg):
             connection.send_error(msg["id"],"migration_failed",str(exc))
 
 
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/configuration_export",vol.Required("entry_id"):str})
+@websocket_api.require_admin
+@callback
+def ws_configuration_export(hass,connection,msg):
+    from .portable_configuration import export
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None or status(hass,owner)["mode"]!="embedded":
+        connection.send_error(msg["id"],"configuration_unavailable","Initialize Termoreglare")
+        return
+    try:connection.send_result(msg["id"],{"content":export(EntryView(hass,owner.entry_id).options.get("topology",empty_topology()))})
+    except (ValueError,TypeError) as exc:connection.send_error(msg["id"],"export_failed",str(exc))
+
+
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/configuration_restore",vol.Required("entry_id"):str,
+    vol.Required("revision"):str,vol.Required("content"):str,vol.Required("mapping"):dict,vol.Optional("token"):str,vol.Optional("confirmed"):bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_configuration_restore(hass,connection,msg):
+    from .portable_configuration import prepare
+    from .thermelyvo_bridge import reset_configuration
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None or status(hass,owner)["mode"]!="embedded":
+        connection.send_error(msg["id"],"configuration_unavailable","Initialize Termoreglare")
+        return
+    def review(view):
+        if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
+        return prepare(hass,view.options.get("topology",empty_topology()),msg["content"],msg["mapping"],msg["revision"])
+    try:
+        if msg.get("confirmed") is True:
+            def replacement(view):
+                t,r=review(view)
+                if r["token"]!=msg.get("token"):raise ValueError("review_required")
+                return t
+            result=await reset_configuration(hass,owner,"archive",replacement_builder=replacement)
+            connection.send_result(msg["id"],{**result,"inventory":snapshot(hass,EntryView(hass,owner.entry_id))})
+        else:
+            async with lock(hass,owner):
+                _,r=review(EntryView(hass,owner.entry_id))
+                connection.send_result(msg["id"],r)
+    except (ValueError,TypeError,KeyError,RecursionError,RuntimeError) as exc:
+        connection.send_error(msg["id"],"restore_failed",str(exc))
+
+
 def async_register_api(hass):
     key="hyundai_controller_source_api_registered"
     if not hass.data.get(key):
@@ -520,4 +563,6 @@ def async_register_api(hass):
         websocket_api.async_register_command(hass,ws_catalog_export)
         websocket_api.async_register_command(hass,ws_catalog_restore)
         websocket_api.async_register_command(hass,ws_legacy_migrate)
+        websocket_api.async_register_command(hass,ws_configuration_export)
+        websocket_api.async_register_command(hass,ws_configuration_restore)
         hass.data[key]=True

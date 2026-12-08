@@ -77,3 +77,6 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Lotul 1 — etapa 2: migrare explicită AHS
 - Flux preview/revizie/token/confirmare; asociază prefixul primar la identitate existentă dacă dovada este unică, păstrează ID-ul, completează doar mapările lipsă inclusiv contorul și senzorul termic legacy, fără autorizarea comenzilor noi. Refuză ambiguitatea. Importă camere/senzori/ținte numai la etajul ales explicit; păstrează camerele deja asociate și semnalează conflictele. Istoricul AHS și configurarea originală nu sunt modificate. Debitele legacy rămân la sursă până la asocierea explicită a distribuitoarelor; conversia istorică nu se pretinde realizată. Test de idempotentă și integritate. CI de confirmat.
+
+## Lotul 1 — etapa 3: backup integral de topologie
+- Export complet al topologiei comune, import validat prin reconstructie a obiectelor, referințelor, metadatelor și mapărilor; JSON de remapare pentru entități/prefixuri/dispozitive/etaje/zone native. Câmpurile necunoscute și mapările neutilizate se refuză. Preview + token + revizie, arhivează sesiunea curentă și pornește generație nouă cu ID-uri noi; autorizațiile de comandă și limitele de măsurare necesită reconfirmare. Originalul rămâne arhivat, nu transferă istoricul. Teste Core pentru remapare, identități, token și refuz; CI de confirmat.

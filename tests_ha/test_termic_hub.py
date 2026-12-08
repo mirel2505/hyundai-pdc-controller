@@ -673,3 +673,32 @@ async def test_explicit_legacy_migration_preserves_existing_and_original_options
     assert result["bindings"][0]["entity_id"]=="sensor.old_room"
     assert owner.options==original and not t["rooms"]
     assert prepare(hass,owner,result,"next",floor)[1]["count"]==0
+
+
+async def test_portable_full_topology_import_validates_and_recreates_identity(hass):
+    import pytest
+    from custom_components.hyundai_controller.portable_configuration import export,prepare
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology,add_item
+    from custom_components.hyundai_controller.source_inventory import apply
+    hass.states.async_set("sensor.old_room","22",{"unit_of_measurement":"°C"})
+    hass.states.async_set("sensor.new_room","23",{"unit_of_measurement":"°C"})
+    hass.states.async_set("switch.boiler","off")
+    t,floor=add_item(empty_topology(),"floors","Ground")
+    t,zone=add_item(t,"zones","Heating")
+    t,room=add_item(t,"rooms","Living",floor_id=floor,heating_target_c=22)
+    t,_=add_item(t,"bindings","Room sensor",room_id=room,entity_id="sensor.old_room")
+    t=apply(hass,t,{"name":"Gas","source_type":"gas","zone_ids":[zone],"control_enabled":True,"controls":{"heating":"switch.boiler"}})
+    content=export(t)
+    mapping={"entities":{"sensor.old_room":"sensor.new_room"}}
+    imported,review=prepare(hass,t,content,mapping,"revision")
+    assert imported["sources"][0]["id"]!=t["sources"][0]["id"]
+    assert imported["sources"][0]["zone_ids"]==[imported["zones"][0]["id"]]
+    assert imported["bindings"][0]["room_id"]==imported["rooms"][0]["id"]
+    assert imported["bindings"][0]["entity_id"]=="sensor.new_room"
+    assert imported["sources"][0]["hub_source"]["control_enabled"] is False
+    assert review["token"]==prepare(hass,t,content,mapping,"revision")[1]["token"]
+    assert t["sources"][0]["hub_source"]["control_enabled"] is True
+    with pytest.raises(ValueError,match="missing_entity"):
+        prepare(hass,t,content,{"entities":{"sensor.old_room":"sensor.missing"}},"revision")
+    with pytest.raises(ValueError,match="unused_remapping"):
+        prepare(hass,t,content,{"entities":{"sensor.unused":"sensor.new_room"}},"revision")
