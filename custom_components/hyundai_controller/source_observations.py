@@ -110,7 +110,9 @@ class SourceObservations:
             eid,value,_=signal(self.hass,topology,s,dt_util.utcnow().timestamp())
             row=self.records.get(s["id"],{})
             valid=self.healthy and row.get("entity_id")==eid and row.get("day")==day
-            result[s["id"]]={"active":value,"entity_id":eid,"history_available":self.healthy,
+            state=self.hass.states.get(eid) if eid else None
+            stamp=(getattr(state,"last_reported",None) or state.last_updated).timestamp() if state is not None and type(value) is bool else None
+            result[s["id"]]={"active":value,"entity_id":eid,"timestamp":stamp,"history_available":self.healthy,
                 "observed_starts":row["observed_starts"] if valid else None,
                 "on_seconds":row["on_seconds"] if valid else None,
                 "observed_seconds":row["observed_seconds"] if valid else None}
@@ -147,7 +149,8 @@ def cascade_totals(topology,telemetry,energy,activity):
                 if all(type(t) in (float,int) for t in stamps) and max(stamps)-min(stamps)<=5:
                     row["instant_ratio"]=row["thermal_w"]/row["electrical_w"]
         daily=[energy.get(i,{}).get("daily",{}) for i in ids]
-        if all(s.get("energy_boundary_confirmed") is True for s in sources) and all(
+        daily_meters=[by.get((i,"electrical_energy"),{}).get("entity_id") for i in ids]
+        if all(daily_meters) and len(set(daily_meters))==len(daily_meters) and all(counts[m]==1 for m in daily_meters) and all(s.get("energy_boundary_confirmed") is True for s in sources) and all(
             d.get("status")=="complete" and type(d.get("electric_kwh")) in (int,float) and isfinite(d["electric_kwh"])
             for d in daily):
             row["daily_electric_kwh"]=sum(d["electric_kwh"] for d in daily)
@@ -179,6 +182,14 @@ def cascade_totals(topology,telemetry,energy,activity):
     return result
 
 
+def simultaneous_activity(a,b):
+    if not a.get("entity_id") or not b.get("entity_id") or a["entity_id"]==b["entity_id"]:return None
+    stamps=[a.get("timestamp"),b.get("timestamp")]
+    if not all(type(t) in (float,int) and isfinite(t) for t in stamps) or abs(stamps[0]-stamps[1])>5:return None
+    values=[a.get("active"),b.get("active")]
+    return all(values) if all(type(v) is bool for v in values) else None
+
+
 def overview(hass,entry,topology):
     monitor=hass.data.get(RUNTIME,{}).get(entry.owner_id)
     activity=monitor.overview(topology) if monitor else {}
@@ -192,7 +203,5 @@ def overview(hass,entry,topology):
         if s["source_type"]!="electric":continue
         parent=s.get("hub_source",{}).get("parent_id")
         if not parent:continue
-        heater=activity.get(s["id"],{}).get("active")
-        pump=activity.get(parent,{}).get("active")
-        heaters[s["id"]]={"parent_id":parent,"simultaneous":heater and pump if type(heater) is bool and type(pump) is bool else None}
+        heaters[s["id"]]={"parent_id":parent,"simultaneous":simultaneous_activity(activity.get(s["id"],{}),activity.get(parent,{}))}
     return {"activity":activity,"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}

@@ -530,7 +530,7 @@ async def test_legacy_boiler_association_and_catalog_review(hass):
 
 def test_cascade_full_common_window_and_hydraulic_grid_context():
     import pytest
-    from custom_components.hyundai_controller.source_observations import cascade_totals
+    from custom_components.hyundai_controller.source_observations import cascade_totals, simultaneous_activity
     from custom_components.hyundai_controller.installation_devices import summary
     sources=[{"id":s,"source_type":"heat_pump","hub_source":{"cascade_group":"A","cascade_role":"leader" if s=="a" else "member","cascade_strategy":"alternate"},"power_boundary_confirmed":True,"energy_boundary_confirmed":True} for s in ("a","b")]
     topology={"sources":sources}
@@ -540,6 +540,10 @@ def test_cascade_full_common_window_and_hydraulic_grid_context():
     assert result["daily_heating_cop"]==pytest.approx(9/4)
     assert result["leader_id"]=="a" and result["strategy"]=="alternate"
     assert result["control"]=="monitoring_only"
+    a={"entity_id":"a","active":True,"timestamp":100};b={"entity_id":"b","active":True,"timestamp":102}
+    assert simultaneous_activity(a,b) is True
+    assert simultaneous_activity(a,{**b,"timestamp":120}) is None
+    assert simultaneous_activity(a,{**b,"entity_id":"a"}) is None
     energy["b"]["daily"]["modes"]["heating"]["coverage"]=.5
     assert cascade_totals(topology,readings,energy,{})["A"]["daily_heating_cop"] is None
     def r(e,value,unit,t=100):return {"entity_id":e,"value":value,"unit":unit,"timestamp":t}
@@ -550,6 +554,8 @@ def test_cascade_full_common_window_and_hydraulic_grid_context():
     assert result["grid"]["export_w"]==1500 and result["grid"]["advisory_only"]
     devices[1]["readings"]["export_power"]["timestamp"]=200
     assert summary({},devices)["grid"]["export_w"] is None
+    devices.extend([{"id":"pv","kind":"pv","readings":{"power":r("pv",2.5,"kW")}},{"id":"battery","kind":"battery","readings":{"soc":r("soc",50,"%")}}])
+    assert summary({},devices)["energy_context"]=={"pv_w":2500,"battery_soc":50}
 
 
 async def test_heater_activity_and_declared_cascade_strategy(hass):

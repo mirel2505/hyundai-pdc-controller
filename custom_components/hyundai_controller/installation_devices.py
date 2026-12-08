@@ -132,4 +132,11 @@ def summary(topology,devices):
         imp,exp=sample(grids[0],"import_power"),sample(grids[0],"export_power")
         if imp and exp and imp[2] and exp[2] and imp[2]!=exp[2] and abs(imp[1]-exp[1])<=5 and imp[0]>=0 and exp[0]>=0:
             grid.update(import_w=imp[0],export_w=exp[0],status="measured")
-    return {"hydraulic":hydraulic,"grid":grid}
+    # PV and battery are contextual independent readings; no sign convention
+    # for battery power is assumed and no aggregate is inferred.
+    pv=[d for d in devices if d["kind"]=="pv"]
+    batteries=[d for d in devices if d["kind"]=="battery"]
+    solar=sample(pv[0],"power") if len(pv)==1 else None
+    soc=sample(batteries[0],"soc") if len(batteries)==1 else None
+    context={"pv_w":solar[0] if solar and solar[0]>=0 else None,"battery_soc":soc[0] if soc and 0<=soc[0]<=100 else None}
+    return {"hydraulic":hydraulic,"grid":grid,"energy_context":context}
