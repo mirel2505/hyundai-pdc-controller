@@ -44,7 +44,8 @@ def validate_mapping(hass, topology, source_id, mapping):
             continue
         if not isinstance(eid,str) or eid.split(".",1)[0] not in GENERIC[role]:
             raise ValueError("invalid_control_entity")
-        if not hass.states.get(eid) and not er.async_get(hass).async_get(eid):
+        reg=er.async_get(hass).async_get(eid)
+        if reg is not None and reg.disabled_by is not None or not hass.states.get(eid) and reg is None:
             raise ValueError("invalid_control_entity")
         state=hass.states.get(eid)
         if role in ("target","zone2_target","dhw_target") and state and state.attributes.get("unit_of_measurement") not in ("°C","°F","K"):
@@ -90,7 +91,8 @@ def describe(hass,source):
         return out
     for role,eid in control_entities(source).items():
         state=hass.states.get(eid)
-        if state is None: continue
+        reg=er.async_get(hass).async_get(eid)
+        if state is None or reg is not None and reg.disabled_by is not None: continue
         value=current_value(state,role)
         a=state.attributes
         d={"entity_id":eid,"value":value,"kind":state.domain,"unit":a.get("unit_of_measurement")}

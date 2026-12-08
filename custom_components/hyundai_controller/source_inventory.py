@@ -58,7 +58,9 @@ def positive(value):
 
 
 def registered(hass, entity):
-    return hass.states.get(entity) is not None or er.async_get(hass).async_get(entity) is not None
+    reg=er.async_get(hass).async_get(entity)
+    if reg is not None and reg.disabled_by is not None:return False
+    return hass.states.get(entity) is not None or reg is not None
 
 
 def eligible(hass, role, entity):
@@ -177,6 +179,20 @@ def legacy_boilers(hass, topology):
     return result
 
 
+def registry_entities(hass):
+    """Offer offline registered entities without fabricating units or capabilities."""
+    result=[]
+    domains={"sensor","binary_sensor","number","switch","select","climate"}
+    for reg in er.async_get(hass).entities.values():
+        domain=reg.entity_id.split(".")[0]
+        if reg.disabled_by is not None or domain not in domains:continue
+        state=hass.states.get(reg.entity_id)
+        if state is not None:continue
+        result.append({"entity_id":reg.entity_id,"name":reg.name or reg.original_name or reg.entity_id,
+                       "domain":domain,"roles":[r for r in ROLES if eligible(hass,r,reg.entity_id)]})
+    return sorted(result,key=lambda x:x["entity_id"])
+
+
 def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
     devices=installation_devices.readings(hass,t)
@@ -186,7 +202,7 @@ def snapshot(hass, entry):
             "devices":devices,"installation_summary":installation_summary,"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
-            "registry_devices":registry_devices(hass,t), "legacy_boilers":legacy_boilers(hass,t),
+            "registry_devices":registry_devices(hass,t), "registry_entities":registry_entities(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             "economics":tariff_scenarios.overview(hass,t,installation_summary),
             **source_overview(hass,entry,t)}

@@ -941,6 +941,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     field("subtype","Tip rezistență electrică","select",meta.subtype||"",[["","Nespecificat"],["ibh","IBH – încălzire auxiliară"],["tbh","TBH – boiler ACM"],["external_heater","Rezistență externă"]]);
     field("parent_id","PDC asociată rezistenței","select",meta.parent_id||"",[["","Independentă"],...this.sourceInventory.sources.filter(s=>s.source_type==="heat_pump").map(s=>[s.id,s.name])]);
     const activities=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith("binary_sensor.")||s.entity_id?.startsWith("climate.")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
+    for(const e of this.sourceInventory.registry_entities||[])if(["binary_sensor","climate"].includes(e.domain)&&!activities.some(x=>x[0]===e.entity_id))activities.push([e.entity_id,e.name+" · offline · "+e.entity_id]);
     if(meta.activity_entity&&!activities.some(x=>x[0]===meta.activity_entity))activities.push([meta.activity_entity,meta.activity_entity]);
     field("activity_entity","Semnal stare reală echipament (opțional)","select",meta.activity_entity||legacy?.bindings?.burner||"",[["","Neasociat"],...activities]);
     const configured=Object.fromEntries(this.sourceInventory.bindings.filter(b=>b.group==="sources"&&b.owner_id===source?.id).map(b=>[b.role,b.entity_id]));
@@ -950,6 +951,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const units={flow:["m³/h","m3/h","L/min","l/min","L/h","l/h"],electrical_power:["W","kW"],thermal_power:["W","kW"],electrical_energy:["Wh","kWh","MWh"],thermal_energy:["Wh","kWh","MWh"],pressure:["bar","kPa","Pa","MPa"],compressor_frequency:["Hz","kHz"],requested_compressor_frequency:["Hz","kHz"],pump_pwm:["%"]};
     for(const [role,label] of Object.entries(labels)){
       const matches=Object.values(this._hass.states).filter(s=>s.entity_id&&(binaries.has(role)?s.entity_id.startsWith("binary_sensor."):s.entity_id.startsWith("sensor.")&&(temperatures.has(role)?["°C","°F","K","C","F"]:units[role]||[]).includes(s.attributes.unit_of_measurement))).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
+      for(const e of this.sourceInventory.registry_entities||[])if(e.roles.includes(role)&&!matches.some(x=>x[0]===e.entity_id))matches.push([e.entity_id,e.name+" · offline (unitate de verificat) · "+e.entity_id]);
       const old=configured[role]||legacy?.bindings?.[role];if(old&&!matches.some(x=>x[0]===old))matches.push([old,old]);
       mapping[role]=field("bind_"+role,label,"select",old||"",[["","Neasociat"],...matches]);
     }
@@ -988,6 +990,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const commandNames={mode:"Mod",heating:"Încălzire",weather:"Compensare meteo",target:"Tur manual",curve:"Curbă",dhw:"ACM",dhw_target:"Țintă ACM",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare zona 2",zone2_target:"Tur zona 2",zone2_curve:"Curbă zona 2",room_target:"Țintă cameră"};
     for(const [role,domains] of Object.entries(roleDomains)){
       const choices=Object.values(this._hass.states).filter(s=>domains.includes(s.entity_id?.split(".")[0])&&(!["target","zone2_target","dhw_target"].includes(role)||["°C","°F","K"].includes(s.attributes.unit_of_measurement))).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
+      for(const e of this.sourceInventory.registry_entities||[])if(domains.includes(e.domain)&&!choices.some(x=>x[0]===e.entity_id))choices.push([e.entity_id,e.name+" · offline (capabilități neconfirmate) · "+e.entity_id]);
       const old=meta.controls?.[role];if(old&&!choices.some(x=>x[0]===old))choices.push([old,old]);
       commandFields[role]=field("control_"+role,"Comandă · "+commandNames[role],"select",old||"",[["","Neasociat"],...choices]);
     }

@@ -629,12 +629,13 @@ async def test_unintegrated_source_cannot_issue_commands_and_edit_preserves_meta
 async def test_registry_identity_association_with_real_registry(hass):
     import pytest
     from homeassistant.helpers import device_registry as dr, entity_registry as er
-    from custom_components.hyundai_controller.source_inventory import apply, registry_devices
+    from custom_components.hyundai_controller.source_inventory import apply, registry_devices, registry_entities
     from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
     entry=MockConfigEntry(domain="test_boiler",title="Test boiler")
     entry.add_to_hass(hass)
     device=dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id,identifiers={("test_boiler","dedicated")},name="Boiler",manufacturer="Test",model="X")
-    er.async_get(hass).async_get_or_create("sensor","test_boiler","temperature",device_id=device.id,config_entry=entry,suggested_object_id="boiler_temperature")
+    reg=er.async_get(hass).async_get_or_create("sensor","test_boiler","temperature",device_id=device.id,config_entry=entry,suggested_object_id="boiler_temperature")
+    assert any(e["entity_id"]==reg.entity_id and "supply_temperature" in e["roles"] for e in registry_entities(hass))
     assert device.id in {d["id"] for d in registry_devices(hass)}
     t=apply(hass,empty_topology(),{"name":"Boiler","source_type":"gas","device_id":device.id})
     sid=t["sources"][0]["id"]
