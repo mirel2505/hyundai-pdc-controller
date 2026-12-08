@@ -115,7 +115,423 @@ function thermelyvoHass(hass,provider,language){
     }};
 }
 
-const UI_EN=Object.freeze({"Surse de căldură":"Heating sources","Termoreglare":"Thermal regulation","Setări":"Settings","Înapoi":"Back","Salvează":"Save","Anulează":"Cancel","Adaugă":"Add","Șterge":"Delete","Comenzi echipament":"Equipment commands","Configurare surse":"Source configuration","Denumire":"Name","Tip sursă":"Source type","Producător":"Manufacturer","Model":"Model","Putere nominală":"Rated power","Pompă de căldură":"Heat pump","Centrală pe gaz":"Gas boiler","Rezistență electrică":"Electric heater","Altă sursă":"Other source","Încălzire":"Heating","Răcire":"Cooling","Necunoscut":"Unknown","Indisponibil":"Unavailable","Activ":"Active","Inactiv":"Inactive","Temperatură":"Temperature","Temperatură tur":"Supply temperature","Temperatură retur":"Return temperature","Consum":"Consumption","Energie":"Energy","Putere":"Power","Debit":"Flow","Cost":"Cost","Cost total":"Total cost","Tarif":"Tariff","Tarif fix":"Fixed tariff","Zi/noapte":"Day/night","Dinamic":"Dynamic","Tarif zi":"Day tariff","Tarif noapte":"Night tariff","Monedă":"Currency","Componente auxiliare":"Auxiliary components","Țintă controler":"Controller target","Prioritate ACM":"DHW priority","Cerere turație":"Speed request","Mod controler":"Controller mode","Autorizează comenzi explicite":"Authorize explicit commands","Meniu Home Assistant":"Home Assistant menu","Secțiuni":"Sections","Configurare":"Configuration","Diagnostic":"Diagnostics","Învățare":"Learning","Istoric":"History","Utilizator":"User","Expert":"Expert","Automat":"Automatic","Manual":"Manual","Centrală":"Boiler","Compensare meteo":"Weather compensation","Temperatură exterioară":"Outdoor temperature","Temperatură interioară":"Indoor temperature","Nume":"Name","Sursă de căldură":"Heat source","Entitate":"Entity","Senzor":"Sensor","Tip componentă":"Component type","Alege entitate":"Select entity","Fără entitate":"No entity","Restaurare":"Restore","Export":"Export","Import":"Import","Confirmă":"Confirm","Arhivează și restaurează":"Archive and restore","Date insuficiente":"Insufficient data","Detalii":"Details","Rezumat":"Summary","Baterie":"Battery","Fotovoltaice":"Photovoltaics","Autoconsum":"Self-consumption","Surplus":"Surplus","Stare":"Status","Deschis":"Open","Închis":"Closed","Pornit":"On","Oprit":"Off","Eroare":"Error","Actualizează":"Refresh","Adaugă sursă":"Add source","Adaugă componentă":"Add component","Exportă configurația":"Export configuration","Importă configurația":"Import configuration","Salvează sursa":"Save source","Salvează componenta":"Save component"});
+const UI_EN=Object.freeze({
+  "Surse de căldură": "Heating sources",
+  "Termoreglare": "Thermal regulation",
+  "Setări": "Settings",
+  "Înapoi": "Back",
+  "Salvează": "Save",
+  "Anulează": "Cancel",
+  "Adaugă": "Add",
+  "Șterge": "Delete",
+  "Comenzi echipament": "Equipment commands",
+  "Configurare surse": "Source configuration",
+  "Denumire": "Name",
+  "Tip sursă": "Source type",
+  "Producător": "Manufacturer",
+  "Model": "Model",
+  "Putere nominală": "Rated power",
+  "Pompă de căldură": "Heat pump",
+  "Centrală pe gaz": "Gas boiler",
+  "Rezistență electrică": "Electric heater",
+  "Altă sursă": "Other source",
+  "Încălzire": "Heating",
+  "Răcire": "Cooling",
+  "Necunoscut": "Unknown",
+  "Indisponibil": "Unavailable",
+  "Activ": "Active",
+  "Inactiv": "Inactive",
+  "Temperatură": "Temperature",
+  "Temperatură tur": "Supply temperature",
+  "Temperatură retur": "Return temperature",
+  "Consum": "Consumption",
+  "Energie": "Energy",
+  "Putere": "Power",
+  "Debit": "Flow",
+  "Cost": "Cost",
+  "Cost total": "Total cost",
+  "Tarif": "Tariff",
+  "Tarif fix": "Fixed tariff",
+  "Zi/noapte": "Day/night",
+  "Dinamic": "Dynamic",
+  "Tarif zi": "Day tariff",
+  "Tarif noapte": "Night tariff",
+  "Monedă": "Currency",
+  "Componente auxiliare": "Auxiliary components",
+  "Țintă controler": "Controller target",
+  "Prioritate ACM": "DHW priority",
+  "Cerere turație": "Speed request",
+  "Mod controler": "Controller mode",
+  "Autorizează comenzi explicite": "Authorize explicit commands",
+  "Meniu Home Assistant": "Home Assistant menu",
+  "Secțiuni": "Sections",
+  "Configurare": "Configuration",
+  "Diagnostic": "Diagnostics",
+  "Învățare": "Learning",
+  "Istoric": "History",
+  "Utilizator": "User",
+  "Expert": "Expert",
+  "Automat": "Automatic",
+  "Manual": "Manual",
+  "Centrală": "Boiler",
+  "Compensare meteo": "Weather compensation",
+  "Temperatură exterioară": "Outdoor temperature",
+  "Temperatură interioară": "Indoor temperature",
+  "Nume": "Name",
+  "Sursă de căldură": "Heat source",
+  "Entitate": "Entity",
+  "Senzor": "Sensor",
+  "Tip componentă": "Component type",
+  "Alege entitate": "Select entity",
+  "Fără entitate": "No entity",
+  "Restaurare": "Restore",
+  "Export": "Export",
+  "Import": "Import",
+  "Confirmă": "Confirm",
+  "Arhivează și restaurează": "Archive and restore",
+  "Date insuficiente": "Insufficient data",
+  "Detalii": "Details",
+  "Rezumat": "Summary",
+  "Baterie": "Battery",
+  "Fotovoltaice": "Photovoltaics",
+  "Autoconsum": "Self-consumption",
+  "Surplus": "Surplus",
+  "Stare": "Status",
+  "Deschis": "Open",
+  "Închis": "Closed",
+  "Pornit": "On",
+  "Oprit": "Off",
+  "Eroare": "Error",
+  "Actualizează": "Refresh",
+  "Adaugă sursă": "Add source",
+  "Adaugă componentă": "Add component",
+  "Exportă configurația": "Export configuration",
+  "Importă configurația": "Import configuration",
+  "Salvează sursa": "Save source",
+  "Salvează componenta": "Save component",
+  "⚙ Setări surse de căldură": "⚙ Heating source settings",
+  "⚙ Setări termoreglare": "⚙ Thermal regulation settings",
+  "Setări termoreglare": "Thermal regulation settings",
+  "Configurează instalația": "Configure installation",
+  "Reconfigurează de la zero": "Reset configuration",
+  "Camerele, etajele, zonele, circuitele, senzorii camerelor și setările de analiză vor fi resetate. Echipamentele configurate în catalog și senzorii lor rămân păstrați.": "Rooms, floors, zones, circuits, room sensors and analysis settings will reset. Catalogue equipment and its sensors remain.",
+  "Păstrează istoricul în arhivă": "Archive existing history",
+  "Începe o învățare nouă": "Start a new learning session",
+  "‹ Setări": "‹ Settings",
+  "⚙ Configurează echipamentele": "⚙ Configure equipment",
+  "Curba": "Curve",
+  "Mod funcționare": "Operating mode",
+  "Tur cerut": "Requested supply",
+  "Decalare curbă": "Curve offset",
+  "↻ Recitește valorile raportate": "↻ Refresh reported values",
+  "Energie electrică totală": "Total electrical energy",
+  "Configurează contorul": "Configure meter",
+  "Comenzi · zona 1": "Controls · zone 1",
+  "Configurator surse de căldură": "Heating source configurator",
+  "Configurare comună cu Termoreglare. Comenzile sunt opționale, explicite și disponibile numai pentru entitățile compatibile.": "Shared configuration with Thermal regulation. Commands are optional, explicit and limited to compatible entities.",
+  "＋ Adaugă sursă": "＋ Add source",
+  "Componente instalație": "Installation components",
+  "＋ Adaugă componentă": "＋ Add component",
+  "Backup catalog": "Catalogue backup",
+  "Export local. Restaurarea verifică identitatea și permite denumiri, date nominale și tarife existente; nu schimbă senzori sau comenzi.": "Local export. Restore verifies identity and allows names, ratings and existing tariffs; it does not change sensors or commands.",
+  "Exportă JSON": "Export JSON",
+  "Verifică restaurarea": "Review restore",
+  "‹ Înapoi": "‹ Back",
+  "⚙ Configurator surse de căldură": "⚙ Heating source configurator",
+  "Dispozitive": "Devices",
+  "Parametri": "Parameters",
+  "Analiză și învățare": "Analysis and learning",
+  "Istoric AHS": "AHS history",
+  "Consum și costuri": "Consumption and costs",
+  "Contor electric": "Electricity meter",
+  "Asistență": "Help",
+  "Jurnal": "Journal",
+  "Diagnostic avansat": "Advanced diagnostics",
+  "Despre integrare": "About integration",
+  "Entități expuse de integrarea Ariston NET. Setările neexpuse nu sunt simulate.": "Entities exposed by Ariston NET. Unavailable settings are not simulated.",
+  "Învățare · sistem termic": "Learning · heating system",
+  "Analiza anterioară și istoricul păstrat": "Previous analysis and retained history",
+  "Evoluția temperaturilor": "Temperature history",
+  "Țintă": "Target",
+  "Tur": "Supply",
+  "Retur": "Return",
+  "Pe ce se bazează?": "What is the basis?",
+  "Senzori interiori": "Indoor sensors",
+  "Adaugă senzor interior": "Add indoor sensor",
+  "Caută după denumire, cod sau registru": "Search by name, code or register",
+  "Doar parametri reglabili în acest catalog": "Only adjustable parameters in this catalogue",
+  "Prag comutare automată (°C)": "Automatic switching threshold (°C)",
+  "Se aplică doar când confirmi modul Automat.": "Applied only when automatic mode is confirmed.",
+  "Schimbi sursa de căldură?": "Change heat source?",
+  "Renunță": "Dismiss",
+  "Valoare nouă": "New value",
+  "Aplică": "Apply",
+  "Nicio sursă configurată. Adaugă echipamentele instalației.": "No source configured. Add installation equipment.",
+  "Cascadă · ": "Cascade · ",
+  "Nespecificată": "Unspecified",
+  "Nespecificat": "Unspecified",
+  "Unică": "Single",
+  "Alternativă": "Alternate",
+  "Paralelă": "Parallel",
+  "Cascadă": "Cascade",
+  "Manuală": "Manual",
+  "Strategie declarată": "Declared strategy",
+  "Control cascadă": "Cascade control",
+  "Pompe active observate": "Observed active pumps",
+  "Putere electrică totală": "Total electrical power",
+  "Putere termică totală": "Total thermal power",
+  "Raport termic/electric instantaneu": "Instant heat/electric ratio",
+  "Energie electrică azi (acoperire completă)": "Today's electrical energy (full coverage)",
+  "Cost estimat azi": "Today's estimated cost",
+  "COP comun încălzire · interval complet": "Combined heating COP · full interval",
+  "Documentație declarată": "Declared documentation",
+  "Număr unități solicitat": "Requested units",
+  "Controler principal · comenzi explicite": "Master controller · explicit commands",
+  "Monitorizare · controler indisponibil": "Monitoring · controller unavailable",
+  "Strategie controler": "Controller strategy",
+  "Activare controler": "Controller enable",
+  "Stare echipament": "Equipment status",
+  "Arzător": "Burner",
+  "Compresor": "Compressor",
+  "Degivrare": "Defrost",
+  "Putere electrică": "Electrical power",
+  "Energie electrică": "Electrical energy",
+  "Putere termică": "Thermal power",
+  "Energie termică": "Thermal energy",
+  "Frecvență compresor": "Compressor frequency",
+  "Frecvență cerută": "Requested frequency",
+  "Cerere auxiliară": "Auxiliary request",
+  "Diagnostic Midea · registre disponibile": "Midea diagnostics · available registers",
+  "Rezistență + PDC simultan: ": "Heater + heat pump simultaneous: ",
+  "Tarif electric curent: ": "Current electricity tariff: ",
+  "Cost util scenariu: ": "Scenario useful heat cost: ",
+  "Scenariu redirecționare export: ": "Export diversion scenario: ",
+  "Oportunitate pentru încălzire din export": "Heating opportunity using export",
+  "Zonă neconfigurată": "Zone not configured",
+  "Camere neasociate complet": "Incomplete room mapping",
+  "Zone cuplate neclar": "Coupled zones unresolved",
+  "Date cameră insuficiente": "Insufficient room data",
+  "Limită confort": "Comfort limit",
+  "Nu există cerere de încălzire": "No heating demand",
+  "Mod încălzire neconfirmat": "Heating mode unconfirmed",
+  "Contur energetic neconfirmat": "Energy boundary unconfirmed",
+  "Date energetice insuficiente": "Insufficient energy data",
+  "Fără export măsurat": "No measured export",
+  "Protecție rezervă baterie": "Battery reserve protection",
+  "Export insuficient": "Insufficient export",
+  "Avantaj economic neconfirmat": "Economic benefit unconfirmed",
+  "Optimizare PV · ": "PV optimization · ",
+  "Astăzi": "Today",
+  "Săptămână": "Week",
+  "Lună": "Month",
+  "An": "Year",
+  "Cost pe intervale observate": "Observed interval costs",
+  "Nu reprezintă factura: golurile, schimbările de tarif și contoarele comune sunt excluse.": "Not a bill: gaps, tariff changes and shared meters are excluded.",
+  "Observații de astăzi": "Today's observations",
+  "Porniri observate": "Observed starts",
+  "Durată ON observată": "Observed ON time",
+  "Interval acoperit prin citiri": "Observed time coverage",
+  "Energie electrică observată": "Observed electricity",
+  "Acoperire energie": "Energy coverage",
+  "Cost estimat": "Estimated cost",
+  "COP încălzire · intervale pereche": "Heating COP · paired intervals",
+  "Mod": "Mode",
+  "Încălzire zona 1": "Zone 1 heating",
+  "Compensare meteo zona 1": "Zone 1 weather compensation",
+  "Tur manual zona 1": "Zone 1 manual supply",
+  "Curbă meteo zona 1": "Zone 1 weather curve",
+  "Încălzire zona 2": "Zone 2 heating",
+  "Compensare meteo zona 2": "Zone 2 weather compensation",
+  "Tur manual zona 2": "Zone 2 manual supply",
+  "Curbă meteo zona 2": "Zone 2 weather curve",
+  "ACM": "DHW",
+  "Țintă ACM": "DHW target",
+  "Țintă cameră": "Room target",
+  "Comandă explicită": "Explicit command",
+  "Comparație economică · ": "Economic comparison · ",
+  "Scenariu la tariful curent și performanța declarată, nu cost facturat sau recomandare de comutare.": "Scenario using current tariff and declared performance, not a bill or switching instruction.",
+  "Flux energetic observat": "Observed energy flows",
+  "Citiri independente; fără atribuirea exportului exclusiv fotovoltaicelor sau comenzi automate.": "Independent readings; no exclusive attribution of export to PV or automatic commands.",
+  "Diferență țintă ACM": "DHW target gap",
+  "Comandă controler auxiliar · ": "Auxiliary controller command · ",
+  "Comandă controler cascadă · ": "Cascade controller command · ",
+  "Valoare controler cascadă": "Cascade controller value",
+  "Confirmă comanda": "Confirm command",
+  "Trimiți cererea controlerului auxiliar documentat?": "Send request to the documented auxiliary controller?",
+  "Trimiți comanda numai controlerului principal? Protecțiile native rămân active.": "Send command to the master controller only? Native protections remain active.",
+  "Comandă confirmată de entitate.": "Command confirmed by entity.",
+  "Comandă neconfirmată; verifică echipamentul.": "Command unconfirmed; check equipment.",
+  "Comandă neconfirmată": "Command unconfirmed",
+  "Temperatură țintă": "Target temperature",
+  "Temperatură sus": "Top temperature",
+  "Temperatură jos": "Bottom temperature",
+  "Tur primar": "Primary supply",
+  "Retur primar": "Primary return",
+  "Tur secundar": "Secondary supply",
+  "Retur secundar": "Secondary return",
+  "Prioritate raportată": "Reported priority",
+  "Presiune": "Pressure",
+  "Turație / PWM": "Speed / PWM",
+  "Poziție": "Position",
+  "Încărcare baterie": "Battery state of charge",
+  "Putere încărcare baterie": "Battery charging power",
+  "Putere descărcare baterie": "Battery discharging power",
+  "Putere import": "Import power",
+  "Putere export": "Export power",
+  "Energie importată": "Imported energy",
+  "Energie exportată": "Exported energy",
+  "Comandă indisponibilă": "Command unavailable",
+  "Valoarea raportată: ": "Reported value: ",
+  "Se așteaptă confirmarea echipamentului.": "Waiting for equipment confirmation.",
+  "Valoare confirmată.": "Value confirmed.",
+  "Comandă neconfirmată. Verifică echipamentul înainte de repetare.": "Command unconfirmed. Check equipment before repeating.",
+  "Comandă neconfirmată: ": "Command unconfirmed: ",
+  "Comanda nu este disponibilă: ": "Command unavailable: ",
+  "Configurează": "Configure",
+  "Elimină": "Remove",
+  "Eliminare nereușită": "Removal failed",
+  "Backup integral și restaurare portabilă": "Full backup and portable restore",
+  "Exportă configurația integrală": "Export full configuration",
+  "Fișier configurație integrală": "Full configuration file",
+  "Remapare JSON": "JSON remapping",
+  "Verifică importul integral": "Review full import",
+  "Export nereușit": "Export failed",
+  "Înlocuiești configurația cu cea verificată? Istoricul actual va fi arhivat; comenzile importate rămân dezactivate.": "Replace configuration with the reviewed one? Current history will be archived; imported commands stay disabled.",
+  "Configurație restaurată în sesiune nouă.": "Configuration restored in a new session.",
+  "Restaurare nereușită": "Restore failed",
+  "Migrare AHS existent": "Existing AHS migration",
+  "Doar sursa principală": "Primary source only",
+  "Fără import circuite": "No circuit import",
+  "Verifică migrarea AHS": "Review AHS migration",
+  "Confirmă migrarea": "Confirm migration",
+  "Importă configurația verificată? Istoricul AHS rămâne neschimbat.": "Import the reviewed configuration? AHS history remains unchanged.",
+  "Migrare aplicată.": "Migration applied.",
+  "Migrare nereușită": "Migration failed",
+  "Migrare indisponibilă": "Migration unavailable",
+  "Selectează un backup JSON de maximum 256 KiB.": "Select a JSON backup up to 256 KiB.",
+  "Confirmă restaurarea": "Confirm restore",
+  "Restaurezi aceste denumiri, date nominale și tarife?": "Restore these names, ratings and tariffs?",
+  "Centrală Ariston detectată · ": "Ariston boiler detected · ",
+  "Configurează centrala detectată": "Configure detected boiler",
+  "Configurația componentei a fost salvată.": "Component configuration saved.",
+  "Configurație neconfirmată: ": "Configuration unconfirmed: ",
+  "Denumire componentă": "Component name",
+  "Boiler ACM": "DHW cylinder",
+  "Treaptă rezistență": "Heater stage",
+  "Puffer": "Buffer",
+  "Separator hidraulic": "Hydraulic separator",
+  "Circulator": "Circulation pump",
+  "Vană amestec": "Mixing valve",
+  "Vană cu trei căi": "Three-way valve",
+  "Rețea electrică": "Electricity grid",
+  "Contor": "Meter",
+  "Altă componentă": "Other component",
+  "Sursă asociată": "Linked source",
+  "Zonă asociată": "Linked zone",
+  "Cameră asociată": "Linked room",
+  "Putere nominală treaptă (kW)": "Stage rated power (kW)",
+  "Documentație controler auxiliar": "Auxiliary controller documentation",
+  "Opțiuni autorizate · ": "Authorized options · ",
+  "Selectează": "Select",
+  "Neasociat": "Not linked",
+  "Minim documentat · ": "Documented minimum · ",
+  "Maxim documentat · ": "Documented maximum · ",
+  "Unitate · ": "Unit · ",
+  "Mapează numai cererile controlerului documentat. Opțiunile se separă cu |. Limitele trebuie confirmate din manual. Fără relee directe.": "Map only documented controller requests. Separate options with a vertical bar. Confirm manual limits. No direct relays.",
+  "Configurare invalidă": "Invalid configuration",
+  "Centrală gaz": "Gas boiler",
+  "Electric / rezistență": "Electric / heater",
+  "Biomasă": "Biomass",
+  "Termoficare": "District heating",
+  "Hibrid": "Hybrid",
+  "Neintegrată": "Unintegrated",
+  "Profil": "Profile",
+  "Generic · entități HA": "Generic · HA entities",
+  "Modul 3DStar": "3DStar module",
+  "Asociază un dispozitiv HA (opțional)": "Link an HA device (optional)",
+  "Fără asociere · mapare manuală": "No link · manual mapping",
+  "Asociază doar un dispozitiv dedicat unei singure surse. Pentru module comune mai multor echipamente folosește maparea manuală.": "Link a device dedicated to one source. Use manual mapping for shared bridges.",
+  "Model / monobloc / split": "Model / monobloc / split",
+  "Putere nominală (kW)": "Rated power (kW)",
+  "Grup cascadă (opțional)": "Cascade group (optional)",
+  "Rol cascadă": "Cascade role",
+  "Membru": "Member",
+  "Principală": "Leader",
+  "Strategie declarată (nu comandă)": "Declared strategy (not a command)",
+  "Controler principal documentat · opțional": "Documented master controller · optional",
+  "Autorizează comenzi explicite ale controlerului": "Authorize explicit controller commands",
+  "Documentație / identificare controler": "Controller documentation / identification",
+  "Selector strategie cascadă": "Cascade strategy selector",
+  "Activare controler cascadă": "Cascade controller enable",
+  "Valoare nativă · ": "Native value · ",
+  "Configurează doar entități dedicate controlerului de cascadă, conform documentației. Termic Hub nu secvențiază compresoarele.": "Map dedicated documented cascade controller entities only. Termic Hub does not sequence compressors.",
+  "Tip rezistență electrică": "Electric heater type",
+  "IBH – încălzire auxiliară": "IBH – auxiliary heating",
+  "TBH – boiler ACM": "TBH – DHW cylinder",
+  "Rezistență externă": "External heater",
+  "PDC asociată rezistenței": "Heat pump linked to heater",
+  "Independentă": "Independent",
+  "Semnal stare reală echipament (opțional)": "Actual equipment activity signal (optional)",
+  "Sursă existentă identificată: ": "Existing source identified: ",
+  "Posibilă asociere (verifică senzorii): ": "Possible match (check sensors): ",
+  "Configurează sursa existentă": "Configure existing source",
+  "Deschizi sursa existentă? Modificările nesalvate ale formularului curent se pierd.": "Open existing source? Unsaved changes in this form will be lost.",
+  "Autorizează comenzi explicite prin entitățile configurate": "Authorize explicit commands through mapped entities",
+  "Curbă": "Curve",
+  "Curbă zona 2": "Zone 2 curve",
+  "Comandă · ": "Command · ",
+  "Agent termic": "Heat transfer fluid",
+  "Apă": "Water",
+  "Etilenglicol": "Ethylene glycol",
+  "Propilenglicol": "Propylene glycol",
+  "Alt agent": "Other fluid",
+  "Densitate măsurată/declarată (kg/m³)": "Measured/declared density (kg/m³)",
+  "Căldură specifică (J/kgK)": "Specific heat (J/kgK)",
+  "Tarif electric / kWh": "Electricity tariff / kWh",
+  "Tip tarif electric": "Electric tariff type",
+  "Fix": "Fixed",
+  "Zi / noapte": "Day / night",
+  "Dinamic · senzor HA": "Dynamic · HA sensor",
+  "Monedă electricitate": "Electricity currency",
+  "Început tarif zi": "Day tariff starts",
+  "Început tarif noapte": "Night tariff starts",
+  "Tarif zi / kWh": "Day price / kWh",
+  "Tarif noapte / kWh": "Night price / kWh",
+  "Senzor preț electric": "Electricity price sensor",
+  "COP / randament scenariu declarat (kWh util / kWh electric)": "Declared scenario COP / efficiency (useful kWh / electric kWh)",
+  "Tarif compensare export / kWh (opțional)": "Export compensation / kWh (optional)",
+  "Putere electrică suplimentară estimată (W)": "Estimated additional electrical power (W)",
+  "Rezervă export (W)": "Export reserve (W)",
+  "SOC minim baterie (%)": "Minimum battery SOC (%)",
+  "Scenariu opțional: numai când există cerere de încălzire, export măsurat, baterie fără descărcare și avantaj economic. Nu comandă echipamente.": "Optional scenario: heat demand, measured export, no battery discharge and economic benefit required. No equipment control.",
+  "Costurile pe intervale sunt calculate numai pentru delte de contor și tarife observate compatibile. Istoricul vechi nu este recalculat.": "Interval costs use only compatible observed meter deltas and tariffs. Old history is not repriced.",
+  "Confirm că măsurarea puterii este independentă și completă pentru această sursă": "I confirm independent and complete power measurement for this source",
+  "Confirm că măsurarea energiei este independentă și completă pentru această sursă": "I confirm independent and complete energy measurement for this source",
+  "Senzor mod real de funcționare": "Actual operating-mode sensor",
+  "Stare exactă raportată · ": "Exact reported state · ",
+  "Combustibil": "Fuel",
+  "Gaz natural": "Natural gas",
+  "GPL": "LPG",
+  "Unitate tarif": "Billing unit",
+  "Litru": "Litre",
+  "Kilogram": "Kilogram",
+  "Bază energie": "Energy basis",
+  "PCS": "HHV",
+  "PCI": "LHV",
+  "Tarif combustibil": "Fuel price",
+  "Factor kWh / unitate (GPL)": "kWh per billing unit (LPG)",
+  "Caută entități după nume sau ID": "Search entities by name or ID",
+  "Caută entități": "Search entities",
+  "Filtrează după dispozitiv HA": "Filter by HA device",
+  "Configurează dispozitivul deja asociat · ": "Configure linked device · ",
+  "Deschizi sursa existentă?": "Open existing source?",
+  "Salvează echipamentul": "Save equipment",
+  "Echipament salvat în configurația comună.": "Equipment saved in shared configuration.",
+  "Configurația nu a fost salvată: ": "Configuration not saved: ",
+  "Repaus": "Idle",
+  "Etaj pentru camerele AHS": "Floor for AHS rooms",
+  "Distribuitor pentru circuitele AHS": "Manifold for AHS circuits"
+});
 const serviceSettings = new Map(catalog.filter(item => item.range).map(item => [item.key, item]));
 const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const aligned = (value, base, step) => Math.abs((value-base)/step-Math.round((value-base)/step)) < 0.000001;
@@ -219,6 +635,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.staticLanguageNodes=[];
     const walker=document.createTreeWalker(this.shadowRoot,NodeFilter.SHOW_TEXT);
     while(walker.nextNode()){const n=walker.currentNode,k=n.textContent.trim();if(Object.hasOwn(UI_EN,k))this.staticLanguageNodes.push([n,n.textContent,k]);}
+    this.staticLanguageAttrs=[];for(const e of this.shadowRoot.querySelectorAll("[aria-label],[placeholder],[title]"))for(const name of ["aria-label","placeholder","title"]){const value=e.getAttribute(name);if(value&&Object.hasOwn(UI_EN,value))this.staticLanguageAttrs.push([e,name,value]);}
     this.applyStaticLanguage();
     this.$("#hub-language").value=this.uiLanguage;
     this.$("#hub-language").onchange=e=>this.changeUiLanguage(e.target.value);
@@ -246,8 +663,18 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     // Do not modify host attributes or navigate inside the custom-element constructor.
   }
 
-  uiText(value){return this.uiLanguage==="en"&&Object.hasOwn(UI_EN,value)?UI_EN[value]:value;}
-  applyStaticLanguage(){for(const [n,original,k] of this.staticLanguageNodes||[])n.textContent=original.replace(k,this.uiText(k));}
+  uiText(value){
+    if(this.uiLanguage!=="en"||typeof value!=="string")return value;
+    if(Object.hasOwn(UI_EN,value))return UI_EN[value];
+    for(const prefix of ["Comandă · ","Stare exactă raportată · ","Opțiuni autorizate · ","Minim documentat · ","Maxim documentat · ","Unitate · ","Valoare nativă · "])if(value.startsWith(prefix))return UI_EN[prefix]+this.uiText(value.slice(prefix.length));
+    return value;
+  }
+  uiOption(field,value,label){
+    // User names, HA entity IDs, raw controller values and device labels stay intact.
+    if(value===""||["kind","source_type","profile","cascade_role","cascade_strategy","subtype","fluid","tariff_mode","fuel_kind","billing_unit","basis"].includes(field))return this.uiText(label);
+    return label;
+  }
+  applyStaticLanguage(){for(const [n,original,k] of this.staticLanguageNodes||[])n.textContent=original.replace(k,this.uiText(k));for(const [e,name,value] of this.staticLanguageAttrs||[])e.setAttribute(name,this.uiText(value));}
   changeUiLanguage(value){
     if(!["ro","en"].includes(value)||value===this.uiLanguage)return;
     const editor=this.$("#source-editor");
@@ -787,10 +1214,10 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const bind=s=>Object.fromEntries((inv?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===s.id).map(b=>[b.role,b.entity_id]));
     const key=JSON.stringify([this.uiLanguage,inv?.cascades,inv?.cascade_controls,inv?.activity,inv?.energy,inv?.interval_costs,inv?.devices,inv?.auxiliary_controls,inv?.auxiliary_history,inv?.heaters,inv?.installation_summary,inv?.economics,inv?.solar_advice,inv?.prediction,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
     if(this.inventoryCardsKey===key)return;this.inventoryCardsKey=key;root.replaceChildren();
-    if(!sources.length&&!this._panel?.config?.prefix){const p=document.createElement("p");p.textContent="Nicio sursă configurată. Adaugă echipamentele instalației.";root.append(p);}
+    if(!sources.length&&!this._panel?.config?.prefix){const p=document.createElement("p");p.textContent=this.uiText("Nicio sursă configurată. Adaugă echipamentele instalației.");root.append(p);}
     for(const [name,group] of Object.entries(inv?.cascades||{})){
-      const section=document.createElement("section");section.className="surface";section.style.marginBottom="10px";const h=document.createElement("h2");h.textContent="Cascadă · "+name;section.append(h);
-      const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=label;v.textContent=value;r.append(l,v);section.append(r);};
+      const section=document.createElement("section");section.className="surface";section.style.marginBottom="10px";const h=document.createElement("h2");h.textContent=this.uiText("Cascadă · ")+name;section.append(h);
+      const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=this.uiText(label);v.textContent=value;r.append(l,v);section.append(r);};
       const strategyNames={unknown:"Nespecificată",single:"Unică",alternate:"Alternativă",parallel:"Paralelă",cascade:"Cascadă",manual:"Manuală"};line("Strategie declarată",strategyNames[group.strategy]||"Nespecificată");const master=inv?.cascade_controls?.[group.leader_id];line("Control cascadă",Object.keys(master?.capabilities||{}).length?"Controler principal · comenzi explicite":"Monitorizare · controler indisponibil");
       line("Pompe active observate",group.active+" / "+group.members.length+(group.unknown?" · "+group.unknown+" necunoscute":""));line("Putere electrică totală",Number.isFinite(group.electrical_w)?display(group.electrical_w,"W"):"Date insuficiente");line("Putere termică totală",Number.isFinite(group.thermal_w)?display(group.thermal_w,"W"):"Date insuficiente");if(Number.isFinite(group.instant_ratio))line("Raport termic/electric instantaneu",group.instant_ratio.toFixed(2));line("Energie electrică azi (acoperire completă)",Number.isFinite(group.daily_electric_kwh)?display(group.daily_electric_kwh,"kWh"):"Date insuficiente");if(group.daily_cost)line("Cost estimat azi",display(group.daily_cost.amount,group.daily_cost.currency));if(Number.isFinite(group.daily_heating_cop))line("COP comun încălzire · interval complet",group.daily_heating_cop.toFixed(2));if(master?.reference)line("Documentație declarată",master.reference);for(const [role,cap] of Object.entries(master?.capabilities||{})){const button=document.createElement("button");button.type="button";button.textContent=({strategy:"Strategie controler",enable:"Activare controler",requested_units:"Număr unități solicitat"})[role]+" · "+cap.value;button.onclick=()=>this.editCascadeCommand(group.leader_id,role);section.append(button);}root.append(section);
     }
@@ -799,26 +1226,26 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const head=document.createElement("h2");head.textContent=source.name;section.append(head);
       const meta=source.hub_source||{},caption=document.createElement("p");caption.textContent=[meta.manufacturer,meta.model,meta.capacity_kw?meta.capacity_kw+" kW":"",meta.cascade_group?"Cascadă "+meta.cascade_group:"",meta.subtype?.toUpperCase()].filter(Boolean).join(" · ");section.append(caption);
       const roles=bind(source);
-      if(meta.activity_entity){const s=reading(meta.activity_entity),a=meta.activity_entity.startsWith("climate.")?s?.attributes?.hvac_action:s?.state;const row=document.createElement("div");row.className="row";const name=document.createElement("span"),value=document.createElement("strong");name.textContent="Stare echipament";value.textContent=a==="on"?"ON":a==="off"?"OFF":a==="heating"?"Încălzire":a==="cooling"?"Răcire":a==="idle"?"Repaus":"Necunoscut";row.append(name,value);section.append(row);}
+      if(meta.activity_entity){const s=reading(meta.activity_entity),a=meta.activity_entity.startsWith("climate.")?s?.attributes?.hvac_action:s?.state;const row=document.createElement("div");row.className="row";const name=document.createElement("span"),value=document.createElement("strong");name.textContent=this.uiText("Stare echipament");value.textContent=a==="on"?"ON":a==="off"?"OFF":a==="heating"?"Încălzire":a==="cooling"?"Răcire":a==="idle"?"Repaus":"Necunoscut";row.append(name,value);section.append(row);}
       for(const [role,label] of [["compressor","Compresor"],["burner","Arzător"],["pump","Circulator"],["defrost","Degivrare"],["supply_temperature","Tur"],["return_temperature","Retur"],["target_supply_temperature","Tur solicitat"],["flow","Debit"],["electrical_power","Putere electrică"],["electrical_energy","Energie electrică"],["thermal_power","Putere termică"],["thermal_energy","Energie termică"],["compressor_frequency","Frecvență compresor"],["requested_compressor_frequency","Frecvență cerută"],["auxiliary_heat_request","Cerere auxiliară"]]){
         const id=roles[role];if(!id)continue;
         const state=reading(id),row=document.createElement("div"),name=document.createElement("span"),value=document.createElement("button");
-        row.className="row";name.textContent=label;
+        row.className="row";name.textContent=this.uiText(label);
         value.textContent=state&&usable(state.state)?state.state+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:""):"Necunoscut";
         value.onclick=()=>this.moreInfo(id);row.append(name,value);section.append(row);
       }
       if(source.fuel?.billing_kwh_per_unit){const p=document.createElement("p");p.textContent="Tarif: "+source.fuel.tariff+" "+source.fuel.currency+"/"+source.fuel.billing_unit+" · "+(source.fuel.tariff/source.fuel.billing_kwh_per_unit).toFixed(3)+" "+source.fuel.currency+"/kWh combustibil";section.append(p);}
-      if(meta.profile==="midea"&&meta.prefix){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent="Diagnostic Midea · registre disponibile";fold.append(sum);fold.open=this.openSourceDiagnostics?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceDiagnostics??=new Set();if(fold.open)this.openSourceDiagnostics.add(source.id);else this.openSourceDiagnostics.delete(source.id);};const groups=new Map();for(const item of catalog){const id=item.domain+"."+meta.prefix+"_"+item.key,state=this._hass.states[id];if(!state)continue;if(!groups.has(item.group)){const d=document.createElement("details"),title=document.createElement("summary");title.textContent=item.group;d.append(title);groups.set(item.group,d);fold.append(d);}const row=document.createElement("div"),name=document.createElement("span"),value=document.createElement("button");row.className="row";name.textContent=item.title;value.textContent=usable(state.state)?state.state+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:""):"Necunoscut";value.onclick=()=>this.moreInfo(id);row.append(name,value);groups.get(item.group).append(row);}section.append(fold);}
-      const simultaneous=inv?.heaters?.[source.id];if(simultaneous){const p=document.createElement("p");p.textContent="Rezistență + PDC simultan: "+(simultaneous.simultaneous===true?"DA":simultaneous.simultaneous===false?"NU":"Necunoscut");section.append(p);}
-      const currentTariff=inv?.economics?.tariffs?.[source.id],cost=inv?.economics?.costs?.[source.id];if(currentTariff){const p=document.createElement("p");p.textContent="Tarif electric curent: "+(Number.isFinite(currentTariff.price)?currentTariff.price.toFixed(4)+" "+currentTariff.currency+"/kWh":"Indisponibil · "+currentTariff.status);section.append(p);}if(cost){const p=document.createElement("p");p.textContent="Cost util scenariu: "+cost.amount.toFixed(4)+" "+cost.currency+"/kWh termic · performanță declarată";section.append(p);}
-      const solarScenario=inv?.economics?.export_scenarios?.[source.id];if(solarScenario){const p=document.createElement("p");p.textContent="Scenariu redirecționare export: "+solarScenario.difference_per_kwh.toFixed(4)+" "+solarScenario.currency+"/kWh electric față de import, dacă energia exportată ar putea înlocui importul ulterior. Fără comandă sau economie garantată.";section.append(p);}
-      const solar=inv?.solar_advice?.[source.id];if(solar){const p=document.createElement("p");const labels={opportunity:"Oportunitate pentru încălzire din export",zone_not_configured:"Zonă neconfigurată",room_mapping_incomplete:"Camere neasociate complet",coupled_zone_unresolved:"Zone cuplate neclar",room_data_missing:"Date cameră insuficiente",comfort_limit:"Limită confort",no_heating_demand:"Nu există cerere de încălzire",heating_mode_unconfirmed:"Mod încălzire neconfirmat",energy_boundary_unconfirmed:"Contur energetic neconfirmat",energy_data_missing:"Date energetice insuficiente",no_measured_export:"Fără export măsurat",battery_protection:"Protecție rezervă baterie",insufficient_export:"Export insuficient",economic_advantage_unconfirmed:"Avantaj economic neconfirmat"};p.textContent="Optimizare PV · "+(labels[solar.status]||solar.status)+(Number.isFinite(solar.available_w)?" · "+display(solar.available_w,"W")+" disponibili în scenariu":"")+" · recomandare, nu comandă";section.append(p);}
+      if(meta.profile==="midea"&&meta.prefix){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent=this.uiText("Diagnostic Midea · registre disponibile");fold.append(sum);fold.open=this.openSourceDiagnostics?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceDiagnostics??=new Set();if(fold.open)this.openSourceDiagnostics.add(source.id);else this.openSourceDiagnostics.delete(source.id);};const groups=new Map();for(const item of catalog){const id=item.domain+"."+meta.prefix+"_"+item.key,state=this._hass.states[id];if(!state)continue;if(!groups.has(item.group)){const d=document.createElement("details"),title=document.createElement("summary");title.textContent=item.group;d.append(title);groups.set(item.group,d);fold.append(d);}const row=document.createElement("div"),name=document.createElement("span"),value=document.createElement("button");row.className="row";name.textContent=item.title;value.textContent=usable(state.state)?state.state+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:""):"Necunoscut";value.onclick=()=>this.moreInfo(id);row.append(name,value);groups.get(item.group).append(row);}section.append(fold);}
+      const simultaneous=inv?.heaters?.[source.id];if(simultaneous){const p=document.createElement("p");p.textContent=this.uiText("Rezistență + PDC simultan: ")+(simultaneous.simultaneous===true?"DA":simultaneous.simultaneous===false?"NU":"Necunoscut");section.append(p);}
+      const currentTariff=inv?.economics?.tariffs?.[source.id],cost=inv?.economics?.costs?.[source.id];if(currentTariff){const p=document.createElement("p");p.textContent=this.uiText("Tarif electric curent: ")+(Number.isFinite(currentTariff.price)?currentTariff.price.toFixed(4)+" "+currentTariff.currency+"/kWh":"Indisponibil · "+currentTariff.status);section.append(p);}if(cost){const p=document.createElement("p");p.textContent=this.uiText("Cost util scenariu: ")+cost.amount.toFixed(4)+" "+cost.currency+"/kWh termic · performanță declarată";section.append(p);}
+      const solarScenario=inv?.economics?.export_scenarios?.[source.id];if(solarScenario){const p=document.createElement("p");p.textContent=this.uiText("Scenariu redirecționare export: ")+solarScenario.difference_per_kwh.toFixed(4)+" "+solarScenario.currency+"/kWh electric față de import, dacă energia exportată ar putea înlocui importul ulterior. Fără comandă sau economie garantată.";section.append(p);}
+      const solar=inv?.solar_advice?.[source.id];if(solar){const p=document.createElement("p");const labels={opportunity:"Oportunitate pentru încălzire din export",zone_not_configured:"Zonă neconfigurată",room_mapping_incomplete:"Camere neasociate complet",coupled_zone_unresolved:"Zone cuplate neclar",room_data_missing:"Date cameră insuficiente",comfort_limit:"Limită confort",no_heating_demand:"Nu există cerere de încălzire",heating_mode_unconfirmed:"Mod încălzire neconfirmat",energy_boundary_unconfirmed:"Contur energetic neconfirmat",energy_data_missing:"Date energetice insuficiente",no_measured_export:"Fără export măsurat",battery_protection:"Protecție rezervă baterie",insufficient_export:"Export insuficient",economic_advantage_unconfirmed:"Avantaj economic neconfirmat"};p.textContent=this.uiText("Optimizare PV · ")+this.uiText(labels[solar.status]||solar.status)+(Number.isFinite(solar.available_w)?" · "+display(solar.available_w,"W")+" disponibili în scenariu":"")+" · recomandare, nu comandă";section.append(p);}
       const prediction=inv?.prediction?.sources?.[source.id];if(prediction){const p=document.createElement("p");const labels={room_mapping_incomplete:["Camere neasociate complet","Incomplete room mapping"],forecast_incomplete:["Prognoză nevalidată sau incompletă","Unvalidated or incomplete forecast"],comfort_risk:["Risc de abatere de confort","Comfort deviation risk"],no_risk_in_available_horizons:["Fără risc semnalat în orizonturile disponibile","No risk flagged in available horizons"]};p.textContent=(this.uiLanguage==="en"?"Conditional comfort forecast · ":"Prognoză condiționată confort · ")+(labels[prediction.status]?.[this.uiLanguage==="en"?1:0]||prediction.status);section.append(p);const schedule=prediction.tariff_schedule;if(schedule?.status==="scheduled_scenario"){const d=document.createElement("details"),sum=document.createElement("summary");sum.textContent=this.uiLanguage==="en"?"Next 24 h tariff scenario":"Scenariu tarife următoarele 24 h";d.append(sum);for(const h of schedule.hours){const row=document.createElement("p");row.textContent=new Date(h.start*1000).toLocaleString()+" · "+h.amount.toFixed(3)+" "+h.currency+"/kWh";d.append(row);}const note=document.createElement("small");note.textContent=this.uiLanguage==="en"?"Identical electricity, not identical heat; no dispatch advice.":"Aceeași energie electrică, nu aceeași căldură; fără recomandare de comutare.";d.append(note);section.append(d);}else if(schedule?.status==="future_tariff_unavailable"){const note=document.createElement("small");note.textContent=this.uiLanguage==="en"?"Future dynamic prices unavailable.":"Tarife dinamice viitoare indisponibile.";section.append(note);}}
-      const intervalCosts=inv?.interval_costs?.[source.id];if(intervalCosts){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent="Cost pe intervale observate";fold.append(sum);for(const [period,row] of Object.entries(intervalCosts)){const p=document.createElement("p");const label={daily:"Astăzi",weekly:"Săptămână",monthly:"Lună",annual:"An"}[period]||period;p.textContent=label+": "+(row?Object.entries(row.costs).map(([c,v])=>display(v,c)).join(", ")+" · "+display(row.priced_kwh,"kWh")+" din "+display(row.kwh,"kWh")+" observați · "+display(row.coverage_of_observed*100,"%")+" intervale tarifate":"Date insuficiente");fold.append(p);}const note=document.createElement("small");note.textContent="Nu reprezintă factura: golurile, schimbările de tarif și contoarele comune sunt excluse.";fold.append(note);section.append(fold);}
+      const intervalCosts=inv?.interval_costs?.[source.id];if(intervalCosts){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent=this.uiText("Cost pe intervale observate");fold.append(sum);for(const [period,row] of Object.entries(intervalCosts)){const p=document.createElement("p");const label={daily:"Astăzi",weekly:"Săptămână",monthly:"Lună",annual:"An"}[period]||period;p.textContent=label+": "+(row?Object.entries(row.costs).map(([c,v])=>display(v,c)).join(", ")+" · "+display(row.priced_kwh,"kWh")+" din "+display(row.kwh,"kWh")+" observați · "+display(row.coverage_of_observed*100,"%")+" intervale tarifate":"Date insuficiente");fold.append(p);}const note=document.createElement("small");note.textContent=this.uiText("Nu reprezintă factura: golurile, schimbările de tarif și contoarele comune sunt excluse.");fold.append(note);section.append(fold);}
       const activity=inv?.activity?.[source.id],daily=inv?.energy?.[source.id]?.daily;
       if(activity?.entity_id||daily){
-        const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent="Observații de astăzi";fold.append(sum);
-        const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=label;v.textContent=value;r.append(l,v);fold.append(r);};
+        const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent=this.uiText("Observații de astăzi");fold.append(sum);
+        const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=this.uiText(label);v.textContent=value;r.append(l,v);fold.append(r);};
         if(activity?.entity_id){line("Porniri observate",String(activity.observed_starts??"—"));line("Durată ON observată",Number.isFinite(activity.on_seconds)?display(activity.on_seconds/3600,"h"):"—");line("Interval acoperit prin citiri",Number.isFinite(activity.observed_seconds)?display(activity.observed_seconds/3600,"h"):"—");}
         if(daily){line("Energie electrică observată",Number.isFinite(daily.electric_kwh)?display(daily.electric_kwh,"kWh"):"—");line("Acoperire energie",Number.isFinite(daily.coverage)?display(daily.coverage*100,"%"):"—");if(daily.current_tariff_cost)line("Cost estimat",display(daily.current_tariff_cost.amount,daily.current_tariff_cost.currency));if(Number.isFinite(daily.modes?.heating?.cop))line("COP încălzire · intervale pereche",daily.modes.heating.cop.toFixed(2));}
         section.append(fold);
@@ -828,23 +1255,23 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
         const fold=document.createElement("details"),summary=document.createElement("summary");summary.textContent=this.uiText("Comenzi echipament");fold.append(summary);fold.open=this.openSourceControls?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceControls??=new Set();if(fold.open)this.openSourceControls.add(source.id);else this.openSourceControls.delete(source.id);};
         const names={mode:"Mod",heating:"Încălzire zona 1",weather:"Compensare meteo zona 1",target:"Tur manual zona 1",curve:"Curbă meteo zona 1",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare meteo zona 2",zone2_target:"Tur manual zona 2",zone2_curve:"Curbă meteo zona 2",dhw:"ACM",dhw_target:"Țintă ACM",room_target:"Țintă cameră"};
         for(const [role,cap] of Object.entries(controls)){
-          const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");row.className="row";name.textContent=names[role]||role;button.textContent=String(this._hass.states[cap.entity_id]?.state??cap.value??"—");button.disabled=!!this.sourceCommandBusy;button.title=cap.reason||"Comandă explicită";button.onclick=()=>this.editSourceCommand(source,role);row.append(name,button);fold.append(row);
+          const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");row.className="row";name.textContent=this.uiText(names[role]||role);button.textContent=String(this._hass.states[cap.entity_id]?.state??cap.value??"—");button.disabled=!!this.sourceCommandBusy;button.title=cap.reason||"Comandă explicită";button.onclick=()=>this.editSourceCommand(source,role);row.append(name,button);fold.append(row);
         }
         section.append(fold);
       }
       root.append(section);
     }
-    for(const comparison of inv?.economics?.comparisons||[]){const section=document.createElement("section");section.className="surface";const h=document.createElement("h2");h.textContent="Comparație economică · "+comparison.zone_name;section.append(h);for(const s of comparison.sources){const p=document.createElement("p");p.textContent=s.name+" · "+s.amount.toFixed(4)+" "+s.currency+"/kWh util";section.append(p);}const note=document.createElement("small");note.textContent="Scenariu la tariful curent și performanța declarată, nu cost facturat sau recomandare de comutare.";section.append(note);root.append(section);}
-    const grid=inv?.installation_summary?.grid,context=inv?.installation_summary?.energy_context;if(grid?.status==="measured"||Number.isFinite(context?.pv_w)||Number.isFinite(context?.battery_soc)){const section=document.createElement("section");section.className="surface";const h=document.createElement("h2"),p=document.createElement("p");h.textContent="Flux energetic observat";p.textContent=[grid?.status==="measured"?"Import "+display(grid.import_w,"W")+" · Export "+display(grid.export_w,"W"):"",Number.isFinite(context?.pv_w)?"Producție PV "+display(context.pv_w,"W"):"",Number.isFinite(context?.battery_soc)?"Baterie "+display(context.battery_soc,"%"):"","Citiri independente; fără atribuirea exportului exclusiv fotovoltaicelor sau comenzi automate."].filter(Boolean).join(" · ");section.append(h,p);root.append(section);}
+    for(const comparison of inv?.economics?.comparisons||[]){const section=document.createElement("section");section.className="surface";const h=document.createElement("h2");h.textContent=this.uiText("Comparație economică · ")+comparison.zone_name;section.append(h);for(const s of comparison.sources){const p=document.createElement("p");p.textContent=s.name+" · "+s.amount.toFixed(4)+" "+s.currency+"/kWh util";section.append(p);}const note=document.createElement("small");note.textContent=this.uiText("Scenariu la tariful curent și performanța declarată, nu cost facturat sau recomandare de comutare.");section.append(note);root.append(section);}
+    const grid=inv?.installation_summary?.grid,context=inv?.installation_summary?.energy_context;if(grid?.status==="measured"||Number.isFinite(context?.pv_w)||Number.isFinite(context?.battery_soc)){const section=document.createElement("section");section.className="surface";const h=document.createElement("h2"),p=document.createElement("p");h.textContent=this.uiText("Flux energetic observat");p.textContent=[grid?.status==="measured"?"Import "+display(grid.import_w,"W")+" · Export "+display(grid.export_w,"W"):"",Number.isFinite(context?.pv_w)?"Producție PV "+display(context.pv_w,"W"):"",Number.isFinite(context?.battery_soc)?"Baterie "+display(context.battery_soc,"%"):"","Citiri independente; fără atribuirea exportului exclusiv fotovoltaicelor sau comenzi automate."].filter(Boolean).join(" · ");section.append(h,p);root.append(section);}
     for(const device of inv?.devices||[]){
       const section=document.createElement("section");section.className="surface";section.style.marginBottom="10px";const h=document.createElement("h2");h.textContent=device.name;section.append(h);
       for(const [role,r] of Object.entries(device.readings||{})){const row=document.createElement("div"),name=document.createElement("span"),v=document.createElement("button");row.className="row";name.textContent=this.deviceRoleLabel(role);v.textContent=r.value===null?"Necunoscut":String(r.value)+(r.unit?" "+r.unit:"");v.onclick=()=>this.moreInfo(r.entity_id);row.append(name,v);section.append(row);}const history=inv?.auxiliary_history?.[device.id];if(Number.isFinite(device.nominal_kw)){const p=document.createElement("p");p.textContent="Nominal: "+display(device.nominal_kw,"kW");section.append(p);}if(history){const p=document.createElement("p");p.textContent="Astăzi · porniri "+(history.observed_starts??"—")+" · ON "+(Number.isFinite(history.on_seconds)?display(history.on_seconds/3600,"h"):"—")+" · acoperire "+(Number.isFinite(history.observed_seconds)?display(history.observed_seconds/3600,"h"):"—");section.append(p);if(history.shared_meter){const q=document.createElement("p");q.textContent="Contor comun · consumul nu se atribuie treptei.";section.append(q);}for(const day of history.activity_recent||[]){const q=document.createElement("p");q.textContent=day.date+" · "+(day.observed_starts??"—")+" porniri · "+display(day.on_seconds/3600,"h")+" ON observat";section.append(q);}for(const day of history.energy?.recent||[]){const q=document.createElement("p");q.textContent=day.date+" · "+display(day.kwh,"kWh")+" · "+Object.entries(day.costs||{}).map(([c,v])=>display(v,c)).join(", ")+" · "+display(day.priced_kwh,"kWh")+" evaluați la tarif";section.append(q);}}for(const [role,cap] of Object.entries(inv?.auxiliary_controls?.[device.id]||{})){const b=document.createElement("button");b.type="button";b.textContent="Controler · "+role+" · "+cap.value;b.onclick=()=>this.editCascadeCommand(device.id,role,true);section.append(b);}const diagnostic=inv?.installation_summary?.hydraulic?.[device.id];for(const [k,v] of Object.entries(diagnostic||{})){const p=document.createElement("p");p.textContent=({stratification_c:"Stratificare",primary_delta_c:"ΔT primar",secondary_delta_c:"ΔT secundar",target_gap_c:"Diferență țintă ACM"})[k]+": "+(Number.isFinite(v)?display(v,"°C"):"Date insuficiente");section.append(p);}root.append(section);
     }
   }
   async editCascadeCommand(leader,role,auxiliary=false){
-    if(this.sourceCommandBusy)return;try{const inv=await this._hass.callWS({type:"hyundai_controller/source_inventory",entry_id:this._panel.config.entry_id}),cap=auxiliary?inv.auxiliary_controls?.[leader]?.[role]:inv.cascade_controls?.[leader]?.capabilities?.[role];if(!cap)throw Error("Controler indisponibil");const dialog=this.$("#source-command-dialog");dialog.replaceChildren();const form=document.createElement("form"),title=document.createElement("h3");title.textContent=(auxiliary?"Comandă controler auxiliar · ":"Comandă controler cascadă · ")+role;form.append(title);const input=document.createElement(cap.kind==="number"?"input":"select");input.setAttribute("aria-label","Valoare controler cascadă");if(cap.kind==="number"){input.type="number";input.min=cap.minimum;input.max=cap.maximum;input.step=cap.step;}else for(const v of cap.options)input.add(new Option(v,v));input.value=cap.value;input.required=true;const confirm=document.createElement("button"),cancel=document.createElement("button"),note=document.createElement("p");confirm.textContent="Confirmă comanda";confirm.type="submit";cancel.textContent=this.uiText("Anulează");cancel.type="button";cancel.onclick=()=>dialog.close();form.append(input,note,confirm,cancel);dialog.append(form);form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||this.sourceCommandBusy)return;if(!window.confirm(auxiliary?"Trimiți cererea controlerului auxiliar documentat?":"Trimiți comanda numai controlerului principal? Protecțiile native rămân active."))return;this.sourceCommandBusy=true;confirm.disabled=cancel.disabled=true;try{const r=await this._hass.callWS({type:auxiliary?"hyundai_controller/auxiliary_command":"hyundai_controller/cascade_command",entry_id:this._panel.config.entry_id,revision:inv.revision,...(auxiliary?{device_id:leader}:{leader_id:leader}),role,value:cap.kind==="number"?Number(input.value):input.value,expected:cap.value,confirmed:true});note.textContent=r.confirmed?"Comandă confirmată de entitate.":"Comandă neconfirmată; verifică echipamentul.";}catch(err){note.textContent=err.message||"Comandă neconfirmată";}finally{this.sourceCommandBusy=false;confirm.disabled=cancel.disabled=false;await this.loadInventory(false);}};dialog.showModal();}catch(e){window.alert(e.message||"Controler indisponibil");}
+    if(this.sourceCommandBusy)return;try{const inv=await this._hass.callWS({type:"hyundai_controller/source_inventory",entry_id:this._panel.config.entry_id}),cap=auxiliary?inv.auxiliary_controls?.[leader]?.[role]:inv.cascade_controls?.[leader]?.capabilities?.[role];if(!cap)throw Error("Controler indisponibil");const dialog=this.$("#source-command-dialog");dialog.replaceChildren();const form=document.createElement("form"),title=document.createElement("h3");title.textContent=(auxiliary?"Comandă controler auxiliar · ":"Comandă controler cascadă · ")+role;form.append(title);const input=document.createElement(cap.kind==="number"?"input":"select");input.setAttribute("aria-label",this.uiText("Valoare controler cascadă"));if(cap.kind==="number"){input.type="number";input.min=cap.minimum;input.max=cap.maximum;input.step=cap.step;}else for(const v of cap.options)input.add(new Option(v,v));input.value=cap.value;input.required=true;const confirm=document.createElement("button"),cancel=document.createElement("button"),note=document.createElement("p");confirm.textContent=this.uiText("Confirmă comanda");confirm.type="submit";cancel.textContent=this.uiText("Anulează");cancel.type="button";cancel.onclick=()=>dialog.close();form.append(input,note,confirm,cancel);dialog.append(form);form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||this.sourceCommandBusy)return;if(!window.confirm(auxiliary?"Trimiți cererea controlerului auxiliar documentat?":"Trimiți comanda numai controlerului principal? Protecțiile native rămân active."))return;this.sourceCommandBusy=true;confirm.disabled=cancel.disabled=true;try{const r=await this._hass.callWS({type:auxiliary?"hyundai_controller/auxiliary_command":"hyundai_controller/cascade_command",entry_id:this._panel.config.entry_id,revision:inv.revision,...(auxiliary?{device_id:leader}:{leader_id:leader}),role,value:cap.kind==="number"?Number(input.value):input.value,expected:cap.value,confirmed:true});note.textContent=r.confirmed?"Comandă confirmată de entitate.":"Comandă neconfirmată; verifică echipamentul.";}catch(err){note.textContent=err.message||"Comandă neconfirmată";}finally{this.sourceCommandBusy=false;confirm.disabled=cancel.disabled=false;await this.loadInventory(false);}};dialog.showModal();}catch(e){window.alert(e.message||"Controler indisponibil");}
   }
-  deviceRoleLabel(role){return ({temperature:"Temperatură",target_temperature:"Temperatură țintă",top_temperature:"Temperatură sus",bottom_temperature:"Temperatură jos",supply_temperature:"Tur primar",return_temperature:"Retur primar",secondary_supply:"Tur secundar",secondary_return:"Retur secundar",activity:"Stare",priority_status:"Prioritate raportată",power:"Putere",energy:"Energie",flow:"Debit",pressure:"Presiune",speed:"Turație / PWM",position:"Poziție",soc:"Încărcare baterie",charge_power:"Putere încărcare baterie",discharge_power:"Putere descărcare baterie",import_power:"Putere import",export_power:"Putere export",import_energy:"Energie importată",export_energy:"Energie exportată"})[role]||role;}
+  deviceRoleLabel(role){return this.uiText(({temperature:"Temperatură",target_temperature:"Temperatură țintă",top_temperature:"Temperatură sus",bottom_temperature:"Temperatură jos",supply_temperature:"Tur primar",return_temperature:"Retur primar",secondary_supply:"Tur secundar",secondary_return:"Retur secundar",activity:"Stare",priority_status:"Prioritate raportată",power:"Putere",energy:"Energie",flow:"Debit",pressure:"Presiune",speed:"Turație / PWM",position:"Poziție",soc:"Încărcare baterie",charge_power:"Putere încărcare baterie",discharge_power:"Putere descărcare baterie",import_power:"Putere import",export_power:"Putere export",import_energy:"Energie importată",export_energy:"Energie exportată"})[role]||role);}
   async editSourceCommand(source,role){
     if(this.sourceCommandBusy)return;
     const owner=this._panel.config.entry_id;
@@ -854,19 +1281,19 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const cap=inv.controls?.[source.id]?.[role];if(!cap||cap.reason)throw Error(cap?.reason||"Comandă indisponibilă");
       const dialog=this.$("#source-command-dialog");dialog.replaceChildren();
       const form=document.createElement("form"),title=document.createElement("h3");title.textContent=source.name+" · "+role;form.append(title);
-      const old=document.createElement("p");old.textContent="Valoarea raportată: "+cap.value+(cap.unit?" "+cap.unit:"");form.append(old);
+      const old=document.createElement("p");old.textContent=this.uiText("Valoarea raportată: ")+cap.value+(cap.unit?" "+cap.unit:"");form.append(old);
       const input=document.createElement(cap.kind==="number"?"input":"select");
       if(cap.kind==="number"){input.type="number";input.min=cap.minimum;input.max=cap.maximum;input.step=cap.step;input.required=true;}
       else for(const option of cap.options)input.add(new Option(option,option));
       input.value=cap.value;form.append(input);
       const status=document.createElement("p");status.setAttribute("role","status");form.append(status);
       const cancel=document.createElement("button");cancel.type="button";cancel.textContent=this.uiText("Anulează");cancel.onclick=()=>dialog.close();form.append(cancel);
-      const submit=document.createElement("button");submit.type="submit";submit.textContent="Confirmă comanda";form.append(submit);dialog.append(form);
+      const submit=document.createElement("button");submit.type="submit";submit.textContent=this.uiText("Confirmă comanda");form.append(submit);dialog.append(form);
       form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||this.sourceCommandBusy)return;const value=cap.kind==="number"?Number(input.value):input.value;
         if(!window.confirm("Confirmi modificarea pentru "+source.name+"? "+cap.value+" → "+value))return;
-        this.sourceCommandBusy=true;submit.disabled=true;cancel.disabled=true;status.textContent="Se așteaptă confirmarea echipamentului.";
+        this.sourceCommandBusy=true;submit.disabled=true;cancel.disabled=true;status.textContent=this.uiText("Se așteaptă confirmarea echipamentului.");
         try{const r=await this._hass.callWS({type:"hyundai_controller/source_command",entry_id:owner,source_id:source.id,revision:inv.revision,role,value,expected:cap.value,confirmed:true});status.textContent=r.confirmed?"Valoare confirmată.":"Comandă neconfirmată. Verifică echipamentul înainte de repetare.";if(r.confirmed)dialog.close();}
-        catch(e){status.textContent="Comandă neconfirmată: "+(e.message||"eroare");}
+        catch(e){status.textContent=this.uiText("Comandă neconfirmată: ")+(e.message||"eroare");}
         finally{this.sourceCommandBusy=false;submit.disabled=false;cancel.disabled=false;await this.loadInventory(false);this.inventoryCardsKey=null;this.renderInventoryCards();}
       };
       dialog.showModal();
@@ -875,28 +1302,28 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   renderInventoryList(){
     const root=this.$("#source-catalog-list");root.replaceChildren();
     this.$("#source-add").disabled=!this.sourceInventory;
-    for(const s of this.sourceInventory?.sources||[]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");name.textContent=s.name+" · "+s.source_type;edit.textContent="Configurează";edit.onclick=()=>this.editInventorySource(s);remove.textContent="Elimină";remove.onclick=async()=>{if(!window.confirm("Elimini "+s.name+" din configurație? Istoricul nu este șters."))return;remove.disabled=true;try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_remove",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,source_id:s.id,confirmed:true});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();}catch(e){this.$("#source-catalog-note").textContent=e.message||"Eliminare nereușită";}finally{remove.disabled=false;}};row.append(name,edit,remove);root.append(row);}
+    for(const s of this.sourceInventory?.sources||[]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");name.textContent=s.name+" · "+s.source_type;edit.textContent=this.uiText("Configurează");edit.onclick=()=>this.editInventorySource(s);remove.textContent=this.uiText("Elimină");remove.onclick=async()=>{if(!window.confirm("Elimini "+s.name+" din configurație? Istoricul nu este șters."))return;remove.disabled=true;try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_remove",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,source_id:s.id,confirmed:true});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();}catch(e){this.$("#source-catalog-note").textContent=e.message||"Eliminare nereușită";}finally{remove.disabled=false;}};row.append(name,edit,remove);root.append(row);}
     this.renderInstallationDevices();
     this.renderLegacyBoilers();
     if(this.sourceInventory){
-      const section=document.createElement("details"),title=document.createElement("summary");title.textContent="Backup integral și restaurare portabilă";section.append(title);section.className="surface";
+      const section=document.createElement("details"),title=document.createElement("summary");title.textContent=this.uiText("Backup integral și restaurare portabilă");section.append(title);section.className="surface";
       const exp=document.createElement("button"),file=document.createElement("input"),mapping=document.createElement("textarea"),review=document.createElement("button"),out=document.createElement("div");
-      exp.type=review.type="button";exp.textContent="Exportă configurația integrală";file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label","Fișier configurație integrală");mapping.value="{}";mapping.setAttribute("aria-label","Remapare JSON");review.textContent="Verifică importul integral";
+      exp.type=review.type="button";exp.textContent=this.uiText("Exportă configurația integrală");file.type="file";file.accept=".json,application/json";file.setAttribute("aria-label",this.uiText("Fișier configurație integrală"));mapping.value="{}";mapping.setAttribute("aria-label",this.uiText("Remapare JSON"));review.textContent=this.uiText("Verifică importul integral");
       const note=document.createElement("p");note.textContent='Remapare opțională JSON: {"entities":{"sensor.vechi":"sensor.nou"},"prefixes":{},"devices":{},"floors":{},"areas":{}}. Restaurarea arhivează instalația actuală, recreează identitățile și dezactivează autorizațiile. Istoricul nu se importă.';
       section.append(exp,file,note,mapping,review,out);root.prepend(section);
       exp.onclick=async()=>{try{const r=await this._hass.callWS({type:"hyundai_controller/configuration_export",entry_id:this._panel.config.entry_id});const url=URL.createObjectURL(new Blob([r.content],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="termic-hub-configuration.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){out.textContent=e.message||"Export nereușit";}};
-      review.onclick=async()=>{review.disabled=true;out.replaceChildren();try{const f=file.files[0];if(!f||f.size>256*1024)throw Error("Alege un JSON de maximum 256 KiB.");const request={type:"hyundai_controller/configuration_restore",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,content:await f.text(),mapping:JSON.parse(mapping.value)};const r=await this._hass.callWS(request);const counts=document.createElement("p");counts.textContent="Obiecte importate: "+JSON.stringify(r.counts)+" · configurația veche va fi arhivată.";out.append(counts);for(const change of r.changes||[]){const p=document.createElement("p");p.textContent=change.field+": "+change.before+" → "+change.after;out.append(p);}const b=document.createElement("button");b.type="button";b.textContent=this.uiText("Arhivează și restaurează");out.append(b);b.onclick=async()=>{if(!window.confirm("Înlocuiești configurația cu cea verificată? Istoricul actual va fi arhivat; comenzile importate rămân dezactivate."))return;b.disabled=true;try{const result=await this._hass.callWS({...request,confirmed:true,token:r.token});this.sourceInventory=result.inventory;this.renderInventoryList();this.renderInventoryCards();this.$("#source-catalog-note").textContent="Configurație restaurată în sesiune nouă.";}catch(e){out.textContent=e.message||"Restaurare nereușită";}};}catch(e){out.textContent=e.message||"Import incompatibil";}finally{review.disabled=false;}};
+      review.onclick=async()=>{review.disabled=true;out.replaceChildren();try{const f=file.files[0];if(!f||f.size>256*1024)throw Error("Alege un JSON de maximum 256 KiB.");const request={type:"hyundai_controller/configuration_restore",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,content:await f.text(),mapping:JSON.parse(mapping.value)};const r=await this._hass.callWS(request);const counts=document.createElement("p");counts.textContent="Obiecte importate: "+JSON.stringify(r.counts)+" · configurația veche va fi arhivată.";out.append(counts);for(const change of r.changes||[]){const p=document.createElement("p");p.textContent=change.field+": "+change.before+" → "+change.after;out.append(p);}const b=document.createElement("button");b.type="button";b.textContent=this.uiText("Arhivează și restaurează");out.append(b);b.onclick=async()=>{if(!window.confirm(this.uiText("Înlocuiești configurația cu cea verificată? Istoricul actual va fi arhivat; comenzile importate rămân dezactivate.")))return;b.disabled=true;try{const result=await this._hass.callWS({...request,confirmed:true,token:r.token});this.sourceInventory=result.inventory;this.renderInventoryList();this.renderInventoryCards();this.$("#source-catalog-note").textContent=this.uiText("Configurație restaurată în sesiune nouă.");}catch(e){out.textContent=e.message||"Restaurare nereușită";}};}catch(e){out.textContent=e.message||"Import incompatibil";}finally{review.disabled=false;}};
     }
     if(this.sourceInventory?.legacy_primary){
-      const section=document.createElement("section");section.className="surface";const title=document.createElement("h3");title.textContent="Migrare AHS existent";section.append(title);
-      const floor=document.createElement("select");floor.setAttribute("aria-label","Etaj pentru camerele AHS");floor.add(new Option("Doar sursa principală",""));for(const f of this.sourceInventory.floors||[])floor.add(new Option(f.name,f.id));
-      const manifold=document.createElement("select");manifold.setAttribute("aria-label","Distribuitor pentru circuitele AHS");manifold.add(new Option("Fără import circuite",""));for(const m of this.sourceInventory.manifolds||[])manifold.add(new Option(m.name,m.id));
-      const button=document.createElement("button"),result=document.createElement("div");button.textContent="Verifică migrarea AHS";button.type="button";section.append(floor,manifold,button,result);root.prepend(section);
+      const section=document.createElement("section");section.className="surface";const title=document.createElement("h3");title.textContent=this.uiText("Migrare AHS existent");section.append(title);
+      const floor=document.createElement("select");floor.setAttribute("aria-label",this.uiText("Etaj pentru camerele AHS"));floor.add(new Option("Doar sursa principală",""));for(const f of this.sourceInventory.floors||[])floor.add(new Option(f.name,f.id));
+      const manifold=document.createElement("select");manifold.setAttribute("aria-label",this.uiText("Distribuitor pentru circuitele AHS"));manifold.add(new Option("Fără import circuite",""));for(const m of this.sourceInventory.manifolds||[])manifold.add(new Option(m.name,m.id));
+      const button=document.createElement("button"),result=document.createElement("div");button.textContent=this.uiText("Verifică migrarea AHS");button.type="button";section.append(floor,manifold,button,result);root.prepend(section);
       button.onclick=async()=>{button.disabled=true;result.replaceChildren();try{
         const request={type:"hyundai_controller/legacy_migrate",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision};if(floor.value)request.floor_id=floor.value;if(manifold.value)request.manifold_id=manifold.value;
         const review=await this._hass.callWS(request);for(const row of review.operations||[]){const p=document.createElement("p");p.textContent=(row.kind==="primary"?"Pompă: ":row.kind==="circuit"?"Circuit: ":"Cameră: ")+row.name+" · "+JSON.stringify(row.bindings||row.entity_id)+(row.kind==="circuit"?" · debit declarat "+row.legacy_flow_lmin+" L/min":"");result.append(p);}
         for(const note of review.notes||[]){const p=document.createElement("p");p.textContent=note;result.append(p);}
-        if(review.count){const apply=document.createElement("button");apply.textContent="Confirmă migrarea";apply.type="button";result.append(apply);apply.onclick=async()=>{if(!window.confirm("Importă configurația verificată? Istoricul AHS rămâne neschimbat."))return;apply.disabled=true;try{const r=await this._hass.callWS({...request,confirmed:true,token:review.token});this.sourceInventory=r.inventory;this.renderInventoryList();this.renderInventoryCards();this.$("#source-catalog-note").textContent="Migrare aplicată.";}catch(e){result.textContent=e.message||"Migrare nereușită";}};}
+        if(review.count){const apply=document.createElement("button");apply.textContent=this.uiText("Confirmă migrarea");apply.type="button";result.append(apply);apply.onclick=async()=>{if(!window.confirm(this.uiText("Importă configurația verificată? Istoricul AHS rămâne neschimbat.")))return;apply.disabled=true;try{const r=await this._hass.callWS({...request,confirmed:true,token:review.token});this.sourceInventory=r.inventory;this.renderInventoryList();this.renderInventoryCards();this.$("#source-catalog-note").textContent=this.uiText("Migrare aplicată.");}catch(e){result.textContent=e.message||"Migrare nereușită";}};}
       }catch(e){result.textContent=e.message||"Migrare indisponibilă";}finally{button.disabled=false;}};
     }
   }
@@ -919,21 +1346,21 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       summary.textContent=review.count+" modificări acceptate";root.append(summary);
       for(const change of review.changes){const line=document.createElement("p");const item=(this.sourceInventory?.sources||[]).concat(this.sourceInventory?.devices||[]).find(x=>x.id===change.id);line.textContent=(item?.name||change.id)+" · "+change.field+": "+String(change.before??"—")+" → "+String(change.after??"—");root.append(line);}
       if(!review.count)return;
-      const button=document.createElement("button");button.type="button";button.textContent="Confirmă restaurarea";root.append(button);
-      button.onclick=async()=>{if(!window.confirm("Restaurezi aceste denumiri, date nominale și tarife?"))return;button.disabled=true;try{const result=await this._hass.callWS({...request,token:review.token,confirmed:true});this.sourceInventory=result.inventory;this.renderInventoryList();this.renderInventoryCards();root.textContent="Catalog restaurat."; }catch(e){root.textContent=e.message||"Restaurare nereușită";}};
+      const button=document.createElement("button");button.type="button";button.textContent=this.uiText("Confirmă restaurarea");root.append(button);
+      button.onclick=async()=>{if(!window.confirm(this.uiText("Restaurezi aceste denumiri, date nominale și tarife?")))return;button.disabled=true;try{const result=await this._hass.callWS({...request,token:review.token,confirmed:true});this.sourceInventory=result.inventory;this.renderInventoryList();this.renderInventoryCards();root.textContent="Catalog restaurat."; }catch(e){root.textContent=e.message||"Restaurare nereușită";}};
     }catch(e){root.textContent=e.message||"Backup incompatibil";}
   }
   renderLegacyBoilers(){
     const root=this.$("#legacy-catalog");root.replaceChildren();
     for(const candidate of this.sourceInventory?.legacy_boilers||[]){
-      const row=document.createElement("div"),p=document.createElement("p");p.textContent="Centrală Ariston detectată · "+candidate.name;row.append(p);
+      const row=document.createElement("div"),p=document.createElement("p");p.textContent=this.uiText("Centrală Ariston detectată · ")+candidate.name;row.append(p);
       const strong=candidate.existing_sources.filter(m=>m.strong);
       const choices=strong.length?strong:candidate.existing_sources;
       for(const match of choices){
         const source=this.sourceInventory.sources.find(s=>s.id===match.id);if(!source)continue;
         const b=document.createElement("button");b.type="button";b.textContent="Asociază "+source.name;b.onclick=()=>this.editInventorySource(source,candidate);row.append(b);
       }
-      if(!strong.length){const b=document.createElement("button");b.type="button";b.textContent="Configurează centrala detectată";b.onclick=()=>this.editInventorySource(null,candidate);row.append(b);}
+      if(!strong.length){const b=document.createElement("button");b.type="button";b.textContent=this.uiText("Configurează centrala detectată");b.onclick=()=>this.editInventorySource(null,candidate);row.append(b);}
       root.append(row);
     }
   }
@@ -941,20 +1368,20 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const root=this.$("#device-list");root.replaceChildren();this.$("#device-add").disabled=!this.sourceInventory;
     for(const d of this.sourceInventory?.devices||[]){
       const row=document.createElement("div"),name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");
-      row.className="row";name.textContent=d.name;edit.textContent="Configurează";edit.onclick=()=>this.editInstallationDevice(d);
-      remove.textContent="Elimină";remove.onclick=async()=>{if(!window.confirm("Elimini componenta "+d.name+"?"))return;await this.saveInstallationDevice({id:d.id,remove:true,confirmed:true});};row.append(name,edit,remove);root.append(row);
+      row.className="row";name.textContent=d.name;edit.textContent=this.uiText("Configurează");edit.onclick=()=>this.editInstallationDevice(d);
+      remove.textContent=this.uiText("Elimină");remove.onclick=async()=>{if(!window.confirm("Elimini componenta "+d.name+"?"))return;await this.saveInstallationDevice({id:d.id,remove:true,confirmed:true});};row.append(name,edit,remove);root.append(row);
     }
   }
   async saveInstallationDevice(payload){
     const note=this.$("#source-catalog-note");
-    try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/device_save",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,payload});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent="Configurația componentei a fost salvată.";}catch(e){note.textContent="Configurație neconfirmată: "+(e.message||"eroare");}
+    try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/device_save",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,payload});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent=this.uiText("Configurația componentei a fost salvată.");}catch(e){note.textContent=this.uiText("Configurație neconfirmată: ")+(e.message||"eroare");}
   }
   editInstallationDevice(device=null){
     if(!this.sourceInventory)return;
     const root=this.$("#source-editor");root.replaceChildren();
     const inv=this.sourceInventory,form=document.createElement("form"),fields={};
     form.className="tariff-form";
-    const field=(k,label,type,val,opts=[])=>{const l=document.createElement("label"),e=document.createElement(type==="select"?"select":"input");l.textContent=this.uiText(label);e.setAttribute("aria-label",this.uiText(label));e.name=k;if(type==="select"){for(const [v,t] of opts)e.add(new Option(t,v));}else e.type=type;e.value=val??"";l.append(e);form.append(l);fields[k]=e;return e;};
+    const field=(k,label,type,val,opts=[])=>{const l=document.createElement("label"),e=document.createElement(type==="select"?"select":"input");l.textContent=this.uiText(label);e.setAttribute("aria-label",this.uiText(label));e.name=k;if(type==="select"){for(const [v,t] of opts)e.add(new Option(this.uiOption(k,v,t),v));}else e.type=type;e.value=val??"";l.append(e);form.append(l);fields[k]=e;return e;};
     field("name","Denumire componentă","text",device?.name||"").required=true;
     const names={dhw_tank:"Boiler ACM",heater_stage:"Treaptă rezistență",buffer:"Puffer",hydraulic_separator:"Separator hidraulic",circulator:"Circulator",mixing_valve:"Vană amestec",three_way_valve:"Vană cu trei căi",actuator:"Actuator",pv:"Fotovoltaice",battery:"Baterie",grid:"Rețea electrică",meter:"Contor",other:"Altă componentă"};
     const kind=field("kind","Tip componentă","select",device?.kind||"buffer",Object.keys(inv.device_types||{}).map(k=>[k,names[k]||k]));kind.disabled=!!device;
@@ -981,7 +1408,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       }
       controlFields[role]=row;
     }
-    const help=document.createElement("small");help.textContent="Mapează numai cererile controlerului documentat. Opțiunile se separă cu |. Limitele trebuie confirmate din manual. Fără relee directe.";form.append(help);
+    const help=document.createElement("small");help.textContent=this.uiText("Mapează numai cererile controlerului documentat. Opțiunile se separă cu |. Limitele trebuie confirmate din manual. Fără relee directe.");form.append(help);
     const update=()=>{const available=controlRoles[kind.value]||{};reference.parentElement.hidden=enabled.parentElement.hidden=help.hidden=!Object.keys(available).length;nominal.parentElement.hidden=kind.value!=="heater_stage";for(const [role,e] of Object.entries(roles))e.parentElement.hidden=!(inv.device_types[kind.value]||[]).includes(role);for(const [role,row] of Object.entries(controlFields)){row.eid.parentElement.hidden=!available[role];for(const k of ["options","minimum","maximum","unit"])if(row[k]){row[k].parentElement.hidden=!available[role]||!row.eid.value;row[k].required=!row[k].parentElement.hidden;}}};kind.onchange=()=>{enabled.checked=false;update();};for(const row of Object.values(controlFields))row.eid.onchange=()=>{enabled.checked=false;update();};update();
     const controllerPayload=()=>{const bindings={},options={},limits={};for(const [role,row] of Object.entries(controlFields)){if(!controlRoles[kind.value]?.[role]||!row.eid.value)continue;bindings[role]=row.eid.value;if(row.domain==="select")options[role]=row.options.value.split("|").map(x=>x.trim()).filter(Boolean);else limits[role]={minimum:Number(row.minimum.value),maximum:Number(row.maximum.value),unit:row.unit.value};}return Object.keys(bindings).length?{reference:reference.value,enabled:enabled.checked,bindings,options,limits}:null;};
     const submit=document.createElement("button");submit.type="submit";submit.textContent=this.uiText("Salvează componenta");form.append(submit);root.append(form);
@@ -994,7 +1421,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const form=document.createElement("form");form.className="tariff-form";const fields={},meta=source?.hub_source||{};
     const field=(key,label,type,value,opts=[])=>{
       const wrap=document.createElement("label");wrap.textContent=this.uiText(label);const e=document.createElement(type==="select"?"select":"input");e.setAttribute("aria-label",this.uiText(label));e.name=key;
-      if(type==="select"){for(const [v,t] of opts)e.add(new Option(t,v));}else e.type=type;
+      if(type==="select"){for(const [v,t] of opts)e.add(new Option(this.uiOption(key,v,t),v));}else e.type=type;
       e.value=value??"";wrap.append(e);form.append(wrap);fields[key]=e;return e;
     };
     field("name","Denumire","text",source?.name||legacy?.name||"").required=true;
@@ -1005,7 +1432,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const registryChoices=(this.sourceInventory.registry_devices||[]).map(d=>[d.id,[d.name,d.manufacturer,d.model,...d.integrations].filter(Boolean).join(" · ")]);
     if(meta.device_id&&!registryChoices.some(x=>x[0]===meta.device_id))registryChoices.push([meta.device_id,meta.device_id+" · indisponibil"]);
     const deviceIdentity=field("device_id","Asociază un dispozitiv HA (opțional)","select",meta.device_id||"",[["","Fără asociere · mapare manuală"],...registryChoices]);deviceIdentity.disabled=!!meta.device_id;
-    const identityNote=document.createElement("small");identityNote.textContent="Asociază doar un dispozitiv dedicat unei singure surse. Pentru module comune mai multor echipamente folosește maparea manuală.";form.append(identityNote);
+    const identityNote=document.createElement("small");identityNote.textContent=this.uiText("Asociază doar un dispozitiv dedicat unei singure surse. Pentru module comune mai multor echipamente folosește maparea manuală.");form.append(identityNote);
     const deviceAssociation=document.createElement("div");deviceAssociation.setAttribute("aria-live","polite");form.append(deviceAssociation);
     field("manufacturer","Producător","text",meta.manufacturer||legacy?.manufacturer);
     field("model","Model / monobloc / split","text",meta.model||legacy?.model);
@@ -1013,13 +1440,13 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     field("cascade_group","Grup cascadă (opțional)","text",meta.cascade_group);
     field("cascade_role","Rol cascadă","select",meta.cascade_role||"member",[["member","Membru"],["leader","Principală"]]);
     field("cascade_strategy","Strategie declarată (nu comandă)", "select",meta.cascade_strategy||"unknown",[["unknown","Nespecificată"],["single","Unică"],["alternate","Alternativă"],["parallel","Paralelă"],["cascade","Cascadă"],["manual","Manuală"]]);
-    const master=meta.cascade_controller||{},masterFieldset=document.createElement("fieldset"),legend=document.createElement("legend");legend.textContent="Controler principal documentat · opțional";masterFieldset.append(legend);form.append(masterFieldset);
-    const masterEnabled=document.createElement("input"),masterLabel=document.createElement("label");masterEnabled.type="checkbox";masterEnabled.checked=master.enabled===true;masterLabel.textContent="Autorizează comenzi explicite ale controlerului";masterLabel.append(masterEnabled);masterFieldset.append(masterLabel);
+    const master=meta.cascade_controller||{},masterFieldset=document.createElement("fieldset"),legend=document.createElement("legend");legend.textContent=this.uiText("Controler principal documentat · opțional");masterFieldset.append(legend);form.append(masterFieldset);
+    const masterEnabled=document.createElement("input"),masterLabel=document.createElement("label");masterEnabled.type="checkbox";masterEnabled.checked=master.enabled===true;masterLabel.textContent=this.uiText("Autorizează comenzi explicite ale controlerului");masterLabel.append(masterEnabled);masterFieldset.append(masterLabel);
     const masterField=(label,value,type="text",options=[])=>{const l=document.createElement("label"),e=document.createElement(type==="select"?"select":"input");l.textContent=label;e.setAttribute("aria-label",label);if(type==="select")for(const [v,t] of options)e.add(new Option(t,v));else e.type=type;e.value=value??"";l.append(e);masterFieldset.append(l);return e;};
     const masterRef=masterField("Documentație / identificare controler",master.reference);
     const masterBindings={};for(const [role,domain,label] of [["strategy","select","Selector strategie cascadă"],["enable","switch","Activare controler cascadă"],["requested_units","number","Număr unități solicitat"]]){const opts=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith(domain+".")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);const old=master.bindings?.[role];if(old&&!opts.some(x=>x[0]===old))opts.push([old,old]);masterBindings[role]=masterField(label,old,"select",[["","Neasociat"],...opts]);}
     const strategyOptions={};for(const mode of ["single","alternate","parallel","cascade","manual"])strategyOptions[mode]=masterField("Valoare nativă · "+mode,master.strategy_options?.[mode]);
-    const masterNote=document.createElement("small");masterNote.textContent="Configurează doar entități dedicate controlerului de cascadă, conform documentației. Termic Hub nu secvențiază compresoarele.";masterFieldset.append(masterNote);
+    const masterNote=document.createElement("small");masterNote.textContent=this.uiText("Configurează doar entități dedicate controlerului de cascadă, conform documentației. Termic Hub nu secvențiază compresoarele.");masterFieldset.append(masterNote);
     field("subtype","Tip rezistență electrică","select",meta.subtype||"",[["","Nespecificat"],["ibh","IBH – încălzire auxiliară"],["tbh","TBH – boiler ACM"],["external_heater","Rezistență externă"]]);
     field("parent_id","PDC asociată rezistenței","select",meta.parent_id||"",[["","Independentă"],...this.sourceInventory.sources.filter(s=>s.source_type==="heat_pump").map(s=>[s.id,s.name])]);
     const activities=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith("binary_sensor.")||s.entity_id?.startsWith("climate.")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
@@ -1048,8 +1475,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
         if(match.id===source?.id)continue;
         const existing=this.sourceInventory.sources.find(s=>s.id===match.id);if(!existing)continue;
         const p=document.createElement("p");p.textContent=(match.strong?"Sursă existentă identificată: ":"Posibilă asociere (verifică senzorii): ")+match.name+" · "+match.roles.join(", ");
-        const button=document.createElement("button");button.type="button";button.textContent="Configurează sursa existentă";
-        button.onclick=()=>{if(!window.confirm("Deschizi sursa existentă? Modificările nesalvate ale formularului curent se pierd."))return;this.editInventorySource(existing);const edit=root.querySelector("select[name=profile]"),bridge=root.querySelector("select[name=prefix]");if(edit&&bridge){edit.value="midea";edit.dispatchEvent(new Event("change"));bridge.value=item.prefix;bridge.dispatchEvent(new Event("change"));}};
+        const button=document.createElement("button");button.type="button";button.textContent=this.uiText("Configurează sursa existentă");
+        button.onclick=()=>{if(!window.confirm(this.uiText("Deschizi sursa existentă? Modificările nesalvate ale formularului curent se pierd.")))return;this.editInventorySource(existing);const edit=root.querySelector("select[name=profile]"),bridge=root.querySelector("select[name=prefix]");if(edit&&bridge){edit.value="midea";edit.dispatchEvent(new Event("change"));bridge.value=item.prefix;bridge.dispatchEvent(new Event("change"));}};
         association.append(p,button);
       }
     };
@@ -1067,7 +1494,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       }else auto();
       showAssociation();
     };
-    const controlLabel=document.createElement("label"),controlEnabled=document.createElement("input");controlEnabled.type="checkbox";controlEnabled.checked=meta.control_enabled===true;controlLabel.textContent="Autorizează comenzi explicite prin entitățile configurate";controlLabel.append(controlEnabled);form.append(controlLabel);
+    const controlLabel=document.createElement("label"),controlEnabled=document.createElement("input");controlEnabled.type="checkbox";controlEnabled.checked=meta.control_enabled===true;controlLabel.textContent=this.uiText("Autorizează comenzi explicite prin entitățile configurate");controlLabel.append(controlEnabled);form.append(controlLabel);
     const commandFields={};const roleDomains={mode:["select","climate"],heating:["switch"],weather:["switch"],target:["number"],curve:["number","select"],dhw:["switch"],dhw_target:["number"],zone2_heating:["switch"],zone2_weather:["switch"],zone2_target:["number"],zone2_curve:["number","select"],room_target:["climate"]};
     const commandNames={mode:"Mod",heating:"Încălzire",weather:"Compensare meteo",target:"Tur manual",curve:"Curbă",dhw:"ACM",dhw_target:"Țintă ACM",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare zona 2",zone2_target:"Tur zona 2",zone2_curve:"Curbă zona 2",room_target:"Țintă cameră"};
     for(const [role,domains] of Object.entries(roleDomains)){
@@ -1097,8 +1524,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const solarWatts=field("solar_watts","Putere electrică suplimentară estimată (W)","number",source?.hub_solar_plan?.additional_w);solarWatts.min="1";solarWatts.step="any";
     const solarReserve=field("solar_reserve","Rezervă export (W)","number",source?.hub_solar_plan?.reserve_w??0);solarReserve.min="0";solarReserve.step="any";
     const solarSoc=field("solar_soc","SOC minim baterie (%)","number",source?.hub_solar_plan?.min_soc??0);solarSoc.min="0";solarSoc.max="100";solarSoc.step="any";
-    const solarNote=document.createElement("small");solarNote.textContent="Scenariu opțional: numai când există cerere de încălzire, export măsurat, baterie fără descărcare și avantaj economic. Nu comandă echipamente.";form.append(solarNote);
-    const tariffNote=document.createElement("small");tariffNote.textContent="Costurile pe intervale sunt calculate numai pentru delte de contor și tarife observate compatibile. Istoricul vechi nu este recalculat.";form.append(tariffNote);
+    const solarNote=document.createElement("small");solarNote.textContent=this.uiText("Scenariu opțional: numai când există cerere de încălzire, export măsurat, baterie fără descărcare și avantaj economic. Nu comandă echipamente.");form.append(solarNote);
+    const tariffNote=document.createElement("small");tariffNote.textContent=this.uiText("Costurile pe intervale sunt calculate numai pentru delte de contor și tarife observate compatibile. Istoricul vechi nu este recalculat.");form.append(tariffNote);
     const flags={};for(const [k,l] of [["power_boundary_confirmed","Confirm că măsurarea puterii este independentă și completă pentru această sursă"],["energy_boundary_confirmed","Confirm că măsurarea energiei este independentă și completă pentru această sursă"]]){const label=document.createElement("label"),box=document.createElement("input");box.type="checkbox";box.checked=source?.[k]===true;label.textContent=l;label.append(box);form.append(label);flags[k]=box;}
     const modeChoices=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith("sensor.")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
     const oldMode=source?.mode_binding?.entity_id;if(oldMode&&!modeChoices.some(x=>x[0]===oldMode))modeChoices.push([oldMode,oldMode]);
@@ -1131,18 +1558,18 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     };
     controlEnabled.onchange=update;fields.cascade_group.oninput=update;fields.cascade_role.onchange=update;tariffMode.onchange=update;
     kind.onchange=()=>{if(kind.value!=="heat_pump")profile.value="generic";update();};profile.onchange=()=>{if(profile.value==="midea")kind.value="heat_pump";update();};fuelKind.onchange=()=>{factor.value="";tariff.value="";update();};bill.onchange=()=>{factor.value="";tariff.value="";update();};tariff.oninput=update;factor.oninput=update;currency.oninput=update;update();
-    const search=document.createElement("input");search.type="search";search.placeholder="Caută entități după nume sau ID";search.setAttribute("aria-label","Caută entități");form.insertBefore(search,form.firstChild);
-    const registryFilter=document.createElement("select");registryFilter.setAttribute("aria-label","Filtrează după dispozitiv HA");registryFilter.add(new Option("Toate dispozitivele",""));
+    const search=document.createElement("input");search.type="search";search.placeholder=this.uiText("Caută entități după nume sau ID");search.setAttribute("aria-label",this.uiText("Caută entități"));form.insertBefore(search,form.firstChild);
+    const registryFilter=document.createElement("select");registryFilter.setAttribute("aria-label",this.uiText("Filtrează după dispozitiv HA"));registryFilter.add(new Option("Toate dispozitivele",""));
     for(const d of this.sourceInventory.registry_devices||[])registryFilter.add(new Option([d.name,d.manufacturer,d.model,...d.integrations].filter(Boolean).join(" · "),d.id));
     form.insertBefore(registryFilter,search.nextSibling);
     const searchableFields=[...form.querySelectorAll("select")].filter(s=>Array.from(s.options).some(o=>/^(sensor|binary_sensor|climate|number|switch|select)\./.test(o.value)));
     const allOptions=new Map(searchableFields.map(s=>[s,Array.from(s.options).map(o=>[o.value,o.textContent])]));
     search.oninput=()=>{const q=search.value.trim().toLowerCase(),device=(this.sourceInventory.registry_devices||[]).find(d=>d.id===registryFilter.value),ids=device?new Set(device.entities):null;for(const s of searchableFields){const current=s.value;s.replaceChildren();for(const [v,t] of allOptions.get(s))if(!v||v===current||(!ids||ids.has(v))&&(t.toLowerCase().includes(q)||v.toLowerCase().includes(q)))s.add(new Option(t,v));s.value=current;}};
     registryFilter.onchange=search.oninput;
-    const showDevice=()=>{deviceAssociation.replaceChildren();if(deviceIdentity.parentElement.hidden)return;const d=(this.sourceInventory.registry_devices||[]).find(x=>x.id===deviceIdentity.value);if(!d)return;for(const m of d.existing_sources||[]){if(m.id===source?.id)continue;const b=document.createElement("button");b.type="button";b.textContent="Configurează dispozitivul deja asociat · "+m.name;b.onclick=()=>{const s=this.sourceInventory.sources.find(x=>x.id===m.id);if(s&&window.confirm("Deschizi sursa existentă?"))this.editInventorySource(s);};deviceAssociation.append(b);}};
+    const showDevice=()=>{deviceAssociation.replaceChildren();if(deviceIdentity.parentElement.hidden)return;const d=(this.sourceInventory.registry_devices||[]).find(x=>x.id===deviceIdentity.value);if(!d)return;for(const m of d.existing_sources||[]){if(m.id===source?.id)continue;const b=document.createElement("button");b.type="button";b.textContent=this.uiText("Configurează dispozitivul deja asociat · ")+m.name;b.onclick=()=>{const s=this.sourceInventory.sources.find(x=>x.id===m.id);if(s&&window.confirm(this.uiText("Deschizi sursa existentă?")))this.editInventorySource(s);};deviceAssociation.append(b);}};
     deviceIdentity.onchange=()=>{const d=(this.sourceInventory.registry_devices||[]).find(x=>x.id===deviceIdentity.value);controlEnabled.checked=false;update();if(d){if(!fields.name.value)fields.name.value=d.name;if(!fields.manufacturer.value)fields.manufacturer.value=d.manufacturer||"";if(!fields.model.value)fields.model.value=d.model||"";}registryFilter.value=deviceIdentity.value;search.oninput();showDevice();};
     if(deviceIdentity.value){registryFilter.value=deviceIdentity.value;search.oninput();}showDevice();
-    const save=document.createElement("button");save.type="submit";save.textContent="Salvează echipamentul";form.append(save);root.append(form);showAssociation();
+    const save=document.createElement("button");save.type="submit";save.textContent=this.uiText("Salvează echipamentul");form.append(save);root.append(form);showAssociation();
     let lastProfile=profile.value;
     const profileChange=profile.onchange;profile.onchange=()=>{if(profile.value!==lastProfile)controlEnabled.checked=false;lastProfile=profile.value;profileChange();showAssociation();showDevice();};
     const kindChange=kind.onchange;kind.onchange=()=>{kindChange();if(profile.value!==lastProfile){controlEnabled.checked=false;lastProfile=profile.value;update();}showAssociation();showDevice();};
@@ -1159,7 +1586,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       if(["heat_pump","electric"].includes(kind.value)){payload.scenario_cop=scenarioCop.value===""?null:Number(scenarioCop.value);payload.export_price={price:exportPrice.value===""?null:Number(exportPrice.value),currency:electricCurrency.value};payload.solar_plan=solarWatts.value===""?null:{additional_w:Number(solarWatts.value),reserve_w:Number(solarReserve.value),min_soc:Number(solarSoc.value)};}
       if(kind.value==="gas"&&tariff.value!=="")payload.fuel={kind:fuelKind.value,basis:basis.value,billing_unit:bill.value,tariff:Number(tariff.value),currency:currency.value,billing_kwh_per_unit:fuelKind.value==="natural_gas"?1:factor.value===""?null:Number(factor.value)};
       save.disabled=true;const note=this.$("#source-catalog-note");
-      try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_save",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,payload});root.replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent="Echipament salvat în configurația comună.";}catch(err){note.textContent="Configurația nu a fost salvată: "+(err.message||"eroare");}finally{save.disabled=false;}
+      try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_save",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,payload});root.replaceChildren();this.renderInventoryList();this.renderInventoryCards();note.textContent=this.uiText("Echipament salvat în configurația comună.");}catch(err){note.textContent=this.uiText("Configurația nu a fost salvată: ")+(err.message||"eroare");}finally{save.disabled=false;}
     };
   }
 

@@ -125,6 +125,13 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await root.getByRole("button",{name:"Heating sources",exact:true}).waitFor();
  await root.locator("#source-catalog-back").click();
  await root.getByText("Equipment commands",{exact:true}).first().waitFor();
+ await root.locator("#source-settings").click();await root.locator("#source-add").click();
+ await editor.getByLabel("Source type").waitFor();
+ assert.equal(await editor.getByLabel("Source type").locator("option[value=gas]").textContent(),"Gas boiler");
+ await editor.getByLabel("Source type").selectOption("gas");
+ await editor.getByLabel("Name",{exact:true}).fill("Tur");
+ assert.equal(await editor.getByLabel("Name",{exact:true}).inputValue(),"Tur");
+ await editor.getByRole("button",{name:"Cancel",exact:true}).click();await root.locator("#source-catalog-back").click();
  await page.setViewportSize({width:320,height:850});
  assert.equal(await root.locator("#source-cards").evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  await root.locator("#hub-language").selectOption("ro");
