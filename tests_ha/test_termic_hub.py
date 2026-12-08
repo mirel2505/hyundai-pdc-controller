@@ -1222,3 +1222,15 @@ async def test_asymmetric_comfort_limits_atomic_and_persistent(hass,hass_ws_clie
     assert after["topology"]==before and after["revision"]==cfg["revision"]
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+def test_wide_comfort_limits_do_not_reward_target_deviation():
+    from custom_components.hyundai_controller.supply_optimizer import compare
+    def sc(name,mae,kwh):
+        return {"name":name,"all_comfort":True,"target_mae_c":mae,
+                "steps":[{"supply_c":34,"rooms":{"r":{"temperature_c":22.0}}} for _ in range(3)],
+                "kwh_by_hour":[kwh]*3}
+    row={"power_margin_w":1,"scenarios":[sc("baseline",.4,1),sc("lower",1.3,.1),sc("higher",.1,1.1)]}
+    result=compare(row,[{"amount":1,"currency":"RON"}]*3)
+    assert result["comfort_candidate"]=="higher"
+    assert result.get("economic_candidate") is None
