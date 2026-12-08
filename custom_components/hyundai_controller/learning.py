@@ -16,6 +16,7 @@ from .model import LocalModel
 from .hybrid import HybridModel
 from .observations import Observations, source as observed_source
 from .thermal_model import ThermalModel
+from .thermal_archive import ThermalArchive, read_batch
 from .technical_reference import diagnostic as technical_diagnostic
 from homeassistant.exceptions import HomeAssistantError
 from traceback import extract_tb
@@ -28,7 +29,7 @@ class LearningSensor(SensorEntity):
     _attr_name = "Controller PDC Învățare locală"
     _attr_should_poll = False
     _attr_icon = "mdi:chart-timeline-variant"
-    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "learning_error_details", "technical_reference", "thermal_model", "last_attempt"})
+    _unrecorded_attributes = frozenset({"insights", "trend", "system_insights", "observations", "signals", "learning_errors", "learning_error_details", "technical_reference", "thermal_model", "thermal_archive", "last_attempt"})
 
     def __init__(self, entry):
         self.entry = entry
@@ -38,6 +39,9 @@ class LearningSensor(SensorEntity):
         self.last_analysis = 0
         self.ready = False
         self.restoring = False
+        self.archive_busy=False
+        self.archive_removed=False
+        self.archive_retry_at=0
         self.errors = {}
         self.error_details = {}
         self._learning_enabled = entry.options.get("learning", True)
@@ -95,14 +99,16 @@ class LearningSensor(SensorEntity):
             if raw is not None and not isinstance(raw,dict):
                 raise ValueError("Format istoric necunoscut; fișierul este păstrat.")
             history=raw if raw is not None else {}
-            for key in ("system","observations_v2","thermal_v1"):
+            for key in ("system","observations_v2","thermal_v1","thermal_archive_v1"):
                 if key in history and not isinstance(history[key],dict):
                     raise ValueError("Istoric incompatibil: "+key)
             self.model=LocalModel(history)
             self.hybrid=HybridModel(history.get("system"))
             self.observations=Observations(history.get("observations_v2"))
             self.thermal_model=ThermalModel(history.get("thermal_v1"))
+            self.archive=ThermalArchive(history.get("thermal_archive_v1"))
             self.ready=True
+            self._attr_extra_state_attributes["thermal_archive"]=self.archive.report()
             self.recovered("storage_load")
         except Exception as error:
             self.failure("storage_load",error)
@@ -111,6 +117,7 @@ class LearningSensor(SensorEntity):
             self.restoring=False
 
     async def async_will_remove_from_hass(self):
+        self.archive_removed=True
         if self.ready and self._learning_enabled and not (set(self.errors)-{"events","storage_save"}):
             try:
                 await self.store.async_save(self.snapshot())
@@ -132,6 +139,70 @@ class LearningSensor(SensorEntity):
         if self.ready:
             self.update_model(True)
         self.async_write_ha_state()
+        if self.ready and self._learning_enabled:
+            await self.import_history()
+
+    def archive_plan(self):
+        plan={f"room:{eid}":(eid,"room") for eid in self.source_options.get("temperatures",{})}
+        for key,domain,suffix,kind in (
+            ("outside","sensor","outdoor_ambient_temperature","temperature"),
+            ("thermal","sensor","ability_of_hydraulic_module","power"),
+            ("heartbeat","sensor","water_flow","raw"),
+            ("compressor","binary_sensor","compressor_running","raw"),
+            ("defrost","binary_sensor","status_bit_1_defrosting","raw"),
+            ("ahs","binary_sensor","load_output_auxiliary_heat_source","raw"),
+            ("mode","select","operational_mode","raw"),
+            ("weather","switch","weather_compensation_zone_1","raw"),
+            ("curve","number","weather_compensation_curve_zone_1","raw"),
+            ("manual","number","set_water_temperature_t1s_zone_1","raw"),
+        ):
+            eid=self.eid(domain,suffix)
+            if key not in ("curve","manual") or self.hass.states.get(eid) is not None:
+                plan[key]=(eid,kind)
+        root=self.boiler_root()
+        if root:
+            eid=self.boiler_id(root,"binary_sensor","is_flame_on")
+            if eid:plan["flame"]=(eid,"raw")
+        if self.hass.states.get("sun.sun") is not None:plan["sun"]=("sun.sun","raw")
+        return plan
+
+    async def import_history(self):
+        if self.archive_busy or self.archive_removed or time()<self.archive_retry_at:
+            return
+        attrs=self._attr_extra_state_attributes
+        # Recorder is optional: never break live collection if disabled.
+        if "recorder" not in getattr(self.hass.config,"components",set()):
+            self.archive.status="recorder_unavailable"
+            attrs["thermal_archive"]=self.archive.report()
+            return
+        if not self.source_options.get("temperatures"):
+            self.archive.status="no_rooms"
+            attrs["thermal_archive"]=self.archive.report()
+            return
+        self.archive_busy=True
+        try:
+            plan=self.archive_plan()
+            unit=self.hass.config.units.temperature_unit
+            batch=self.archive.prepare(plan,time(),unit)
+            if batch:
+                key=self.archive.key
+                start,end=batch
+                result=await read_batch(self.hass,plan,start,end,unit)
+                if self.archive_removed:return
+                self.archive.accept(key,start,end,result,time())
+                # Persist accepted batches even if no live analysis was due.
+                if not (set(self.errors)-{"events","storage_save"}):
+                    self.store.async_delay_save(self.snapshot,10)
+            attrs["thermal_archive"]=self.archive.report()
+        except Exception as error:
+            self.archive.status="error"
+            self.archive.error=type(error).__name__
+            self.archive_retry_at=time()+300
+            attrs["thermal_archive"]=self.archive.report()
+            _LOGGER.warning("AHS Control Recorder import: %s",error)
+        finally:
+            self.archive_busy=False
+        if not self.archive_removed:self.async_write_ha_state()
 
     def sample(self):
         now=time()
@@ -210,7 +281,7 @@ class LearningSensor(SensorEntity):
             room_stamp=min(room_reports) if room_reports else None,room_sources=len(contributors),room_details=room_details)
 
     def snapshot(self):
-        return {**self.model.snapshot(), "system": self.hybrid.snapshot(), "observations_v2": self.observations.snapshot(), "thermal_v1":self.thermal_model.snapshot()}
+        return {**self.model.snapshot(), "system": self.hybrid.snapshot(), "observations_v2": self.observations.snapshot(), "thermal_v1":self.thermal_model.snapshot(), "thermal_archive_v1":self.archive.snapshot()}
 
     def boiler_root(self):
         ids = [eid for eid in self.hass.states.async_entity_ids("sensor") if eid.endswith("_ariston_ch_flow_temp")]

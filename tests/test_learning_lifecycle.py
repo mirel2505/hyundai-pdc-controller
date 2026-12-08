@@ -186,3 +186,11 @@ class LifecycleTests(IsolatedAsyncioTestCase):
         self.assertEqual(e.thermal_model.current["n"],1)
         self.assertIn("thermal_v1",e.snapshot())
         self.assertFalse(e.errors)
+
+    async def test_recorder_disabled_does_not_break_live_model(self):
+        e=self.engine()
+        await e.async_added_to_hass()
+        await e.tick(None)
+        self.assertEqual(e._attr_extra_state_attributes["thermal_archive"]["status"],"recorder_unavailable")
+        self.assertEqual(e._attr_native_value,"Observare")
+        self.assertIn("thermal_archive_v1",e.snapshot())
