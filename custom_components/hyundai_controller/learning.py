@@ -346,7 +346,8 @@ class LearningSensor(SensorEntity):
             self._attr_native_value="Eroare citire"
             return
         comfort=self.source_options.get("comfort",22.0)
-        analyze=not minute or sample["t"]-self.last_analysis>=295 or bool(self.errors)
+        analyze=(not minute or sample["t"]-self.last_analysis>=295 or bool(self.errors)
+                 or not (attrs.get("observations") or {}).get("samples",0))
         if analyze:
             self.last_analysis=sample["t"]
         for stage in ("legacy","hybrid","observations"):
