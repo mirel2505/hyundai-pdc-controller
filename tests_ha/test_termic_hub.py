@@ -304,5 +304,9 @@ async def test_universal_gas_only_and_cascade_shared_topology(hass,hass_ws_clien
     assert len(result["sources"])==6
     assert result["sources"][-1]["hub_source"]["subtype"]=="ibh"
     assert view.options["topology"]["sources"]==result["sources"]
+    await bridge.reset_configuration(hass,owner,"archive")
+    assert len(view.options["topology"]["sources"])==6
+    assert all(not x["zone_ids"] for x in view.options["topology"]["sources"])
+    assert view.options["topology"]["sources"][0]["fuel"]==gas["fuel"]
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()

@@ -289,7 +289,21 @@ async def reset_configuration(hass, owner, mode):
                                  "source_entry_id": sid, "title": previous["title"],
                                  "data": previous["data"], "options": previous["options"],
                                  "kinds": kinds, "visible": mode == "archive"})
-                info = {**previous, "data": {}, "options": fresh_options(), "archives": archives}
+                options = fresh_options()
+                # Equipment catalog is shared with the source-control tab.
+                # Reset only the building/analysis topology, never drop source
+                # identities or their sensor mappings as an incidental effect.
+                old_topology = previous["options"].get("topology", {})
+                kept = [deepcopy(s) for s in old_topology.get("sources", []) if s.get("hub_source")]
+                for source in kept:
+                    source["zone_ids"] = []
+                retained = {s["id"] for s in kept}
+                options["topology"]["sources"] = kept
+                options["topology"]["telemetry"] = [deepcopy(x) for x in old_topology.get("telemetry", [])
+                    if x["group"] == "sources" and x["owner_id"] in retained]
+                if not kept:
+                    options["topology"].pop("telemetry", None)
+                info = {**previous, "data": {}, "options": options, "archives": archives}
                 hass.config_entries.async_update_entry(owner, options={**owner.options, OPTION: info})
                 committed = True
                 await _start(hass, owner)
