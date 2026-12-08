@@ -9,14 +9,14 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.6.0.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.6.0.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.6.1.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.6.1.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.6.0.js");
-      const el=document.createElement("hyundai-pdc-panel-v0600");
+      await import("/hyundai_controller/panel-0.6.1.js");
+      const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[],sources:[],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
       const entry={entry_id:"legacy-id",name:"Casa test",integration_version:"0.1.0-rc.5",topology,revision:"one",room_temperatures:{r:{heating:{temperature_c:21.5,valid_count:1,configured_count:1,status:"cold",deviation_c:-.5},readings:[]}},journal:[],history:{},profiles:[],balance_advice:{}};
@@ -35,7 +35,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       },callService:async()=>{window.writes++;throw Error("Equipment write not allowed");}};
       document.body.append(el);
     },{legacy,embedded});
-    const root=page.locator("hyundai-pdc-panel-v0600");
+    const root=page.locator("hyundai-pdc-panel-v0601");
     assert.deepEqual(await root.locator("nav button").allTextContents(),["Surse de căldură","Termoreglare"]);
     await root.locator('nav[aria-label="Secțiuni"] [data-page="thermelyvo"]').click();
     await root.locator("irpat-efficiency-panel").getByRole("heading",{name:"Casa test",exact:true}).waitFor();
@@ -54,7 +54,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await checkTheme("irpat-efficiency-panel");
     await page.screenshot({path:"termic-hub-legacy.png",fullPage:true});
     const guard=await page.evaluate(async()=>{
-      const child=document.querySelector("hyundai-pdc-panel-v0600").thermelyvoChild;
+      const child=document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild;
       try{await child._hass.callWS({type:"call_service",domain:"switch",service:"turn_on"});return false;}catch(e){return child._hass.callService===undefined;}
     });assert.equal(guard,true);
     await root.locator('nav[aria-label="Secțiuni"] [data-page="home"]').click();

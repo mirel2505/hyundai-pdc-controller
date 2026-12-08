@@ -39,7 +39,7 @@ jobs:
         run: |
           mkdir -p dist
           find custom_components -type d -name __pycache__ -prune -exec rm -rf {} +
-          python -c "import shutil; shutil.make_archive('dist/termic-hub-0.6.0-candidate','zip','.','custom_components/hyundai_controller')"
+          python -c "import shutil; shutil.make_archive('dist/termic-hub-0.6.1-candidate','zip','.','custom_components/hyundai_controller')"
           sha256sum dist/*.zip > dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -72,9 +72,9 @@ jobs:
       - run: python -m pytest tests_ha -v -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -o pythonpath=.
 
   release:
-    name: Publish verified Termic Hub v0.6.0
+    name: Publish verified Termic Hub v0.6.1
     needs: [candidate, core]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development/termic-hub' && github.event.head_commit.message == 'Publish Termic Hub v0.6.0 after CI'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development/termic-hub' && github.event.head_commit.message == 'Publish Termic Hub v0.6.1 after CI'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -99,26 +99,49 @@ jobs:
           python tools/vendor_thermelyvo.py .upstream-thermelyvo
           python -m compileall -q custom_components
           find custom_components -type d -name __pycache__ -prune -exec rm -rf {} +
-          test "$(python -c 'import json;print(json.load(open("custom_components/hyundai_controller/manifest.json"))["version"])')" = "0.6.0"
+          test "$(python -c 'import json;print(json.load(open("custom_components/hyundai_controller/manifest.json"))["version"])')" = "0.6.1"
           test -f custom_components/hyundai_controller/thermelyvo_engine/frontend/panel.js
           test -f custom_components/hyundai_controller/thermelyvo_engine/LICENSE
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f custom_components/hyundai_controller
-          git commit -m "Materialize tested offline Termic Hub v0.6.0 source"
+          git commit -m "Materialize tested offline Termic Hub v0.6.1 source"
       - name: Publish immutable release tag and archive
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code origin refs/tags/v0.6.0; then
+          if git ls-remote --exit-code origin refs/tags/v0.6.1; then
             echo "Release tag already exists; refusing to overwrite."
             exit 1
           fi
           mkdir -p dist
-          git archive --format=zip --output=dist/termic-hub-v0.6.0.zip HEAD custom_components/hyundai_controller hacs.json LICENSE NOTICE.md README.md RELEASE-0.6.0.md tools
-          (cd dist && sha256sum termic-hub-v0.6.0.zip > SHA256SUMS.txt)
-          git tag v0.6.0
-          git push origin refs/tags/v0.6.0
-          gh release create v0.6.0 --verify-tag --latest --title "Termic Hub v0.6.0" --notes-file RELEASE-0.6.0.md dist/termic-hub-v0.6.0.zip dist/SHA256SUMS.txt
+          git archive --format=zip --output=dist/termic-hub-v0.6.1.zip HEAD custom_components/hyundai_controller hacs.json LICENSE NOTICE.md README.md RELEASE-0.6.1.md tools
+          (cd dist && sha256sum termic-hub-v0.6.1.zip > SHA256SUMS.txt)
+          git tag v0.6.1
+          git push origin refs/tags/v0.6.1
+          gh release create v0.6.1 --verify-tag --latest --title "Termic Hub v0.6.1" --notes-file RELEASE-0.6.1.md dist/termic-hub-v0.6.1.zip dist/SHA256SUMS.txt
+
+      - name: Fetch verified demonstration screenshots
+        uses: actions/download-artifact@v4
+        with:
+          name: termic-hub-candidate
+          path: .verified-screenshots
+      - name: Publish bilingual presentation on main after release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view v0.6.1 --json tagName --jq .tagName | grep -Fx v0.6.1
+          git fetch origin main
+          git merge-base --is-ancestor origin/main HEAD
+          mkdir -p docs/screenshots
+          for image in homeheat-mobile.png homeheat-settings.png homeheat-learning-user.png homeheat-learning.png termic-hub-embedded.png termic-hub-configuration.png; do
+            test -s ".verified-screenshots/$image"
+            cp ".verified-screenshots/$image" "docs/screenshots/$image"
+          done
+          git add README.md .github/FUNDING.yml docs/screenshots
+          git commit -m "Present Termic Hub in Romanian and English with verified screenshots"
+          git push origin HEAD:refs/heads/main

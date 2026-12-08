@@ -12,15 +12,15 @@ _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.6.0.js"
+MODULE = "/hyundai_controller/panel-0.6.1.js"
 
 
 async def async_setup(hass, config):
     async_register_api(hass)
     await hass.http.async_register_static_paths([
-        StaticPathConfig("/hyundai_controller/brand-icon-0.6.0.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
+        StaticPathConfig("/hyundai_controller/brand-icon-0.6.1.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
-        StaticPathConfig("/hyundai_controller/catalog-0.6.0.js", str(Path(__file__).with_name("catalog.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.6.1.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 
@@ -34,7 +34,7 @@ async def async_setup_entry(hass, entry):
     # Never expose private imported topology/history in the non-admin panel config.
     config.pop(OPTION, None)
     await panel_custom.async_register_panel(
-        hass, PATH, "hyundai-pdc-panel-v0600", sidebar_title="Termic Hub",
+        hass, PATH, "hyundai-pdc-panel-v0601", sidebar_title="Termic Hub",
         sidebar_icon="mdi:heat-pump", module_url=MODULE, config=config,
     )
     entry.async_on_unload(register(hass, config["prefix"]))

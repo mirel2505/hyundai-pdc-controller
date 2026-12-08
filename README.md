@@ -1,52 +1,109 @@
-# Termic Hub v0.6.0
+<div align="center">
+<img src="custom_components/hyundai_controller/brand/icon@2x.png" width="100" alt="Termic Hub">
+<h1>Termic Hub</h1>
+<p><strong>Controlul surselor de căldură și analiza termică a locuinței, într-o singură integrare Home Assistant.</strong><br>
+Heating-source control and home thermal analysis in one Home Assistant integration.</p>
 
-**Dezvoltare activă:** [TERMIC_HUB_HANDOFF.md](TERMIC_HUB_HANDOFF.md). Această ramură include panoul comun, tema AHS și generatorul motorului ThermelYVO autonom; tag-ul v0.6.0 include pachetul complet offline după trecerea CI. Consultă [instrucțiunile de actualizare și migrare](RELEASE-0.6.0.md). Instrucțiunile istorice de mai jos descriu AHS Control v0.5.17.
+[![Latest release](https://img.shields.io/github/v/release/mirel2505/hyundai-pdc-controller?style=flat-square&label=Release&color=0a6578)](https://github.com/mirel2505/hyundai-pdc-controller/releases/latest) [![License](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE) [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11+-18BCF2?style=flat-square&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/integrations/marketplace/)
 
-Integrare locală Home Assistant pentru pompe Hyundai cu ESPHome 3DStar/Modbus și, opțional, centrală Ariston. Monitorizare, comenzi explicite și învățare termică fără reglaje autonome.
+[![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mirel2505&repository=hyundai-pdc-controller&category=integration)
+[![Add integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hyundai_controller)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20development-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rmirel2505o)
 
-**Versiune stabilă de referință: [v0.5.17](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.5.17).**  
-**Ramura stabilă AHS:** `development/homeheat-control`. Ramura implicită `main` nu reprezintă ultima implementare.
+[🇷🇴 Română](#română) · [🇬🇧 English](#english) · [Capturi / Screenshots](#capturi--screenshots) · [Releases](https://github.com/mirel2505/hyundai-pdc-controller/releases) · [Issues](https://github.com/mirel2505/hyundai-pdc-controller/issues)
+</div>
 
-- [Starea proiectului și instrucțiuni de preluare](PROJECT_STATE.md)
-- [Plan de verificare și probleme deschise](VALIDATION.md)
-- [Istoricul documentației (versiuni vechi)](docs/README-legacy.md)
-- [Notele v0.5.17](RELEASE-0.5.17.md)
+---
 
-## Instalare și actualizare
+## Română
 
-Pentru instanțele care utilizează Marketplace integrat în Home Assistant, deschide Marketplace și caută repository-ul `mirel2505/hyundai-pdc-controller`, categoria Integration. Descarcă versiunea stabilă și repornește Home Assistant. Pentru o configurare nouă, folosește **Settings → Devices & services → Add integration → AHS Control** (denumiri pot diferi între versiunile HA). Selectează modulul 3DStar detectat, apoi deschide **AHS Control** din bara laterală. Pentru actualizare, butonul Update din Setări deschide pagina Marketplace nativă; instalarea rămâne manuală. Nu confunda fișierul tehnic de metadate `hacs.json` cu fluxul Marketplace al instalației.
+Termic Hub reunește AHS Control și ThermelYVO într-un panou local, cu două secțiuni: **Surse de căldură** și **Termoreglare**. Controlezi echipamentele prin acțiuni explicite și înțelegi cum răspunde instalația la vreme, debite și temperaturi.
 
-## Funcționalități
+### Ce oferă
 
-- **Acasă:** două carduri Hyundai/Ariston; simboluri distincte compresor, degivrare și flacără; temperatură reală și țintă; frecvență actuală/cerută. Cadranul manual este activ doar în regimul corespunzător.
-- **AHS:** selector confirmat explicit, praguri native T4HMIN și T4_AHS_ON; nu schimbă automat curbe, AUTO sau ținte. Configurația aplicată nu garantează pornirea efectivă.
-- **Setări:** contor, surse interioare, diagnostic, jurnal, costuri observate, actualizare. Configure permite ținte individuale, circuite și debite manuale, senzor electric instantaneu și înregistrarea intervențiilor.
-- **Învățare / Utilizator:** o singură recomandare, motivul, acțiunea sugerată, camere și progresul de echilibrare.
-- **Învățare / Expert:** telemetrie, observații pe surse, degivrări, referințe tehnice, reglaje și calibrare termică. Import Recorder incremental, separat de validarea live.
+| Surse de căldură | Termoreglare |
+|---|---|
+| Hyundai prin ESPHome 3DStar/Modbus, Ariston Genus One+ Wi-Fi opțional | Etaje, camere, zone, distribuitoare și circuite IPAT |
+| Mod manual/compensare meteo, selectarea sursei și praguri AHS cu confirmare | Temperatură, țintă de confort, umiditate, senzori de suprafață |
+| Tur/retur, frecvență compresor actuală/cerută, degivrări, consum | Recomandări de echilibrare hidraulică și termică, jurnal de intervenții |
+| Analiza COP, consumului, comutărilor și comportamentului surselor, când există date suficiente | Analiză inerție, curbe, comparații, costuri hibride, profiluri și rapoarte |
+| Configurare separată a surselor | Configurare avansată și reset cu arhivă exportabilă sau învățare nouă |
 
-## Configurare termică
+Interfață română/engleză în Termoreglare, mod Utilizator/Expert, design comun albastru petrol și auriu. Datele sunt procesate și stocate local în Home Assistant. Senzorii și limitele de măsurare trebuie configurați; estimările nu sunt măsurători certificate. Termoreglare **nu execută automat** recomandările și nu garantează economii.
 
-Adaugă senzorii reprezentativi ai camerelor, cu ținte configurabile (implicit 22°C). Asociază circuitele și debitele citite manual în l/min, de exemplu `1:0.9,2:0.8`. Nu presupune că orice cameră are un singur circuit sau că debitul este măsurat automat. Selectează, dacă există, senzorul de putere dedicat pompei în W/kW. Pentru o intervenție fizică notează modificarea în opțiunile integrării. Senzorii lipsă sau raportările întârziate nu trebuie transformați în valori fictive.
+### Instalare și actualizare
 
-Mai întâi echilibrarea camerelor, apoi eventual optimizarea turului. Recomandările de ±1°C sunt teste manuale condiționate de date comparabile, echilibru relativ 24 h, stabilizarea temperaturilor și urmărirea țintei. C/H reprezintă parametri efectivi estimați ai sistemului, nu caracteristici certificate sau masa fizică exactă a casei.
+1. Fă un backup complet Home Assistant.
+2. Apasă butonul **Open in Home Assistant Marketplace**. Dacă repository-ul nu este încă adăugat, confirmă adăugarea lui ca Integration.
+3. Instalează ultima versiune stabilă și repornește Home Assistant. Dacă actualizezi AHS Control, păstrează integrarea existentă.
+4. La instalare nouă, apasă **Add integration** după descărcarea componentei și selectează bridge-ul 3DStar compatibil. Deschide Termic Hub din bara laterală.
+5. Configurează entitățile, sursele și topologia casei. Pentru ThermelYVO separat RC5, verifică mai întâi funcționarea; dezactivează (nu șterge) integrarea veche, apoi confirmă migrarea în Termoreglare. Verifică istoricul înainte de eliminarea vechii integrări.
 
-## Confidențialitate și continuitate
+[Versiune stabilă și note de actualizare](https://github.com/mirel2505/hyundai-pdc-controller/releases/latest) · [Migrare și detalii tehnice](TERMIC_HUB_MIGRATION.md)
 
-Datele de învățare sunt stocate local în fișierul privat HA `.storage/hyundai_controller.<entry_id>.learning`; configurarea rămâne în Home Assistant. Pauza de învățare nu șterge istoricul. Eliminarea integrării șterge fișierul modelului conform codului actual. Fă un backup HA separat înainte de operații distructive. GitHub salvează codul, testele și documentația, nu istoricul Recorder, setările private sau datele măsurate din locuință. Nu publica tokenuri, adrese, ID-uri private, exporturi brute, baze de date sau documente cu acces restricționat.
+### Compatibilitate și limite
 
-## Testare
+Necesită Home Assistant și entitățile echipamentului deja disponibile. Controlul specific este destinat Hyundai/3DStar și Ariston compatibile; Termoreglare poate analiza și alte tipuri de surse declarate. Nu presupune compatibilitate universală cu toate modelele sau registrele. Testele folosesc o instalație simulată; validarea instalației proprii și protecțiile producătorului rămân obligatorii. Nu șterge backupul înainte de verificarea migrării. Istoricul vechi AHS este păstrat separat, nu convertit automat în schema Termoreglare.
 
-```sh
-python -m compileall -q custom_components
-python -m unittest discover -s tests -v
-node --test tests/test_panel.cjs
-npm install --no-save --ignore-scripts playwright@1.51.1
-npx playwright install --with-deps chromium
-node tests/mobile.cjs
-```
+---
 
-CI folosește entități și comenzi simulate; succesul testelor nu demonstrează funcționarea instalației reale. Publicarea este condiționată de testele Python, JS și Chromium. Pentru dezvoltare pornește de la [PROJECT_STATE.md](PROJECT_STATE.md), nu de la documentația istorică.
+## English
 
-## Licență
+Termic Hub brings AHS Control and ThermelYVO together in one local Home Assistant panel. **Heating sources** manages compatible heating equipment through explicit user commands; **Termoreglare (thermal regulation)** analyses the building and provides advisory recommendations.
 
-Codul Termic Hub este licențiat GPL-3.0-only; vezi [LICENSE](LICENSE) și [NOTICE.md](NOTICE.md). Ramura de dezvoltare Termic Hub este `development/termic-hub`; ultima versiune publicată rămâne cea indicată mai sus. Vezi [TERMIC_HUB_MIGRATION.md](TERMIC_HUB_MIGRATION.md).
+### Features
+
+| Heating sources | Thermal regulation |
+|---|---|
+| Hyundai via ESPHome 3DStar/Modbus; optional compatible Ariston Genus One+ Wi-Fi | Floors, rooms, zones, manifolds and radiant loops |
+| Manual/weather-compensated operation and confirmed AHS source selection | Room targets, temperature, humidity and surface sensors |
+| Supply/return, actual/requested compressor frequency, defrost and energy | Thermal/hydraulic balancing advice and intervention journal |
+| Source performance, COP, energy and switching observations | Inertia, curves, profiles, reports and hybrid-cost scenarios |
+| Dedicated source settings | Advanced configuration; reset with exportable archive or a fresh learning session |
+
+A unified petrol-blue and gold interface, user/expert modes, local data storage and bilingual thermal-regulation views. Analysis requires suitable sensors and sufficient history. Advice is **not autonomous equipment control**; savings and hydraulic balance are not guaranteed.
+
+### Installation
+
+1. Back up Home Assistant.
+2. Use the Marketplace button above and add the repository as a custom Integration if prompted.
+3. Install the latest stable release and restart Home Assistant. Existing AHS Control installations should be updated in place.
+4. For a new installation, use the Add integration button once the component is installed, select the compatible 3DStar bridge and open Termic Hub from the sidebar.
+5. Configure your sensors, equipment and home topology. For standalone ThermelYVO RC5, verify operation, disable (do not delete) the old integration, then explicitly migrate its settings and history. Verify migrated data before removing the old integration.
+
+[Release notes and downloads](https://github.com/mirel2505/hyundai-pdc-controller/releases/latest) · [Migration details](TERMIC_HUB_MIGRATION.md)
+
+### Compatibility and safety
+
+Equipment-specific controls require supported Hyundai/3DStar and Ariston entities. Additional declared heat sources can be analysed when adequate measurements are available. Not every model or register is supported. CI uses synthetic installations, so real installations still require verification. Existing AHS dwelling history is retained separately, not automatically converted to the thermal-regulation data schema. Keep manufacturer safety protections in place.
+
+---
+
+## Capturi / Screenshots
+
+Capturi generate automat în Chromium din interfața reală, cu date demonstrative; nu sunt imagini din locuința unui utilizator. / Real Chromium UI test captures with synthetic data; not a user's private installation.
+
+<table>
+<tr><th>Surse de căldură / Heating sources</th><th>Setări / Settings</th></tr>
+<tr><td><img src="docs/screenshots/homeheat-mobile.png" width="360" alt="Heating sources, mobile"></td><td><img src="docs/screenshots/homeheat-settings.png" width="360" alt="Heating source settings"></td></tr>
+<tr><th>Termoreglare / Thermal regulation</th><th>Configurare / Configuration</th></tr>
+<tr><td><img src="docs/screenshots/termic-hub-embedded.png" width="360" alt="Thermal regulation dashboard"></td><td><img src="docs/screenshots/termic-hub-configuration.png" width="360" alt="Thermal regulation configuration"></td></tr>
+<tr><th>Analiza surselor / Source analysis</th><th>Expert</th></tr>
+<tr><td><img src="docs/screenshots/homeheat-learning-user.png" width="360" alt="Source analysis"></td><td><img src="docs/screenshots/homeheat-learning.png" width="360" alt="Expert source analysis"></td></tr>
+</table>
+
+## Contribuții / Contributing
+
+Raportează erorile cu versiunea, configurația relevantă anonimizată și pașii de reproducere. Nu trimite tokenuri, adrese private sau exporturi brute. / Report issues with the version, anonymised relevant configuration and reproduction steps. Never share credentials or private data.
+
+[Deschide un issue / Open an issue](https://github.com/mirel2505/hyundai-pdc-controller/issues/new) · [Cod / Source](https://github.com/mirel2505/hyundai-pdc-controller/tree/main) · [CI](https://github.com/mirel2505/hyundai-pdc-controller/actions)
+
+## Susține proiectul / Support
+
+Dacă integrarea îți este utilă, poți susține voluntar dezvoltarea. Funcțiile nu sunt condiționate de donații. / If the integration helps you, voluntary contributions support development. Features are not donation-gated.
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rmirel2505o)
+
+## Licență / License
+
+GPL-3.0-only — [LICENSE](LICENSE) · [NOTICE](NOTICE.md). Include motorul ThermelYVO RC5 cu atribuirea și licența originală. / Includes the original ThermelYVO RC5 engine with attribution and licensing. Community project, not an official Hyundai, Ariston or Home Assistant product.
