@@ -8,3 +8,5 @@
 - Modelele existente și istoricul păstrate; fără control automat și fără modificări ale instalației. Testele folosesc date sintetice și adapter Recorder verificat în sursa HA; validarea pe HA real este necesară.
 
 - Calibrare continuă și pe ferestre live nocturne de 3 h, cu temperaturi între raportări reale și minimum 54 minute valide pe oră. Ferestrele live suprascriu numai duplicatele în calculul estimării; istoricul brut rămâne separat. Sunt excluse schimbările de configurație și fazele incompatibile.
+
+- Test de integrare a importului cu Recorder simulat: loturile istorice nu cresc contorul observațiilor live și nu sunt contabilizate ca minute de echilibrare.

@@ -194,3 +194,21 @@ class LifecycleTests(IsolatedAsyncioTestCase):
         self.assertEqual(e._attr_extra_state_attributes["thermal_archive"]["status"],"recorder_unavailable")
         self.assertEqual(e._attr_native_value,"Observare")
         self.assertIn("thermal_archive_v1",e.snapshot())
+
+    async def test_recorder_batch_does_not_replay_live_observations(self):
+        e=self.engine()
+        e.hass.config.components={"recorder"}
+        async def fake_read(hass,plan,start,end,unit):
+            self.assertIn("room:sensor.room",plan)
+            self.assertEqual(end-start,21600)
+            self.assertEqual(unit,"°C")
+            return dict(windows=[],rows=25,rejected={"telemetry":2})
+        await e.async_added_to_hass()
+        with patch.object(self.m,"read_batch",fake_read):
+            self.now+=60
+            await e.tick(None)
+        self.assertEqual(e.archive.report()["imported_rows"],25)
+        self.assertEqual(e.observations.current["samples"],1)
+        self.assertEqual(e.thermal_model.current["n"],1)
+        self.assertEqual(e._attr_extra_state_attributes["thermal_archive"]["batches"],1)
+        self.assertFalse(e.errors)
