@@ -100,3 +100,6 @@ Lista rămâne neschimbată: 1 configurator universal; 2 migrare; 3 import/expor
 
 ## Lotul 2 — etapa 7: recomandări fotovoltaice condiționate
 - Scenariu per sursă cu putere suplimentară declarată, rezervă export și SOC minim. Cere zonă/camere explicit asociate, date proaspete, cerere termică fără cameră peste țintă, încălzire raportată, export și PV măsurate sincronizat, baterie fără descărcare, SOC suficient și avantaj economic. Nu schimbă setpoint sau strategia bateriei; niciun export nu este atribuit garantat PV. Remapare backup și UI; test Core. Optimizarea predictivă pe prognoză și stocarea termică calibrată rămân dependente de etapa 9.
+
+## Lotul 2 — etapa 8: costuri pe intervale observate
+- Ledger separat pentru contoare cumulative confirmate, independente, delte de maximum 90 s fără reset/goluri, cost pe tariful observat la ambele capete cu semnătură a modului/planului și segmentului local sau ultima actualizare dinamică. Exclude schimbările și intervalele necunoscute, nu extrapolează și nu recalculează retroactiv. Perioade zi/săptămână/lună/an, monede distincte, kWh observați vs tarifați și acoperire; nu este factură. Același mecanism pentru auxiliare, plus arhivă activitate 366 zile/ultimele 14 afișate pentru componente. Test limită zi/noapte. CI de confirmat; optimizarea predictivă și validarea reală rămân separate.

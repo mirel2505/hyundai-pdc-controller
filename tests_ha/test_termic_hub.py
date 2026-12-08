@@ -847,3 +847,23 @@ def test_solar_advice_respects_comfort_battery_and_economic_guard():
     assert assess(t,source,devices,rooms,economics,100)["status"]=="battery_protection"
     rooms[r]["heating"]["status"]="warm"
     assert assess(t,source,devices,rooms,economics,100)["status"]=="comfort_limit"
+
+
+async def test_interval_tariffs_do_not_reprice_or_cross_schedule_boundaries(hass):
+    from datetime import datetime,timezone,date
+    from custom_components.hyundai_controller.tariff_scenarios import interval_rate
+    from custom_components.hyundai_controller.auxiliary_history import update_counter,periods
+    import pytest
+    hass.config.time_zone="Europe/Bucharest"
+    s={"hub_tariff":{"mode":"day_night","currency":"RON","day_start":"07:00","night_start":"23:00","day_price":1.2,"night_price":.6}}
+    start=datetime(2026,12,8,4,59,30,tzinfo=timezone.utc).timestamp()
+    records={}
+    def add(ts,value):
+        sample={"stamp":ts,"value":value,"unit":"kWh","entity_id":"sensor.test_meter"}
+        update_counter(records,"s",sample,timezone.utc,interval_rate(hass,s,ts,datetime.fromtimestamp(ts,timezone.utc)))
+    add(start,10);add(start+30,10.1);add(start+60,10.2)
+    d=periods(records,"s",date(2026,12,8))["daily"]
+    assert d["kwh"]==pytest.approx(.2)
+    assert d["priced_kwh"]==pytest.approx(.1)
+    assert d["costs"]["RON"]==pytest.approx(.12)
+    assert d["coverage_of_observed"]==.5

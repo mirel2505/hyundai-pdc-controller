@@ -66,6 +66,8 @@ class SourceObservations:
         self.records={}
         self.auxiliary={}
         self.counters={}
+        self.activity_days={}
+        self.source_costs={}
         self.cancel=None
         self.lock=asyncio.Lock()
         self.closed=False
@@ -79,6 +81,9 @@ class SourceObservations:
             self.records=deepcopy(raw["records"]) if raw else {}
             self.auxiliary=deepcopy(raw.get("auxiliary",{})) if raw else {}
             self.counters=deepcopy(raw.get("counters",{})) if raw else {}
+            self.activity_days=deepcopy(raw.get("activity_days",{})) if raw else {}
+            self.source_costs=deepcopy(raw.get("source_costs",{})) if raw else {}
+            for row in self.source_costs.values():row["previous"]=None
             for row in self.auxiliary.values():row.update(last_at=None,last_value=None,last_changed=None)
             for row in self.counters.values():row["previous"]=None
             # Never bridge a restart.
@@ -97,11 +102,18 @@ class SourceObservations:
             day=dt_util.now().date().isoformat()
             for s in topo.get("sources",[]):
                 eid,value,changed=signal(self.hass,topo,s,now)
+                auxiliary_history.archive_activity(self.activity_days,"source:"+s["id"],day,self.records.get(s["id"]))
                 update_activity(self.records,s["id"],eid,value,changed,now,day)
             tz=dt_util.get_time_zone(self.hass.config.time_zone)
             if tz and topo.get("sources") is not None:
                 counts=auxiliary_history.meter_counts(topo)
                 sources={s["id"]:s for s in topo["sources"]}
+                for source in topo["sources"]:
+                    sid=source["id"]
+                    meter=next((b["entity_id"] for b in topo.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==sid and b["role"]=="electrical_energy"),None)
+                    sample=auxiliary_history.counter_sample(self.hass,meter,now) if meter and counts[meter]==1 and source.get("energy_boundary_confirmed") is True else None
+                    rate=tariff_scenarios.interval_rate(self.hass,source,sample["stamp"]) if sample else None
+                    auxiliary_history.update_counter(self.source_costs,sid,sample,tz,rate)
                 for device in topo.get("hub_devices",[]):
                     if device["kind"] not in ("heater_stage","dhw_tank","circulator","actuator","mixing_valve","three_way_valve"):continue
                     identifier=device["id"];bindings=device["bindings"]
@@ -109,16 +121,15 @@ class SourceObservations:
                     state=self.hass.states.get(eid) if eid else None
                     valid=state is not None and 0<=now-(getattr(state,"last_reported",None) or state.last_updated).timestamp()<=90
                     value={"on":True,"off":False}.get(state.state) if valid else None
+                    auxiliary_history.archive_activity(self.activity_days,"device:"+identifier,day,self.auxiliary.get(identifier))
                     update_activity(self.auxiliary,identifier,eid,value,state.last_changed.timestamp() if valid else None,now,day)
                     meter=bindings.get("energy")
                     sample=auxiliary_history.counter_sample(self.hass,meter,now) if meter and counts[meter]==1 else None
                     parent=sources.get(device.get("source_id"),{})
-                    # Stage-specific costs only at explicitly configured fixed parent rate.
-                    rate=tariff_scenarios.current(self.hass,parent)
-                    fixed={"price":rate["price"],"currency":rate["currency"]} if rate["mode"]=="fixed" and rate["status"]=="current" else None
-                    auxiliary_history.update_counter(self.counters,identifier,sample,tz,fixed)
+                    rate=tariff_scenarios.interval_rate(self.hass,parent,sample["stamp"]) if sample else None
+                    auxiliary_history.update_counter(self.counters,identifier,sample,tz,rate)
             try:
-                await self.store.async_save({"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters)})
+                await self.store.async_save({"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters),"activity_days":deepcopy(self.activity_days),"source_costs":deepcopy(self.source_costs)})
             except Exception:
                 self.healthy=False
                 _LOGGER.exception("Source activity save failed")
@@ -136,6 +147,16 @@ class SourceObservations:
             row=self.auxiliary.get(d["id"],{});eid=d["bindings"].get("activity");meter=d["bindings"].get("energy")
             valid=self.healthy and row.get("day")==day and row.get("entity_id")==eid
             out[d["id"]]={"on_seconds":row.get("on_seconds") if valid else None,"observed_starts":row.get("observed_starts") if valid else None,"observed_seconds":row.get("observed_seconds") if valid else None,"energy":auxiliary_history.summary(self.counters,d["id"],day) if self.healthy and meter and counts[meter]==1 else None,"shared_meter":bool(meter and counts[meter]>1)}
+            past=self.activity_days.get("device:"+d["id"],{});out[d["id"]]["activity_recent"]=[{"date":date,**past[date]} for date in sorted(past)[-14:]]
+        return out
+
+    def cost_overview(self,topology):
+        if not self.healthy:return {}
+        counts=auxiliary_history.meter_counts(topology);out={}
+        for s in topology["sources"]:
+            meter=next((b["entity_id"] for b in topology.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==s["id"] and b["role"]=="electrical_energy"),None)
+            if meter and counts[meter]==1 and s.get("energy_boundary_confirmed") is True:
+                out[s["id"]]=auxiliary_history.periods(self.source_costs,s["id"],dt_util.now().date())
         return out
 
     def overview(self,topology):
@@ -150,7 +171,8 @@ class SourceObservations:
             result[s["id"]]={"active":value,"entity_id":eid,"timestamp":stamp,"history_available":self.healthy,
                 "observed_starts":row["observed_starts"] if valid else None,
                 "on_seconds":row["on_seconds"] if valid else None,
-                "observed_seconds":row["observed_seconds"] if valid else None}
+                "observed_seconds":row["observed_seconds"] if valid else None,
+                "activity_recent":[{"date":d,**v} for d,v in sorted(self.activity_days.get("source:"+s["id"],{}).items())[-14:]]}
         return result
 
 
@@ -245,4 +267,4 @@ def overview(hass,entry,topology):
         parent=s.get("hub_source",{}).get("parent_id")
         if not parent:continue
         heaters[s["id"]]={"parent_id":parent,"simultaneous":simultaneous_activity(activity.get(s["id"],{}),activity.get(parent,{}))}
-    return {"activity":activity,"auxiliary_history":monitor.auxiliary_overview(topology) if monitor else {},"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}
+    return {"activity":activity,"interval_costs":monitor.cost_overview(topology) if monitor else {},"auxiliary_history":monitor.auxiliary_overview(topology) if monitor else {},"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}

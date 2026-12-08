@@ -1,6 +1,6 @@
 """Conservative independent auxiliary counter histories; never sum with parent."""
 from math import isfinite
-from datetime import datetime
+from datetime import datetime,timedelta
 from copy import deepcopy
 from collections import Counter
 
@@ -55,3 +55,23 @@ def meter_counts(topology):
         for role,eid in d["bindings"].items():
             if role.endswith("energy"):result[eid]+=1
     return result
+
+
+def periods(records,key,today):
+    days=records.get(key,{}).get("days",{})
+    out={}
+    for name,start in (("daily",today),("weekly",today-timedelta(days=today.weekday())),("monthly",today.replace(day=1)),("annual",today.replace(month=1,day=1))):
+        selected=[v for d,v in days.items() if start.isoformat()<=d<=today.isoformat()]
+        if not selected:out[name]=None;continue
+        row={"kwh":sum(v["kwh"] for v in selected),"seconds":sum(v["seconds"] for v in selected),"priced_kwh":sum(v["priced_kwh"] for v in selected),"priced_seconds":sum(v["priced_seconds"] for v in selected),"costs":{}}
+        for v in selected:
+            for currency,amount in v["costs"].items():row["costs"][currency]=row["costs"].get(currency,0)+amount
+        row["coverage_of_observed"]=row["priced_seconds"]/row["seconds"] if row["seconds"] else None
+        out[name]=row
+    return out
+
+def archive_activity(records,key,day,row):
+    if not row or not row.get("day") or row["day"]==day:return
+    days=records.setdefault(key,{})
+    days[row["day"]]={k:row.get(k) for k in ("entity_id","observed_seconds","on_seconds","observed_starts")}
+    for d in sorted(days)[:-366]:days.pop(d,None)

@@ -134,3 +134,38 @@ def overview(hass,topology,installation_summary=None):
         order=sorted(eligible,key=lambda s:costs[s["id"]]["amount"])
         comparisons.append({"zone_id":zone["id"],"zone_name":zone["name"],"sources":[{"id":s["id"],"name":s["name"],**costs[s["id"]]} for s in order],"advisory_only":True,"basis":"declared_performance_current_price"})
     return {"tariffs":tariffs,"costs":costs,"comparisons":comparisons,"export_scenarios":export_scenarios(topology,tariffs,installation_summary or {})}
+
+
+def interval_rate(hass,source,sample_stamp,now=None):
+    """Price signature for observed counter endpoints, not a billing record.
+    Reject changed dynamic price metadata, day/night boundary and missing rates.
+    """
+    from datetime import datetime,timezone
+    from .thermelyvo_engine.configuration_backup import canonical
+    now=now or dt_util.utcnow()
+    if type(sample_stamp) not in (int,float) or not isfinite(sample_stamp) or not 0<=now.timestamp()-sample_stamp<=90:return None
+    sampled=datetime.fromtimestamp(sample_stamp,timezone.utc)
+    rate=current(hass,source,sampled)
+    if rate["status"]!="current":return None
+    plan=source.get(KEY)
+    proof={"price":rate["price"],"currency":rate["currency"],"mode":rate["mode"]}
+    if not plan:return proof
+    proof["plan"]=canonical(plan)
+    if plan["mode"]=="dynamic":
+        state=hass.states.get(plan["entity_id"])
+        if state is None:return None
+        updated=state.last_updated.timestamp()
+        if updated>sample_stamp:return None
+        proof["updated"]=updated
+    elif plan["mode"]=="day_night":
+        tz=dt_util.get_time_zone(hass.config.time_zone)
+        if tz is None:return None
+        local=sampled.astimezone(tz)
+        proof.update(band=rate["band"],date=local.date().isoformat(),offset=local.utcoffset().total_seconds())
+        # A complete alternate band can fit inside 90 seconds only when it
+        # lasts one minute. Require both endpoints in the same contiguous band.
+        day,night=minute(plan["day_start"]),minute(plan["night_start"])
+        m=local.hour*60+local.minute
+        start=day if rate["band"]=="day" else night
+        proof["segment"]="after_start" if m>=start else "before_start"
+    return proof
