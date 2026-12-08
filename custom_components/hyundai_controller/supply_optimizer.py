@@ -150,14 +150,14 @@ def simulate(models,rooms,latest,weather,supplies,power=None):
             delta=predict(m["model"],x)
             if delta is None or abs(delta)>1.5 or not within_support(x,m["examples"],(.6,2,1.5,1.5)):return None
             value=temps[rid]+delta;margin=m["margin"]
-            next_t[rid]=value;bounds[rid]={"temperature_c":value,"margin_c":margin,"within":error_within(value-target,comfort_bounds(room),margin)}
+            next_t[rid]=value;bounds[rid]={"temperature_c":value,"target_error_c":abs(value-target),"margin_c":margin,"within":error_within(value-target,comfort_bounds(room),margin)}
         if power:
             x=power_features(out,supply,previous);w=predict(power["model"],x)
             if w is None or w<=0 or not within_support(x,power["examples"],(2,1.5,1.5)):power=None;energy=[]
             else:energy.append(w/1000)
         steps.append({"supply_c":supply,"outdoor_c":out,"rooms":bounds});temps=next_t;previous=supply
     first_comfort={r["id"]:next((i+1 for i,h in enumerate(steps) if h["rooms"][r["id"]]["within"]),None) for r in rooms}
-    return {"steps":steps,"first_comfort_hour":first_comfort,"all_comfort":all(v["within"] for h in steps for v in h["rooms"].values()),"kwh_by_hour":energy if power else None}
+    return {"steps":steps,"target_mae_c":mean(v["target_error_c"] for h in steps for v in h["rooms"].values()),"first_comfort_hour":first_comfort,"all_comfort":all(v["within"] for h in steps for v in h["rooms"].values()),"kwh_by_hour":energy if power else None}
 
 def curve_points(models,rooms,rows):
     """Local reference envelope only, at observed weather/supply combinations.
@@ -254,9 +254,15 @@ def compare(row,rates,solar=None,export=None):
             s["name"]="optimized_"+key
             row["scenarios"].append(s)
         row[key]=s["name"]
-    if not baseline["all_comfort"]:
-        feasible=[s for s in all_scenarios if s["all_comfort"]]
-        if feasible:select(min(feasible,key=lambda s:sum(h["supply_c"] for h in s["steps"])),"comfort_candidate")
+    feasible=[s for s in all_scenarios if s["all_comfort"]]
+    if feasible:
+        best=min(feasible,key=lambda s:(s.get("target_mae_c",float("inf")),sum(h["supply_c"] for h in s["steps"])))
+        if not baseline["all_comfort"] or (finite(best.get("target_mae_c")) and finite(baseline.get("target_mae_c")) and best["target_mae_c"]+.1<baseline["target_mae_c"]):
+            select(best,"comfort_candidate")
+    # Economic selection must not worsen target tracking merely because a
+    # wider band is configured. Keep the existing final-temperature guard.
+    if finite(baseline.get("target_mae_c")):
+        eligible=[s for s in eligible if finite(s.get("target_mae_c")) and s["target_mae_c"]<=baseline["target_mae_c"]+.05]
     if eligible and baseline["all_comfort"]:
         if "cost" in baseline:
             costed=[s for s in eligible if "cost" in s]
