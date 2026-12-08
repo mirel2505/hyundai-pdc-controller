@@ -1,0 +1,134 @@
+"""Shared source-level gate: balance first, then common temperature correction."""
+from datetime import datetime
+from .calculations import balancing_capability
+from .topology import temperature_conflicts
+from .weather_history import daily_observations, valid, DAY, SLOT
+from statistics import mean
+from .flow_observations import intervention_events
+from .sensor_quality import quality_flags
+
+TOLERANCE = 0.3
+EPS = 1e-9
+SETTLING = 2 * DAY
+
+
+def coupled_zones(topology, zone_id):
+    """Transitive source links; unknown source assignment is conservatively shared."""
+    all_zones = {z["id"] for z in topology["zones"]}
+    links = [set(s.get("zone_ids", [])) & all_zones for s in topology.get("sources", [])]
+    assigned = set().union(*links) if links else set()
+    if assigned != all_zones:
+        return all_zones
+    group = {zone_id}
+    while True:
+        expanded = group.union(*(link for link in links if link & group))
+        if expanded == group:
+            return group
+        group = expanded
+
+
+def group_inputs(topology, zone_id, journal):
+    """Return complete room membership and latest intervention for a source group."""
+    zones = coupled_zones(topology, zone_id)
+    if not zones or any(balancing_capability(z["operating_mode"], z["circuit_control"]) == "monitor_only"
+                        for z in topology["zones"] if z["id"] in zones):
+        return None, None
+    mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
+    membership = {}
+    for c in topology["circuits"]:
+        zid = mids.get(c["manifold_id"])
+        rid = c.get("room_id")
+        if zid in zones and not rid:
+            return None, None
+        if rid and zid:
+            membership.setdefault(rid, set()).add(zid)
+    # A room with a configured heating target but no circuit cannot establish
+    # complete balance. Do not silently exclude it from source recommendations.
+    if any(valid(r.get("heating_target_c")) and not membership.get(r["id"])
+           for r in topology["rooms"]):
+        return None, None
+    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"))
+             for r in topology["rooms"] if membership.get(r["id"], set()) & zones]
+    ids = {r["id"] for r in rooms}
+    bound = {b["room_id"] for b in topology["bindings"]}
+    if (not rooms or not ids <= bound or ids & temperature_conflicts(topology)
+            or any(len(membership[i]) != 1 for i in ids)
+            or not all(valid(r["target_c"]) for r in rooms)
+            or set().union(*(membership[i] for i in ids)) != zones
+            or not topology.get("outdoor_entity_id")):
+        return None, None
+    relevant = [j for j in journal if mids.get(j["manifold_id"]) in zones]
+    stamps = [datetime.fromisoformat(j["timestamp"]).timestamp() for j in intervention_events(relevant)]
+    for mid in {j["manifold_id"] for j in relevant}:
+        stamps.append(min(datetime.fromisoformat(j["timestamp"]).timestamp()
+                          for j in relevant if j["manifold_id"] == mid))
+    return rooms, max(stamps, default=None)
+
+
+def balanced_day(row):
+    return (row.get("coverage", 0) >= .9
+            and valid(row.get("max_residual_c"))
+            and row["max_residual_c"] <= TOLERANCE + EPS
+            and row.get("relative_balance_fraction", 0) >= .95)
+
+
+def common_sign(row):
+    """Every room must be too warm or too cold relative to its own target."""
+    errors = list(row.get("room_errors_c", {}).values())
+    if errors and all(e > TOLERANCE + EPS for e in errors):
+        return 1
+    if errors and all(e < -TOLERANCE - EPS for e in errors):
+        return -1
+    return 0
+
+
+def balanced_hours(rooms, series, start, end):
+    """24 complete hourly bins; >=11/12 aligned slots each, no observed imbalance."""
+    ids = [r["id"] for r in rooms]
+    if quality_flags(series, ids, start, end):
+        return "balance_data_required", []
+    areas = [r.get("area_m2") for r in rooms]
+    weights = areas if all(valid(a) and a > 0 for a in areas) else [1]*len(ids)
+    outdoor = series.get("__outdoor__", {})
+    hours = []
+    for begin in range(start, end, 3600):
+        keys = [str(s) for s in range(begin, begin+3600, SLOT)
+                if valid(outdoor.get(str(s))) and all(valid(series.get(i, {}).get(str(s))) for i in ids)]
+        if len(keys) < 11:
+            return "balance_data_required", []
+        errors = []
+        for k in keys:
+            e = [series[i][k]-r["target_c"] for i,r in zip(ids,rooms)]
+            common = sum(v*w for v,w in zip(e,weights))/sum(weights)
+            if any(abs(v-common)>TOLERANCE+EPS for v in e):
+                return "balance_required", []
+            errors.append(e)
+        means=[mean(e[i] for e in errors) for i in range(len(ids))]
+        hours.append({"coverage":len(keys)/12,"errors":means,
+                      "common":sum(v*w for v,w in zip(means,weights))/sum(weights),
+                      "outdoor":mean(outdoor[k] for k in keys)})
+    return "observed", hours
+
+
+def gate(topology, series, journal, zone_id, now, since):
+    rooms, last = group_inputs(topology, zone_id, journal)
+    if rooms is None or not valid(since):
+        return "balance_data_required", None, rooms, last
+    end = int(now) // SLOT * SLOT
+    start = end - DAY
+    if last is not None and last > start:
+        return "settling", None, rooms, last
+    if since > start:
+        return "balance_data_required", None, rooms, last
+    status, hours = balanced_hours(rooms, series, start, end)
+    if status != "observed":
+        return status, None, rooms, last
+    if max(h["outdoor"] for h in hours) >= min(r["target_c"] for r in rooms)-3:
+        return "weather_not_comparable", None, rooms, last
+    if all(h["common"]>TOLERANCE+EPS for h in hours):
+        return "eligible", 1, rooms, last
+    if all(h["common"]<-TOLERANCE-EPS for h in hours):
+        return "eligible", -1, rooms, last
+    if all(all(abs(e)<=TOLERANCE+EPS for e in h["errors"]) for h in hours):
+        return "near_targets", None, rooms, last
+    return "common_not_persistent", None, rooms, last

@@ -1,0 +1,203 @@
+"""Conservative learning from the latest isolated manual heating adjustment.
+
+Derived from committed journal and retained history; not a causal model.
+No writes, no automatic valve action, no invented flow increments.
+"""
+from datetime import datetime
+from statistics import mean
+
+from .curve_gate import coupled_zones
+from .flow_observations import intervention_events
+from .journal import compare_snapshots
+from .hybrid_evidence import window_source
+from .weather_history import DAY, SLOT, valid
+from .sensor_quality import quality_flags
+
+SETTLE = 2 * DAY
+MIN_COVERAGE = .9
+MAX_MEAN_WEATHER_DELTA = 1.5
+MAX_BLOCK_WEATHER_DELTA = 2.0
+MIN_EFFECT_C = .2
+EPS = 1e-9
+
+
+def _stamp(row):
+    try:
+        stamp = datetime.fromisoformat(row["timestamp"])
+        return stamp.timestamp() if stamp.utcoffset() is not None else None
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return None
+
+
+def _window(series, ids, start):
+    """Matched indoor/outdoor samples with coverage in each six-hour block."""
+    outdoor = series.get("__outdoor__", {})
+    blocks, all_keys = [], []
+    for offset in range(0, DAY, DAY // 4):
+        keys = [str(s) for s in range(start + offset, start + offset + DAY // 4, SLOT)
+                if valid(outdoor.get(str(s))) and all(
+                    valid(series.get(rid, {}).get(str(s))) for rid in ids)]
+        if len(keys) < MIN_COVERAGE * (DAY // 4 // SLOT):
+            return None
+        blocks.append(mean(outdoor[k] for k in keys))
+        all_keys.extend(keys)
+    return {"outdoor_c": mean(outdoor[k] for k in all_keys), "blocks": blocks,
+            "rooms": {rid: mean(series[rid][k] for k in all_keys) for rid in ids},
+            "coverage": len(all_keys) / (DAY // SLOT)}
+
+
+def latest_effect(topology, series, now, journal, since, zone_id, rooms):
+    """Compare an isolated one-circuit change, with strictly bounded evidence."""
+    def result(status, **extra):
+        return {"status": status, "review_required": True, "advisory_only": True, **extra}
+
+    if not valid(now) or not valid(since) or not rooms:
+        return result("unavailable")
+    zones = coupled_zones(topology, zone_id)
+    mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
+    relevant = [(row, _stamp(row)) for row in journal
+                if mids.get(row.get("manifold_id")) in zones]
+    if any(stamp is None or stamp > now for _, stamp in relevant):
+        return result("invalid_journal")
+    events = sorted(((row,_stamp(row)) for row in intervention_events([r for r,_ in relevant])),
+                    key=lambda pair: pair[1])
+    if not events:
+        return result("no_adjustment")
+    after, at = events[-1]
+    pending_until = (int(at)//SLOT+1)*SLOT + SETTLE + DAY
+    context = {"snapshot_id": after.get("id"), "pending_until": pending_until,
+               "group_pending": now < pending_until}
+    if after.get("phase")=="unconfirmed_flow_change":
+        return result("unconfirmed_flow_change", **context)
+    if after.get("phase") not in ("after", "adjustment"):
+        return result("unfinished_adjustment", **context)
+    if mids.get(after["manifold_id"]) != zone_id:
+        return result("other_zone_adjustment", **context)
+    adjusted = after.get("adjusted_circuit_ids", [])
+    if len(adjusted) != 1:
+        return result("multiple_or_unknown_circuits", **context)
+    cid = adjusted[0]
+    circuits = [c for c in topology["circuits"] if c["manifold_id"] == after["manifold_id"]]
+    circuit = next((c for c in circuits if c["id"] == cid), None)
+    if not circuit or circuit.get("room_id") not in rooms:
+        return result("configuration_changed", **context)
+    rid = circuit["room_id"]
+    context.update(room_id=rid, circuit_id=cid)
+    refs = [(row, stamp) for row, stamp in relevant
+            if row.get("id") == after.get("previous_id") and row.get("id")]
+    if len(refs) != 1:
+        return result("missing_reference", **context)
+    before, bt = refs[0]
+    if (before["manifold_id"] != after["manifold_id"] or not 0 <= at - bt <= 1800
+            or before.get("phase") not in ("before", "observation")):
+        return result("invalid_reference", **context)
+    pre_end = int(bt) // SLOT * SLOT
+    pre_start = pre_end - DAY
+    post_start = (int(at) // SLOT + 1) * SLOT + SETTLE
+    post_end = post_start + DAY
+    info = {**context, "snapshot_id": after["id"],
+            "before_start": pre_start, "before_end": pre_end,
+            "after_start": post_start, "after_end": post_end}
+    if pre_start < since:
+        return result("configuration_or_history_changed", **info)
+    if any(pre_start <= stamp <= post_end and row is not before and row is not after
+           for row, stamp in events):
+        return result("overlapping_adjustments", **info)
+    # Do not accept incomplete manifold readings or an inconsistent denominator.
+    ids = {c["id"] for c in circuits}
+    for row in (before, after):
+        flows = row.get("flows_lmin", {})
+        total = row.get("manifold_total_lmin")
+        if (set(flows) != ids or not all(valid(v) and v >= 0 for v in flows.values())
+                or not valid(total) or total <= 0
+                or abs(sum(flows.values()) - total) > 1e-6):
+            return result("incomplete_flows", **info)
+    normalized = compare_snapshots(before, after, comparable=True)
+    if not normalized or cid not in normalized:
+        return result("incompatible_flows", **info)
+    flow = normalized[cid]
+    delta = flow["difference_lmin"]
+    if abs(delta) < .05 - EPS:
+        return result("small_normalized_change", **info)
+    info.update(flow=flow, normalized_changes=normalized,
+                flow_direction="increase" if delta > 0 else "decrease")
+    if now < post_end:
+        return result("awaiting_effect", **info)
+    # Include all configured rooms in the coupled source group; otherwise
+    # a common supply change could masquerade as a local valve response.
+    group_rooms = {c.get("room_id") for c in topology["circuits"]
+                   if mids.get(c["manifold_id"]) in zones}
+    targets = {r["id"]: r.get("heating_target_c") for r in topology["rooms"]
+               if r["id"] in group_rooms}
+    if (None in group_rooms or set(targets) != group_rooms
+            or len(targets) < 2 or not all(valid(v) for v in targets.values())):
+        return result("configuration_changed", **info)
+    from .topology import temperature_conflicts
+    if set(targets) & temperature_conflicts(topology):
+        return result("configuration_changed", **info)
+    if quality_flags(series, targets, pre_start, pre_end) or quality_flags(series, targets, post_start, post_end):
+        return result("sensor_quality_review", **info)
+    pre = _window(series, targets, pre_start)
+    post = _window(series, targets, post_start)
+    if not pre or not post:
+        return result("insufficient_effect_history", **info)
+    if len(topology.get("sources", [])) > 1:
+        source_id = window_source(topology, series, pre_start, post_end)
+        if source_id is None:
+            return result("hybrid_source_not_comparable", **info)
+        info["source_id"] = source_id
+    info.update(outdoor_before_c=pre["outdoor_c"], outdoor_after_c=post["outdoor_c"],
+                coverage=min(pre["coverage"], post["coverage"]))
+    if (abs(pre["outdoor_c"] - post["outdoor_c"]) > MAX_MEAN_WEATHER_DELTA
+            or any(abs(a-b) > MAX_BLOCK_WEATHER_DELTA for a,b in zip(pre["blocks"], post["blocks"]))
+            or max(pre["outdoor_c"], post["outdoor_c"]) >= min(targets.values()) - 3):
+        return result("effect_weather_not_comparable", **info)
+    # Relative response versus the other rooms reduces common-mode bias but
+    # does not remove solar gains, supply changes or coupled hydraulic effects.
+    def error(window):
+        return window["rooms"][rid] - targets[rid]
+    def residual(window):
+        return error(window) - mean(window["rooms"][i] - targets[i] for i in targets if i != rid)
+    e0, e1 = error(pre), error(post)
+    r0, r1 = residual(pre), residual(post)
+    response = r1-r0
+    expected = response if delta > 0 else -response
+    improvement = abs(r0)-abs(r1)
+    if expected >= MIN_EFFECT_C - EPS and improvement >= MIN_EFFECT_C - EPS and r0*r1 >= 0:
+        outcome = "improved"
+    elif expected <= -MIN_EFFECT_C + EPS or improvement <= -MIN_EFFECT_C + EPS:
+        outcome = "worsened"
+    elif r0*r1 < 0:
+        outcome = "overshot"
+    else:
+        outcome = "inconclusive"
+    return result("observed_effect", **info, outcome=outcome,
+                  before_error_c=e0, after_error_c=e1, relative_response_c=response,
+                  before_relative_error_c=r0, after_relative_error_c=r1,
+                  evaluation_basis="relative_to_other_rooms")
+
+
+def apply_effect_guard(row, effect):
+    """Never repeat or reverse an unconfirmed ineffective isolated change."""
+    row["adjustment_effect"] = effect
+    rooms = row.get("rooms", {})
+    if effect.get("group_pending") or effect.get("status") == "awaiting_effect":
+        for room in rooms.values():
+            if room.get("direction") in ("increase", "decrease"):
+                room["original_direction"] = room["direction"]
+                room["direction"] = "observe"
+                room["effect_guard"] = True
+        return
+    room = rooms.get(effect.get("room_id"))
+    if not room or room.get("direction") not in ("increase", "decrease"):
+        return
+    status = effect["status"]
+    if status == "observed_effect":
+        if (effect["outcome"] == "improved" and room["direction"] == effect["flow_direction"]
+                and effect.get("saved_review", {}).get("decision") == "keep"):
+            return
+    elif status == "no_adjustment":
+        return
+    room["original_direction"] = room["direction"]
+    room["direction"] = "observe"
+    room["effect_guard"] = True
