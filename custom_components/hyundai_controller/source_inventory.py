@@ -194,6 +194,7 @@ def registry_entities(hass):
 
 
 def snapshot(hass, entry):
+    from . import cascade_control
     t = entry.options.get("topology", empty_topology())
     devices=installation_devices.readings(hass,t)
     installation_summary=installation_devices.summary(t,devices)
@@ -206,6 +207,7 @@ def snapshot(hass, entry):
             "registry_devices":registry_devices(hass,t), "registry_entities":registry_entities(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             "economics":tariff_scenarios.overview(hass,t,installation_summary),
+            "cascade_controls":cascade_control.overview(hass,t),
             **source_overview(hass,entry,t)}
 
 
@@ -344,6 +346,15 @@ def apply(hass, topology, payload):
         t=configure_electric_scenario(t,sid,payload["scenario_cop"])
     if "export_price" in payload:
         t=tariff_scenarios.configure_export(t,sid,payload["export_price"])
+    from . import cascade_control
+    if "cascade_controller" in payload:
+        t=cascade_control.configure(hass,t,sid,payload["cascade_controller"])
+    elif same_profile and group==previous_meta.get("cascade_group") and role=="leader" and previous_meta.get("cascade_controller"):
+        t=cascade_control.configure(hass,t,sid,previous_meta["cascade_controller"])
+    # Native individual and master controls must never share command targets.
+    for s in t["sources"]:
+        master=s.get(KEY,{}).get("cascade_controller",{})
+        if master and cascade_control.conflicts(t,s["id"],master.get("bindings",{})):raise ValueError("shared_cascade_control")
     return t
 
 
@@ -553,6 +564,32 @@ async def ws_configuration_restore(hass,connection,msg):
         connection.send_error(msg["id"],"restore_failed",str(exc))
 
 
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/cascade_command",vol.Required("entry_id"):str,
+    vol.Required("revision"):str,vol.Required("leader_id"):str,vol.Required("role"):str,
+    vol.Required("value"):object,vol.Required("expected"):object,vol.Required("confirmed"):vol.In((True,))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_cascade_command(hass,connection,msg):
+    import asyncio
+    from .cascade_control import execute
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"],"invalid_reference","Unknown installation")
+        return
+    async with lock(hass,owner):
+        try:
+            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            view=EntryView(hass,owner.entry_id)
+            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+                if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
+                t=view.options["topology"];source=next((s for s in t["sources"] if s["id"]==msg["leader_id"]),None)
+                if source is None:raise ValueError("invalid_reference")
+                result=await execute(hass,t,source,msg["role"],msg["value"],msg["expected"])
+                connection.send_result(msg["id"],result)
+        except Exception as exc:
+            connection.send_error(msg["id"],"command_unconfirmed",str(exc) or type(exc).__name__)
+
+
 def async_register_api(hass):
     key="hyundai_controller_source_api_registered"
     if not hass.data.get(key):
@@ -565,4 +602,5 @@ def async_register_api(hass):
         websocket_api.async_register_command(hass,ws_legacy_migrate)
         websocket_api.async_register_command(hass,ws_configuration_export)
         websocket_api.async_register_command(hass,ws_configuration_restore)
+        websocket_api.async_register_command(hass,ws_cascade_command)
         hass.data[key]=True

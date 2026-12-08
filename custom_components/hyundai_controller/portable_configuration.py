@@ -35,7 +35,7 @@ EXTRA={
     "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price"},
     "manifolds":set(),"circuits":set(),
 }
-META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id"}
+META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id","cascade_controller"}
 REF_FIELDS={"floor_id","zone_id","room_id","manifold_id"}
 TOP=set(COLLECTIONS)|{"schema_version","telemetry","hub_devices","building_details","advanced_context","outdoor_entity_id"}
 
@@ -131,7 +131,7 @@ def prepare(hass,current,content,mapping,revision):
         sid=ref(old["id"]);meta=old.get("hub_source")
         if meta is not None:
             keys(meta,META)
-            p={k:deepcopy(v) for k,v in meta.items() if k not in ("control_enabled","controls","parent_id","activity_entity","prefix","device_id")}
+            p={k:deepcopy(v) for k,v in meta.items() if k not in ("control_enabled","controls","parent_id","activity_entity","prefix","device_id","cascade_controller")}
             p.update(id=sid,name=old["name"],source_type=old["source_type"],control_enabled=False,
                      parent_id=ref(meta.get("parent_id")),activity_entity=entity(meta.get("activity_entity")),
                      prefix=mapped("prefixes",meta.get("prefix")) if meta.get("prefix") else "",
@@ -139,6 +139,13 @@ def prepare(hass,current,content,mapping,revision):
                      controls={r:entity(e) for r,e in meta.get("controls",{}).items()})
             t=apply(hass,t,p)
             if meta.get("control_enabled"):notes.append({"field":"authorization","before":old["name"],"after":"disabled"})
+    from .cascade_control import configure as configure_cascade
+    for old in desired["sources"]:
+        master=old.get("hub_source",{}).get("cascade_controller")
+        if master:
+            master=deepcopy(master);master["enabled"]=False;master["bindings"]={r:entity(e) for r,e in master["bindings"].items()}
+            t=configure_cascade(hass,t,ref(old["id"]),master)
+            notes.append({"field":"cascade_authorization","before":old["name"],"after":"disabled"})
     allowed={x["entity_id"]:x["roles"] for x in candidates(hass)}
     seen=set();energy=set()
     for b in desired.get("telemetry",[]):

@@ -702,3 +702,33 @@ async def test_portable_full_topology_import_validates_and_recreates_identity(ha
         prepare(hass,t,content,{"entities":{"sensor.old_room":"sensor.missing"}},"revision")
     with pytest.raises(ValueError,match="unused_remapping"):
         prepare(hass,t,content,{"entities":{"sensor.unused":"sensor.new_room"}},"revision")
+
+
+async def test_native_cascade_master_commands_are_explicit_and_scoped(hass):
+    import pytest
+    from custom_components.hyundai_controller.source_inventory import apply
+    from custom_components.hyundai_controller.cascade_control import capabilities,execute
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    hass.states.async_set("select.test_cascade","Manual",{"options":["Manual","Auto"]})
+    hass.states.async_set("number.test_cascade_units","1",{"min":1,"max":8,"step":1})
+    t=apply(hass,empty_topology(),{"name":"PDC A","source_type":"heat_pump","cascade_group":"A","cascade_role":"leader","cascade_controller":{"reference":"Synthetic documented master","enabled":True,"bindings":{"strategy":"select.test_cascade","requested_units":"number.test_cascade_units"},"strategy_options":{"manual":"Manual","cascade":"Auto"}}})
+    leader=t["sources"][0]
+    assert capabilities(hass,t,leader)=={}
+    for i in range(3):t=apply(hass,t,{"name":f"PDC {i}","source_type":"heat_pump","cascade_group":"A"})
+    leader=t["sources"][0]
+    caps=capabilities(hass,t,leader)
+    assert caps["requested_units"]["maximum"]==4
+    calls=[]
+    async def set_option(call):
+        calls.append(call.data["option"])
+        hass.states.async_set("select.test_cascade",call.data["option"],{"options":["Manual","Auto"]})
+    hass.services.async_register("select","select_option",set_option)
+    with pytest.raises(ValueError,match="state_changed"):
+        await execute(hass,t,leader,"strategy","Auto","Wrong")
+    with pytest.raises(ValueError,match="invalid_range_or_step"):
+        await execute(hass,t,leader,"requested_units",5,1)
+    assert not calls
+    assert (await execute(hass,t,leader,"strategy","Auto","Manual"))["confirmed"]
+    assert calls==["Auto"]
+    with pytest.raises(ValueError,match="shared_control|shared_cascade_control"):
+        apply(hass,t,{"name":"Other","source_type":"heat_pump","control_enabled":True,"controls":{"mode":"select.test_cascade"}})
