@@ -7,7 +7,7 @@ from .topology_edit import edit_item
 from .topology import TopologyError
 
 EXTRA_ACTIONS = {"advanced_telemetry", "advanced_fuel", "advanced_cop",
-                 "advanced_hybrid", "advanced_circuit", "advanced_emitters", "advanced_terminal", "advanced_terminal_intervention"}
+                 "advanced_hybrid", "advanced_circuit", "advanced_emitters", "advanced_terminal", "advanced_terminal_intervention", "advanced_tariff_plan", "advanced_solar_plan"}
 
 
 def candidates(hass):
@@ -40,6 +40,23 @@ def candidates(hass):
 
 
 def apply(hass, topology, action, payload):
+    if action == "advanced_tariff_plan":
+        from ..tariff_scenarios import configure
+        from .source_settings import set_source_settings
+        sid=payload["id"];plan=payload["plan"]
+        source=next((s for s in topology["sources"] if s["id"]==sid),None)
+        if source is None or not isinstance(plan,dict):raise TopologyError("invalid_reference")
+        if plan.get("mode")=="fixed":
+            if set(plan)!={"mode","price","currency"}:raise TopologyError("invalid_tariff_plan")
+            data=configure(hass,topology,sid,{"mode":"fixed"})
+            fields={k:source.get(k,default) for k,default in (("fluid_type","unknown"),("density_kg_m3",None),("cp_j_kgk",None),("power_boundary_confirmed",False),("energy_boundary_confirmed",False))}
+            return set_source_settings(data,sid,**fields,tariff=plan["price"],currency=plan["currency"])
+        return configure(hass,topology,sid,plan)
+    if action == "advanced_solar_plan":
+        from ..solar_advice import configure
+        from ..tariff_scenarios import configure_export
+        data=configure(topology,payload["id"],payload.get("plan"))
+        return configure_export(data,payload["id"],payload["export_price"])
     if action == "advanced_terminal":
         from .universal_emitters import configure
         return configure(hass,topology,payload["id"],payload.get("terminal"))

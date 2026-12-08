@@ -43,8 +43,8 @@ def build(upstream):
     text = path.read_text()
     text = replace(text, "from .const import DOMAIN",
                    "from .const import DOMAIN\nfrom .embedded_entry import resolve_entry, runtime_entries, update_options", count=1)
-    text = replace(text, "from .balance_advice import recommendations", "from .balance_advice import recommendations\nfrom .universal_emitters import overview as emitter_overview", count=1)
-    text = replace(text, '"room_temperatures": rooms,\n                         "telemetry": telemetry,', '"room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms, journal.entries if journal else []),\n                         "telemetry": telemetry,', count=1)
+    text = replace(text, "from .balance_advice import recommendations", "from .balance_advice import recommendations\nfrom .universal_emitters import overview as emitter_overview\nfrom ..shared_energy import snapshot as shared_energy_snapshot", count=1)
+    text = replace(text, '"room_temperatures": rooms,\n                         "telemetry": telemetry,', '"room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms, journal.entries if journal else []),\n                         "hub_energy": shared_energy_snapshot(hass, entry, topology),\n                         "telemetry": telemetry,', count=1)
     text = replace(text, "hass.config_entries.async_get_entry(", "resolve_entry(hass, ")
     text = replace(text, "hass.config_entries.async_entries(DOMAIN)", "runtime_entries(hass)", count=1)
     text = replace(text, "hass.config_entries.async_update_entry(", "update_options(hass, ")
@@ -85,6 +85,10 @@ def build(upstream):
     text = path.read_text()
     text = replace(text, 'from .curve_gate import gate, coupled_zones', 'from .curve_gate import gate, coupled_zones, floor_compatible', count=1)
     text = replace(text, '        if balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":', '        if not floor_compatible(topology,zid) or balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":', count=1)
+    path.write_text(text)
+    path = TARGET / "source_settings.py"
+    text = path.read_text()
+    text = replace(text, "    if not power_boundary_confirmed:\n", "    if tariff is not None:\n        source.pop(\"hub_tariff\", None)\n    if not power_boundary_confirmed:\n", count=1)
     path.write_text(text)
     path = TARGET / "room_physics.py"
     text = path.read_text()
@@ -127,6 +131,7 @@ def build(upstream):
     text = replace(text, "  renderSetup(main) {", (ROOT / "tools/advanced_ui.js").read_text() + "\n  renderSetup(main) {", count=1)
     text = replace(text, "row.append(this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room));",
                    "row.append(this.emitterConfiguration(room,t,d),this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));", count=1)
+    text = replace(text, 'main.append(this.weeklyReport(entry),this.energyHistory(entry),this.fuelEconomics(entry),this.manualEnergy(entry),this.hybridCost(entry));', 'main.append(this.sharedEnergyPanel(entry),this.weeklyReport(entry),this.energyHistory(entry),this.fuelEconomics(entry),this.manualEnergy(entry),this.hybridCost(entry));', count=1)
     text = replace(text, 'if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry));', 'if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry),this.universalEmitterPanel(entry));', count=1)
     text = replace(text, "row.append(diagram);\n        for(const c of circuits){",
                    "row.append(diagram,this.advancedTelemetry('manifolds',m,t,d));\n        for(const c of circuits){", count=1)

@@ -917,3 +917,26 @@ def test_universal_emitter_balance_gates_and_reference_scenarios():
     assert reference_output("fan_coil",fc,20,{**a,"fan_state":("low",100,"sensor.f")}) is None
     assert reference_output("wall_radiant",{"area_m2":10,"coefficient_w_m2k":5},20,{"surface":(25,100,"sensor.surface")})["reference_w"]==250
     assert reference_output("floor_electric",{"rated_w":1000},20,{"electric_power":(300,100,"sensor.power")})["electric_w"]==300
+
+
+async def test_shared_tariff_configuration_is_bidirectional(hass):
+    from custom_components.hyundai_controller.source_inventory import apply
+    from custom_components.hyundai_controller.thermelyvo_engine.advanced_config import apply as advanced_apply
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    from custom_components.hyundai_controller.tariff_scenarios import current
+    from custom_components.hyundai_controller.thermelyvo_engine.source_settings import set_source_settings
+    hass.config.time_zone="Europe/Bucharest"
+    t=apply(hass,empty_topology(),{"name":"HP","source_type":"heat_pump","scenario_cop":3})
+    sid=t["sources"][0]["id"]
+    plan={"mode":"day_night","currency":"RON","day_start":"07:00","night_start":"23:00","day_price":1.2,"night_price":.6}
+    t=advanced_apply(hass,t,"advanced_tariff_plan",{"id":sid,"plan":plan})
+    assert t["sources"][0]["hub_tariff"]==plan
+    assert t["sources"][0]["tariff"] is None
+    t=advanced_apply(hass,t,"advanced_tariff_plan",{"id":sid,"plan":{"mode":"fixed","price":.9,"currency":"RON"}})
+    assert "hub_tariff" not in t["sources"][0] and current(hass,t["sources"][0])["price"]==.9
+    t=apply(hass,t,{"id":sid,"name":"HP","source_type":"heat_pump","tariff_plan":plan})
+    t=set_source_settings(t,sid,tariff=1.1,currency="RON")
+    assert "hub_tariff" not in t["sources"][0] and current(hass,t["sources"][0])["price"]==1.1
+    t=advanced_apply(hass,t,"advanced_solar_plan",{"id":sid,"plan":{"additional_w":500,"reserve_w":100,"min_soc":40},"export_price":{"price":.4,"currency":"RON"}})
+    assert t["sources"][0]["hub_solar_plan"]["min_soc"]==40
+    assert t["sources"][0]["hub_export_price"]["price"]==.4

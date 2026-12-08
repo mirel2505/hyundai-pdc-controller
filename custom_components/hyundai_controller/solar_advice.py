@@ -36,10 +36,11 @@ def assess(t,source,devices,rooms,economics,now):
     zones=set(source["zone_ids"])
     mids={m["id"]:m["zone_id"] for m in t["manifolds"]}
     loops=[c for c in t["circuits"] if mids.get(c["manifold_id"]) in zones]
-    ids={c.get("room_id") for c in loops}
+    from .thermelyvo_engine.universal_emitters import membership as terminal_membership
+    membership=terminal_membership(t)
+    ids={c.get("room_id") for c in loops}|{rid for rid,assigned in membership.items() if assigned&zones}
     if not ids or None in ids or ids&temperature_conflicts(t):return result("room_mapping_incomplete")
     # Refuse to silently exclude an unassigned heated room or coupled zone.
-    membership={r["id"]:{mids.get(c["manifold_id"]) for c in t["circuits"] if c.get("room_id")==r["id"]} for r in t["rooms"]}
     if any(finite(r.get("heating_target_c")) and not membership[r["id"]] for r in t["rooms"]):return result("room_mapping_incomplete")
     if any(not membership[i]<=zones for i in ids):return result("coupled_zone_unresolved")
     rows=[rooms.get(i,{}) for i in ids]

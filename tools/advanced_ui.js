@@ -49,6 +49,26 @@
     const box=this.node("details",undefined,"remove-confirm");
     box.append(this.node("summary",this.t("Costuri și randament · Expert","Costs and efficiency · Expert")));
     const num=x=>x.value===""?null:Number(x.value);
+    const plan=source.hub_tariff||{mode:"fixed"},tf=this.setupForm(box,this.t("Salvează tariful comun","Save shared tariff"),()=>this.setupAction("advanced_tariff_plan",{id:source.id,plan:mode.value==="fixed"?{mode:"fixed",price:num(fixed),currency:currency.value}:mode.value==="day_night"?{mode:"day_night",currency:currency.value,day_start:day.value,night_start:night.value,day_price:num(dayPrice),night_price:num(nightPrice)}:{mode:"dynamic",currency:currency.value,entity_id:entity.value}}));
+    const mode=this.setupField(tf.form,this.t("Tip tarif electric","Electric tariff type"),"select",plan.mode,[["fixed",this.t("Fix","Fixed")],["day_night",this.t("Zi/noapte","Day/night")],["dynamic",this.t("Dinamic","Dynamic")]]);
+    const currency=this.setupField(tf.form,this.t("Monedă","Currency"),"text",plan.currency||source.currency||"RON");
+    const fixed=this.setupField(tf.form,this.t("Tarif fix / kWh","Fixed tariff / kWh"),"number",source.tariff??"");fixed.step="any";fixed.min=0;
+    const day=this.setupField(tf.form,this.t("Început zi","Day starts"),"time",plan.day_start||"07:00");
+    const night=this.setupField(tf.form,this.t("Început noapte","Night starts"),"time",plan.night_start||"23:00");
+    const dayPrice=this.setupField(tf.form,this.t("Tarif zi / kWh","Day price / kWh"),"number",plan.day_price??"");dayPrice.step="any";dayPrice.min=0;
+    const nightPrice=this.setupField(tf.form,this.t("Tarif noapte / kWh","Night price / kWh"),"number",plan.night_price??"");nightPrice.step="any";nightPrice.min=0;
+    const candidates=[["",this.t("Selectează","Select")],...Object.values(this._hass.states||{}).filter(s=>s.entity_id?.startsWith("sensor.")&&["kWh","MWh"].includes((s.attributes?.unit_of_measurement||"").split("/")[1])).map(s=>[s.entity_id,s.attributes?.friendly_name||s.entity_id])];if(plan.entity_id&&!candidates.some(x=>x[0]===plan.entity_id))candidates.push([plan.entity_id,plan.entity_id]);
+    const entity=this.entityField(tf.form,this.t("Senzor tarif dinamic","Dynamic tariff sensor"),plan.entity_id||"",candidates);
+    const update=()=>{for(const [e,m] of [[fixed,"fixed"],[day,"day_night"],[night,"day_night"],[dayPrice,"day_night"],[nightPrice,"day_night"],[entity,"dynamic"]]){e.parentElement.hidden=mode.value!==m;e.required=mode.value===m&&e!==fixed;}};mode.addEventListener("change",update);update();tf.finish();
+    if(["heat_pump","electric"].includes(source.source_type)){
+      const p=source.hub_solar_plan||{},sale=source.hub_export_price||{};
+      const sf=this.setupForm(box,this.t("Salvează scenariul PV/baterie","Save PV/battery scenario"),()=>this.setupAction("advanced_solar_plan",{id:source.id,plan:watts.value===""?null:{additional_w:num(watts),reserve_w:num(reserve),min_soc:num(soc)},export_price:{price:num(exportPrice),currency:exportCurrency.value}}));
+      const watts=this.setupField(sf.form,this.t("Putere suplimentară W","Additional input W"),"number",p.additional_w??"");watts.step="any";watts.min=1;
+      const reserve=this.setupField(sf.form,this.t("Rezervă export W","Export reserve W"),"number",p.reserve_w??0);reserve.step="any";reserve.min=0;
+      const soc=this.setupField(sf.form,this.t("SOC minim %","Minimum SOC %"),"number",p.min_soc??0);soc.step="any";soc.min=0;soc.max=100;
+      const exportPrice=this.setupField(sf.form,this.t("Compensație export / kWh","Export compensation / kWh"),"number",sale.price??"");exportPrice.step="any";
+      const exportCurrency=this.setupField(sf.form,this.t("Monedă export","Export currency"),"text",sale.currency||plan.currency||source.currency||"RON");sf.finish();
+    }
     if(["heat_pump","electric"].includes(source.source_type)){
       const f=this.setupForm(box,this.t("Salvează COP de scenariu","Save scenario COP"),()=>this.setupAction("advanced_cop",{id:source.id,cop:num(cop)}));
       const cop=this.setupField(f.form,this.t("COP ipotetic (nu COP măsurat)","Scenario COP (not measured COP)"),"number",source.scenario_cop??"");cop.min=.1;cop.max=20;cop.step=.01;
@@ -85,4 +105,12 @@
     const threshold=this.setupField(f.form,this.t("Prag exterior declarat (°C)","Declared outdoor threshold (°C)"),"number",zone.declared_switch_c??"");threshold.min=-60;threshold.max=50;
     f.form.append(this.node("small",this.t("Doar analiză. Nu modifică pragurile AHS sau echipamentele.","Advisory only. Does not change AHS thresholds or equipment."),"muted"));
     f.finish();return box;
+  }
+
+  sharedEnergyPanel(entry){
+    const box=this.node("section",undefined,"card"),data=entry.hub_energy||{},econ=data.economics||{},fmt=(v,u="")=>Number.isFinite(v)?v.toFixed(3)+(u?" "+u:""):"—";
+    box.append(this.node("h2",this.t("Energie și tarife comune Termic Hub","Termic Hub shared energy and tariffs")));
+    for(const s of entry.topology.sources||[]){const d=this.node("details");d.append(this.node("summary",s.name));const rate=econ.tariffs?.[s.id],cost=econ.costs?.[s.id],solar=data.solar_advice?.[s.id];if(rate)d.append(this.node("p",this.t("Tarif actual: ","Current tariff: ")+fmt(rate.price,(rate.currency||"")+"/kWh")));if(cost)d.append(this.node("p",this.t("Cost util de scenariu: ","Scenario useful heat cost: ")+fmt(cost.amount,cost.currency+"/kWh")));for(const [k,row] of Object.entries(data.interval_costs?.[s.id]||{})){const label={daily:["Astăzi","Today"],weekly:["Săptămână","Week"],monthly:["Lună","Month"],annual:["An","Year"]}[k]||[k,k];d.append(this.node("p",this.t(...label)+": "+(row?Object.entries(row.costs||{}).map(([c,v])=>fmt(v,c)).join(", ")+" · "+fmt(row.priced_kwh,"kWh")+" / "+fmt(row.kwh,"kWh"):"—")));}if(solar)d.append(this.node("p",this.t("Scenariu PV: ","PV scenario: ")+(solar.status==="opportunity"?this.t("oportunitate consultativă","advisory opportunity"):this.t("condiții incomplete","conditions not met"))+" · "+fmt(solar.available_w,"W")));box.append(d);}
+    const grid=data.installation_summary?.grid,context=data.installation_summary?.energy_context;if(grid?.status==="measured")box.append(this.node("p",this.t("Import / export: ","Import / export: ")+fmt(grid.import_w,"W")+" / "+fmt(grid.export_w,"W")));if(context)box.append(this.node("p",this.t("Producție PV / SOC baterie: ","PV output / battery SOC: ")+fmt(context.pv_w,"W")+" / "+fmt(context.battery_soc,"%")));
+    box.append(this.node("small",this.t("Aceleași date ca în Surse de căldură. Costurile pe intervale observate nu sunt factură; scenariile nu comandă echipamente.","Same data as Heating sources. Observed interval costs are not a bill; scenarios do not control equipment."),"muted"));return box;
   }

@@ -194,24 +194,22 @@ def registry_entities(hass):
 
 
 def snapshot(hass, entry):
-    from . import cascade_control, auxiliary_control, solar_advice
+    from . import cascade_control, auxiliary_control
+    from .shared_energy import snapshot as shared_snapshot
     t = entry.options.get("topology", empty_topology())
-    devices=installation_devices.readings(hass,t)
-    installation_summary=installation_devices.summary(t,devices)
-    economics=tariff_scenarios.overview(hass,t,installation_summary)
+    shared=shared_snapshot(hass,entry,t)
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "floors":deepcopy(t["floors"]), "manifolds":deepcopy(t["manifolds"]),
             "legacy_primary":entry.owner.data.get("prefix") or None, "bindings":deepcopy(t.get("telemetry",[])),
-            "devices":devices,"installation_summary":installation_summary,"device_types":installation_devices.DEVICE_TYPES,
+            "device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
             "registry_devices":registry_devices(hass,t), "registry_entities":registry_entities(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
-            "economics":economics,"solar_advice":solar_advice.overview(hass,t,devices,economics),
             "cascade_controls":cascade_control.overview(hass,t),
             "auxiliary_controls":{d["id"]:auxiliary_control.capabilities(hass,t,d) for d in t.get("hub_devices",[])},
             "auxiliary_control_roles":auxiliary_control.ROLES,
-            **source_overview(hass,entry,t)}
+            **shared}
 
 
 def apply(hass, topology, payload):
