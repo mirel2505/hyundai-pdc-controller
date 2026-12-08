@@ -867,3 +867,21 @@ async def test_interval_tariffs_do_not_reprice_or_cross_schedule_boundaries(hass
     assert d["priced_kwh"]==pytest.approx(.1)
     assert d["costs"]["RON"]==pytest.approx(.12)
     assert d["coverage_of_observed"]==.5
+
+
+def test_source_cost_stream_isolated_when_meter_changes():
+    from datetime import timezone
+    from custom_components.hyundai_controller.auxiliary_history import source_counter_key,select_counter,update_counter,summary
+    records={}
+    a=source_counter_key("s","sensor.a","kWh",timezone.utc)
+    b=source_counter_key("s","sensor.b","kWh",timezone.utc)
+    def sample(e,ts,v):return {"entity_id":e,"unit":"kWh","stamp":ts,"value":v}
+    update_counter(records,a,sample("sensor.a",60,10),timezone.utc)
+    update_counter(records,a,sample("sensor.a",90,11),timezone.utc)
+    select_counter(records,"s",b)
+    update_counter(records,b,sample("sensor.b",120,50),timezone.utc)
+    assert summary(records,b,"1970-01-01")["today"] is None
+    assert summary(records,a,"1970-01-01")["today"]["kwh"]==1
+    select_counter(records,"s",a)
+    update_counter(records,a,sample("sensor.a",150,12),timezone.utc)
+    assert summary(records,a,"1970-01-01")["today"]["kwh"]==1

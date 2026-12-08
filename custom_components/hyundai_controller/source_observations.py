@@ -25,7 +25,7 @@ def signal(hass,topology,source,now):
         role={"heat_pump":"compressor","gas":"burner"}.get(source["source_type"])
         eid=next((x["entity_id"] for x in topology.get("telemetry",[]) if x["group"]=="sources" and x["owner_id"]==sid and x["role"]==role),None)
     state=hass.states.get(eid) if eid else None
-    if state is None: return eid,None,None
+    if state is None or state.state in ("unknown","unavailable"): return eid,None,None
     stamp=(getattr(state,"last_reported",None) or state.last_updated).timestamp()
     changed=state.last_changed.timestamp()
     if not 0<=now-stamp<=900: return eid,None,None
@@ -112,8 +112,11 @@ class SourceObservations:
                     sid=source["id"]
                     meter=next((b["entity_id"] for b in topo.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==sid and b["role"]=="electrical_energy"),None)
                     sample=auxiliary_history.counter_sample(self.hass,meter,now) if meter and counts[meter]==1 and source.get("energy_boundary_confirmed") is True else None
-                    rate=tariff_scenarios.interval_rate(self.hass,source,sample["stamp"]) if sample else None
-                    auxiliary_history.update_counter(self.source_costs,sid,sample,tz,rate)
+                    key=auxiliary_history.source_counter_key(sid,meter,sample["unit"],tz) if sample else None
+                    auxiliary_history.select_counter(self.source_costs,sid,key)
+                    if key:
+                        rate=tariff_scenarios.interval_rate(self.hass,source,sample["stamp"])
+                        auxiliary_history.update_counter(self.source_costs,key,sample,tz,rate)
                 for device in topo.get("hub_devices",[]):
                     if device["kind"] not in ("heater_stage","dhw_tank","circulator","actuator","mixing_valve","three_way_valve"):continue
                     identifier=device["id"];bindings=device["bindings"]
@@ -156,7 +159,10 @@ class SourceObservations:
         for s in topology["sources"]:
             meter=next((b["entity_id"] for b in topology.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==s["id"] and b["role"]=="electrical_energy"),None)
             if meter and counts[meter]==1 and s.get("energy_boundary_confirmed") is True:
-                out[s["id"]]=auxiliary_history.periods(self.source_costs,s["id"],dt_util.now().date())
+                state=self.hass.states.get(meter);tz=dt_util.get_time_zone(self.hass.config.time_zone)
+                if state is not None and tz:
+                    key=auxiliary_history.source_counter_key(s["id"],meter,state.attributes.get("unit_of_measurement"),tz)
+                    out[s["id"]]=auxiliary_history.periods(self.source_costs,key,dt_util.now().date())
         return out
 
     def overview(self,topology):

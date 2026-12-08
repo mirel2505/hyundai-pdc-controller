@@ -75,3 +75,14 @@ def archive_activity(records,key,day,row):
     days=records.setdefault(key,{})
     days[row["day"]]={k:row.get(k) for k in ("entity_id","observed_seconds","on_seconds","observed_starts")}
     for d in sorted(days)[:-366]:days.pop(d,None)
+
+
+def source_counter_key(sid,meter,unit,tz):
+    from hashlib import sha256
+    from json import dumps
+    return sid+":"+sha256(dumps([meter,unit,str(tz)],separators=(",",":")).encode()).hexdigest()
+
+def select_counter(records,sid,key):
+    # Old streams remain stored but are not attributed to the newly selected meter.
+    for existing,row in records.items():
+        if existing.startswith(sid+":") and existing!=key:row["previous"]=None

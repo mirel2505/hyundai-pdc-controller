@@ -935,11 +935,30 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const roles={};for(const role of Object.keys(inv.device_units||{})){
       const matches=Object.values(this._hass.states).filter(s=>role==="activity"?s.entity_id?.startsWith("binary_sensor."):role==="priority_status"?["sensor","binary_sensor"].includes(s.entity_id?.split(".")[0]):s.entity_id?.startsWith("sensor.")&&inv.device_units[role].includes(s.attributes.unit_of_measurement)).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);const old=device?.bindings?.[role];if(old&&!matches.some(x=>x[0]===old))matches.push([old,old]);roles[role]=field("role_"+role,this.deviceRoleLabel(role),"select",old||"",[["","Neasociat"],...matches]);
     }
-    const controller=field("controller","Controler documentat (JSON opțional)","text",device?.controller?JSON.stringify(device.controller):"");const help=document.createElement("small");help.textContent='Exemplu: {"reference":"manual","enabled":false,"bindings":{"mode":"select.controler"},"options":{"mode":["Auto"]},"limits":{}}. Pentru number: limits conține minimum, maximum, unit. Fără relee directe.';form.append(help);
-    const update=()=>{controller.parentElement.hidden=help.hidden=!inv.auxiliary_control_roles?.[kind.value];nominal.parentElement.hidden=kind.value!=="heater_stage";for(const [role,e] of Object.entries(roles))e.parentElement.hidden=!(inv.device_types[kind.value]||[]).includes(role);};kind.onchange=update;update();
+    const master=device?.controller||{},controlRoles=inv.auxiliary_control_roles||{};
+    const reference=field("controller_reference","Documentație controler auxiliar","text",master.reference||"");
+    const enabled=field("controller_enabled","Autorizează comenzi explicite","checkbox","");enabled.checked=master.enabled===true;
+    const controlFields={},labels={target:"Țintă controler",priority:"Prioritate ACM",speed_request:"Cerere turație",mode:"Mod controler"};
+    for(const [role,domain] of Object.entries(Object.assign({},...Object.values(controlRoles)))){
+      const choices=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith(domain+".")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
+      const old=master.bindings?.[role];if(old&&!choices.some(x=>x[0]===old))choices.push([old,old]);
+      const eid=field("controller_"+role,labels[role],"select",old||"",[["","Neasociat"],...choices]);
+      const row={eid,domain};if(domain==="select"){
+        row.options=field("controller_options_"+role,"Opțiuni autorizate · "+labels[role],"text",(master.options?.[role]||[]).join(" | "));
+        row.options.placeholder="Auto | Manual";
+      }else{
+        row.minimum=field("controller_min_"+role,"Minim documentat · "+labels[role],"number",master.limits?.[role]?.minimum);row.minimum.step="any";
+        row.maximum=field("controller_max_"+role,"Maxim documentat · "+labels[role],"number",master.limits?.[role]?.maximum);row.maximum.step="any";
+        row.unit=field("controller_unit_"+role,"Unitate · "+labels[role],"select",master.limits?.[role]?.unit||"",[["","Selectează"],...(role==="speed_request"?["%"]:["°C","°F","K"]).map(u=>[u,u])]);
+      }
+      controlFields[role]=row;
+    }
+    const help=document.createElement("small");help.textContent="Mapează numai cererile controlerului documentat. Opțiunile se separă cu |. Limitele trebuie confirmate din manual. Fără relee directe.";form.append(help);
+    const update=()=>{const available=controlRoles[kind.value]||{};reference.parentElement.hidden=enabled.parentElement.hidden=help.hidden=!Object.keys(available).length;nominal.parentElement.hidden=kind.value!=="heater_stage";for(const [role,e] of Object.entries(roles))e.parentElement.hidden=!(inv.device_types[kind.value]||[]).includes(role);for(const [role,row] of Object.entries(controlFields)){row.eid.parentElement.hidden=!available[role];for(const k of ["options","minimum","maximum","unit"])if(row[k]){row[k].parentElement.hidden=!available[role]||!row.eid.value;row[k].required=!row[k].parentElement.hidden;}}};kind.onchange=()=>{enabled.checked=false;update();};for(const row of Object.values(controlFields))row.eid.onchange=()=>{enabled.checked=false;update();};update();
+    const controllerPayload=()=>{const bindings={},options={},limits={};for(const [role,row] of Object.entries(controlFields)){if(!controlRoles[kind.value]?.[role]||!row.eid.value)continue;bindings[role]=row.eid.value;if(row.domain==="select")options[role]=row.options.value.split("|").map(x=>x.trim()).filter(Boolean);else limits[role]={minimum:Number(row.minimum.value),maximum:Number(row.maximum.value),unit:row.unit.value};}return Object.keys(bindings).length?{reference:reference.value,enabled:enabled.checked,bindings,options,limits}:null;};
     const submit=document.createElement("button");submit.type="submit";submit.textContent="Salvează componenta";form.append(submit);root.append(form);
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anulează";cancel.onclick=()=>root.replaceChildren();root.append(cancel);
-    form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||submit.disabled)return;submit.disabled=true;try{await this.saveInstallationDevice({id:device?.id||null,kind:kind.value,name:fields.name.value,source_id:fields.source_id.value||null,zone_id:fields.zone_id.value||null,room_id:fields.room_id.value||null,nominal_kw:kind.value==="heater_stage"&&nominal.value!==""?Number(nominal.value):null,controller:controller.parentElement.hidden||!controller.value.trim()?null:JSON.parse(controller.value),bindings:Object.fromEntries((inv.device_types[kind.value]||[]).map(r=>[r,roles[r].value||null]))});}catch(err){this.$("#source-catalog-note").textContent=err.message||"Configurare invalidă";}finally{submit.disabled=false;}};
+    form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||submit.disabled)return;submit.disabled=true;try{await this.saveInstallationDevice({id:device?.id||null,kind:kind.value,name:fields.name.value,source_id:fields.source_id.value||null,zone_id:fields.zone_id.value||null,room_id:fields.room_id.value||null,nominal_kw:kind.value==="heater_stage"&&nominal.value!==""?Number(nominal.value):null,controller:controllerPayload(),bindings:Object.fromEntries((inv.device_types[kind.value]||[]).map(r=>[r,roles[r].value||null]))});}catch(err){this.$("#source-catalog-note").textContent=err.message||"Configurare invalidă";}finally{submit.disabled=false;}};
   }
   editInventorySource(source=null,legacy=null){
     if(!this.sourceInventory)return;
