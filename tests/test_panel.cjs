@@ -119,3 +119,14 @@ test("every Midea catalog item has an English title and group, without changing 
   assert.equal(panel.catalogTitle(catalog.find(x=>x.key==="water_outlet_temperature")),"Heat pump water outlet temperature (supply)");
   panel.uiLanguage="ro";assert.equal(panel.catalogTitle(catalog[0]),catalog[0].title);
 });
+
+
+test("legacy learning labels use selected language and leave unknown native text intact",()=>{
+  const panel=Object.create(HyundaiPanel.prototype);
+  panel.uiLanguage="en";
+  for(const [ro,en] of [["Analiza surselor de căldură","Heating source analysis"],["Învățarea este în pauză; istoricul este păstrat.","Learning is paused; history is retained."],["Date lipsă sau respinse per indicator","Missing or rejected data by metric"],["Așteptăm date.","Waiting for data."]]){
+    assert.equal(panel.uiText(ro),en);
+    panel.uiLanguage="ro";assert.equal(panel.uiText(ro),ro);panel.uiLanguage="en";
+  }
+  assert.equal(panel.uiText("sensor.native_device"),"sensor.native_device");
+});
