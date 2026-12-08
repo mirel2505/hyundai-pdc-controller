@@ -5,7 +5,7 @@ from statistics import mean
 from homeassistant.util import dt as dt_util
 from .curve_gate import coupled_zones
 from .sensor_quality import quality_flags
-from .temperature import temperature_c,comfort_tolerance
+from .temperature import temperature_c,comfort_bounds,error_within
 from .topology import temperature_conflicts
 
 KEY="hub_terminal"
@@ -129,17 +129,17 @@ def analyze(t,series,now,since,mode="heating",journal=()):
         # The 24-hour gate checks every aligned sample of every hour, not a daily mean.
         hours=[_room_window(rooms,series,a,a+3600,mode) for a in range(end-DAY,end,3600)]
         if any(h is None for h in hours):row["status"]="insufficient_data";continue
-        balanced=all(all(abs(e)<=comfort_tolerance(r)+1e-9 for e in h["residual"][r["id"]]) for h in hours for r in rooms)
+        balanced=all(all(abs(e)<=.3+1e-9 for e in h["residual"][r["id"]]) for h in hours for r in rooms)
         row["coverage"]=min(h["coverage"] for h in hours);row["balance_hours"]=24 if balanced else 0
         row["mean_error_c"]=mean(e for h in hours for e in h["errors"][rid])
         if balanced:
-            if all(all(abs(e)<=comfort_tolerance(r)+1e-9 for e in h["errors"][r["id"]]) for h in hours for r in rooms):
+            if all(all(error_within(e,comfort_bounds(r)) for e in h["errors"][r["id"]]) for h in hours for r in rooms):
                 row["status"]="near_targets";continue
             # Cooling never receives a supply-direction recommendation here;
             # condensation and terminal-specific limits require separate review.
             if mode=="cooling":row["status"]="review_cooling_and_condensation";continue
-            cold=all(all(e < -comfort_tolerance(r) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
-            warm=all(all(e > comfort_tolerance(r) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
+            cold=all(all(e < min(-.3,comfort_bounds(r)[0]) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
+            warm=all(all(e > max(.3,comfort_bounds(r)[1]) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
             comparable=all(h["outdoor_c"]<min(r["heating_target_c"] for r in rooms)-3 for h in hours)
             hydronic=all(set(r.get("hub_emitters",[]) or ["floor_water"])<={"floor_water","radiator","fan_coil","wall_radiant","ceiling_radiant"} for r in rooms)
             sources=[s for s in t["sources"] if set(s.get("zone_ids",[]))&group]
@@ -154,7 +154,7 @@ def analyze(t,series,now,since,mode="heating",journal=()):
         row["coverage"]=min(d["coverage"] for d in days)
         if abs(days[0]["outdoor_c"]-days[1]["outdoor_c"])>2:row["status"]="weather_not_comparable";continue
         residual=[mean(d["residual"][rid]) for d in days];row["relative_error_c"]=residual
-        tol=comfort_tolerance(room)
+        tol=.3
         def persistent(sign):return all(sum(sign*e>tol for e in d["residual"][rid])/len(d["residual"][rid])>=.9 for d in days)
         if mode=="cooling":row["status"]="review_cooling_and_condensation";continue
         if persistent(-1) or persistent(1):
