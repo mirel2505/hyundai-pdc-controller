@@ -6,3 +6,5 @@
 - Echilibrarea și confortul validează și abaterile din citirile de minut; recomandarea de tur cere urmărirea țintei în cel puțin 80% din citirile comparabile și confirmarea curentă. Vechiul model nu mai poate recomanda singur creșterea turului.
 - Compararea intervențiilor verifică sursa și acoperirea senzorilor. Energie estimată din minutele măsurate în fereastra ultimelor 24 de ore calendaristice, inclusiv ora în curs; acoperirea vizibilă.
 - Fără schimbări ale instalației, fără control automat. Asocierea circuitelor rămâne manuală. Modelul fizic C/R și importul retrospectiv nu sunt incluse.
+
+Validare pe codul de dezvoltare: 56 teste Python și 12 teste JavaScript trecute. Publicarea este condiționată de testele Python, JavaScript și interfață mobilă ale commitului de release.
