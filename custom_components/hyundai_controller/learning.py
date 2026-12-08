@@ -35,9 +35,9 @@ class LearningSensor(SensorEntity):
         self.ready = False
         self.restoring = False
         self.errors = {}
-        self.enabled = entry.options.get("learning", True)
-        self._attr_native_value = "Inițializare" if self.enabled else "Pauză"
-        self._attr_extra_state_attributes = {"learning_enabled":self.enabled}
+        self._learning_enabled = entry.options.get("learning", True)
+        self._attr_native_value = "Inițializare" if self._learning_enabled else "Pauză"
+        self._attr_extra_state_attributes = {"learning_enabled":self._learning_enabled}
 
     def eid(self, domain, suffix):
         return f"{domain}.{self.prefix}_{suffix}"
@@ -62,7 +62,7 @@ class LearningSensor(SensorEntity):
             self.async_on_remove(async_track_state_change_event(self.hass, transitions, self.transition))
         except Exception as error:
             self.failure("events",error)
-        if self.ready and self.enabled:
+        if self.ready and self._learning_enabled:
             self.update_model(False)
 
     def failure(self, stage, error):
@@ -77,7 +77,7 @@ class LearningSensor(SensorEntity):
         self._attr_extra_state_attributes["learning_errors"]=dict(self.errors)
 
     async def restore_models(self):
-        if self.ready or self.restoring or not self.enabled:
+        if self.ready or self.restoring or not self._learning_enabled:
             return
         self.restoring=True
         try:
@@ -100,7 +100,7 @@ class LearningSensor(SensorEntity):
             self.restoring=False
 
     async def async_will_remove_from_hass(self):
-        if self.ready and self.enabled and not (set(self.errors)-{"events","storage_save"}):
+        if self.ready and self._learning_enabled and not (set(self.errors)-{"events","storage_save"}):
             try:
                 await self.store.async_save(self.snapshot())
             except Exception:
@@ -109,12 +109,12 @@ class LearningSensor(SensorEntity):
 
     @callback
     def transition(self, event):
-        if self.ready and self.enabled:
+        if self.ready and self._learning_enabled:
             self.update_model(False)
             self.async_write_ha_state()
 
     async def tick(self, now):
-        if not self.enabled:
+        if not self._learning_enabled:
             return
         if not self.ready:
             await self.restore_models()

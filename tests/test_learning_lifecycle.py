@@ -11,6 +11,9 @@ import sys
 ROOT=Path(__file__).parents[1]/"custom_components/hyundai_controller"
 
 class Sensor:
+    # Match the read-only property of Home Assistant Entity, inherited by SensorEntity.
+    @property
+    def enabled(self): return True
     async def async_added_to_hass(self): pass
     async def async_will_remove_from_hass(self): pass
     def async_on_remove(self,fn): pass
@@ -139,3 +142,14 @@ class LifecycleTests(IsolatedAsyncioTestCase):
         self.assertIn("legacy",e.errors)
         self.assertEqual(e.observations.current["samples"],1)
         self.assertEqual(e.writes,1)
+
+    async def test_learning_preference_does_not_override_registry_enabled(self):
+        for enabled in (True,False):
+            e=self.engine(enabled)
+            self.assertTrue(e.enabled)
+            self.assertEqual(e._learning_enabled,enabled)
+            with self.assertRaises(AttributeError):
+                e.enabled=False
+            await e.async_added_to_hass()
+            self.assertEqual(e._attr_extra_state_attributes["learning_enabled"],enabled)
+
