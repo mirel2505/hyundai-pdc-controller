@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, test/termic-hub-universal-lot1]
+    branches: [development/termic-hub-universal, test/termic-hub-universal-lot2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,9 +72,9 @@ jobs:
       - run: ln -s ../.upstream-thermelyvo/custom_components/irpat_efficiency custom_components/irpat_efficiency
       - run: python -m pytest tests_ha -v -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -o pythonpath=.
 
-  publish-lot1-beta:
+  publish-lot2-beta:
     # Explicit test branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/test/termic-hub-universal-lot1' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/test/termic-hub-universal-lot2' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
@@ -90,27 +90,28 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.0-beta.1
+          tag=v0.7.0-beta.2
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.0-beta.1.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.0-beta.2.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.0-beta.1"
+              assert m["version"]=="0.7.0-beta.2"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — Lotul 1 (beta)
+          ## Termic Hub Universal — Lotul 2 (beta)
           Versiune de test, nu versiune stabilă. CI candidate și Home Assistant Core trebuie să fie verzi.
-          - Configurator universal, asociere dispozitive și entități offline.
-          - Migrare AHS explicită: sursă, camere și circuite cu destinație confirmată; istoricul original rămâne separat.
-          - Backup integral de topologie cu remapare, arhivare și generație nouă; autorizațiile importate sunt dezactivate.
-          - Controler principal cascadă compatibil: comenzi explicite, limite native, confirmare/readback; fără secvențiere autonomă.
-          - Etapele 5–12 nu sunt declarate finalizate.
+          - Include lotul 1 validat: configurator, migrare, backup integral și controler cascadă.
+          - Trepte electrice cu semnal fizic, istoric activitate, energie măsurată și costuri acoperite.
+          - ACM și controlere auxiliare: comenzi explicite și limite documentate, fără relee directe.
+          - Scenarii fotovoltaice condiționate de confort, export măsurat și protecția bateriei; fără comenzi autonome.
+          - Costuri pe intervale observate, tarife fixe/zi-noapte/dinamice; acoperirea și lipsurile sunt afișate. Nu constituie factură.
+          - Optimizarea predictivă și modelele calibrate de stocare termică depind de etapa 9. Etapele 9–12 nu sunt finalizate.
           ### Instalare de test
           Fă backup complet HA. Folosește ZIP-ul de mai jos (include motorul Thermoreglare offline), actualizează componenta în loc și repornește HA. Nu șterge integrarea sau istoricul vechi. Verifică migrarea și comenzile pe echipamentele reale. Pentru revenire folosește backup-ul complet HA și v0.6.1.
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.0-beta.1 — Lotul 1" --notes-file release-notes.md --prerelease --latest=false
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.0-beta.2 — Lotul 2" --notes-file release-notes.md --prerelease --latest=false
