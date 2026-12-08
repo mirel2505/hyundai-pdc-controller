@@ -72,6 +72,27 @@ function learningOverview(health, now=Date.now()/1000){
 
 // Only the native advisory API is available to the nested component.
 // HA remains the authority for authentication and authorization.
+const TERMIC_HUB_THEME = "\n/* Termic Hub / AHS Control shared visual identity. Presentation only. */\n:host{\n  --primary-background-color:#0a242d;--primary-text-color:#eff7f4;\n  --secondary-text-color:#a9bfc4;--card-background-color:#15333d;\n  --secondary-background-color:#24434d;--divider-color:#42636d;\n  --primary-color:#fac381;--text-primary-color:#09232c;\n  --ir-violet:#fac381;--ir-accent:#fac381;--ir-edge:#42636d;--ir-surface:#15333d;\n  --ir-warm:#fac381;--ir-cold:#90d3fa;--ir-good:#88d3ae;\n  --success-color:#88d3ae;--error-color:#f3a979;\n  background:transparent;color:#eff7f4;font-family:var(--paper-font-body1_-_font-family,system-ui);\n  font-size:14px;line-height:1.45;display:block;min-width:0;color-scheme:dark;\n}\nmain{background:none;min-height:0;padding:0 0 16px;max-width:100%;box-sizing:border-box}\nheader{padding:0 6px;gap:8px;margin:6px 0 12px;flex-wrap:wrap}\n.brand h1{font-size:clamp(16px,4.6vw,22px);font-weight:700;letter-spacing:-.3px}\n.brand .line-icon,.line-icon{color:#fac381}\nh2,.hero-heading h2{font-size:1.08rem;font-weight:650;line-height:1.3}\nh3{font-size:1rem;font-weight:650;color:#fac381}\n.card,.setup-item,.room-tile,.comfort-metric,.energy-chart{\n  background:radial-gradient(ellipse at 15% 0,#294b55,#102e39 75%);\n  border:1px solid #42636d;border-radius:16px;box-shadow:inset 0 1px 0 #ffffff09,0 6px 16px #0002;\n  min-width:0;box-sizing:border-box;backdrop-filter:none;\n}\n.card{padding:12px;margin-bottom:10px}\n.grid>.card{margin:0}.metric{padding:9px}\n.grid,.comfort-grid,.room-grid{gap:8px}\n.metric strong,.comfort-metric strong,.room-tile .temperature strong{font-variant-numeric:tabular-nums;color:#eff7f4}\n.comfort-metric{padding:9px;border-color:#43636d}\n.comfort-metric .metric-title .line-icon{color:var(--tone,#fac381)}\n.balance-hero{border-top:2px solid #fac381}\n.advice-card{border-left:3px solid #fac381}\n.room-tile{padding:0;border-inline-start:3px solid var(--tone,#fac381)}\n.room-tile .room-detail>summary{padding:10px;min-height:52px}\n.room-tile .room>.line-icon{color:var(--tone,#fac381)}\n.room-tile .room-detail[open]>summary{border-color:#42636d}\n.status-within{color:#88d3ae}.status-warm{color:#fac381}.status-cold{color:#90d3fa}\nbutton,a.action{box-sizing:border-box;min-height:44px;border-radius:10px;border:1px solid #69848c;\n  background:linear-gradient(135deg,#3b5961,#1d3b45);color:#eff7f4;font-family:inherit;font-weight:600;white-space:normal;overflow-wrap:anywhere}\nbutton:hover,a.action:hover{filter:brightness(1.09)}\nbutton:disabled{opacity:.52}\nbutton:focus-visible,a.action:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #fac381;outline-offset:2px}\n.setup-form button[type=submit],.journal form button[type=submit],header>button,.setup-launch{\n  background:linear-gradient(180deg,#ffd59a,#efac5d);color:#09232c;border-color:#fac381;font-weight:650\n}\n.dashboard-nav{background:transparent;border:0;border-bottom:1px solid #41616a;border-radius:0;padding:0;gap:3px;margin:10px 0 14px}\n.dashboard-nav button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;color:#a9bfc4;padding:8px 3px;box-shadow:none}\n.dashboard-nav button[aria-current=page]{background:none;box-shadow:none;border-bottom:3px solid #fac381;color:#fac381;font-weight:700}\n.dashboard-nav button[aria-current=page] .line-icon{color:#fac381}\n.dashboard-toggles>.mode{background:#0d2933;border:1px solid #42636d;border-radius:12px;padding:4px;gap:4px}\n.dashboard-toggles .mode button{background:transparent;color:#a9bfc4;border:1px solid transparent;border-radius:9px}\n.dashboard-toggles .mode button[aria-pressed=true],.mode button[aria-pressed=true]{\n  background:#36515a;color:#fac381;border:1px solid #fac381;box-shadow:none\n}\n.thermal-mode button[aria-pressed=true]:last-child{color:#90d3fa;border-color:#90d3fa;background:#234b5e;box-shadow:none}\n.setup{max-width:900px;margin:8px auto}\n.setup-nav{gap:7px;margin:10px 0 12px}\n.setup-nav button{background:radial-gradient(ellipse at 15% 0,#294b55,#102e39 75%);border:1px solid #43636d;border-radius:14px;min-height:64px;flex-direction:column;gap:5px;padding:8px 4px;font-size:.81rem;white-space:normal}\n.setup-nav .line-icon{width:24px;height:24px;color:#fac381}\n.setup-nav button[aria-current=step]{border:2px solid #fac381;background:#36515a;color:#fac381}\n.setup-nav button[data-complete=true]::after{color:#88d3ae}\n.setup-item{padding:10px;margin:8px 0}\n.setup-item>summary,.remove-confirm summary,.help-topic summary{color:#fac381;font-weight:650;overflow-wrap:anywhere;min-height:34px}\n.remove-confirm{padding:4px 8px;border:1px solid #42636d;border-radius:10px;background:#102e39}\n.setup-form,.journal form{gap:9px;min-width:0}\n.setup-form label,.journal label{font-size:.88rem;color:#eff7f4}\n.setup-form input:not([type=checkbox]),.setup-form select,.setup-form textarea,.journal input:not([type=checkbox]),.journal select,.journal textarea,.help-search,.history select{\n  color:#eff7f4;background:#15333d;border:1px solid #42636d;border-radius:9px;min-height:44px;max-width:100%;box-sizing:border-box\n}\nselect option{background:#15333d;color:#eff7f4}input[type=checkbox]{accent-color:#fac381}\n.setup .secondary,.setup .entity-search-toggle,.setup .entity-result{background:#24434d;color:#eff7f4;border:1px solid #42636d}\n.setup .entity-result[aria-pressed=true]{border-color:#fac381;color:#fac381;background:#36515a}\n.energy-chart-track{background:#42636d}.energy-chart-bar{background:#fac381}\n.temperature-plot svg{color:#a9bfc4}.history{background:#24434d}\n.help-links a,a:not(.action){color:#fac381}\n.muted,small,.page-intro,.installation-title,.version-label{color:#a9bfc4}\n@media(max-width:600px){main{padding:0 0 16px}.card{padding:10px}.grid,.comfort-grid,.room-grid{gap:6px}.setup-item{padding:8px}.dashboard-nav button{font-size:.72rem}.dashboard-toggles .mode button{font-size:.76rem;white-space:normal}.setup .inline-form{grid-template-columns:minmax(0,1fr) auto}.setup-nav{gap:5px}.setup-nav button{min-height:60px}}\n@media(max-width:340px){.dashboard-nav button{font-size:.68rem}.comfort-metric{padding:6px}.comfort-metric strong{font-size:1.1rem}.setup .inline-form{grid-template-columns:minmax(0,1fr)}.setup .inline-form button{max-width:none}}\n";
+function applyTermicHubTheme(child){
+  const root=child.shadowRoot;
+  if(!root)throw Error("Interfața ThermelYVO nu are rădăcină nativă.");
+  // Constructable sheets survive every upstream render without changing its DOM.
+  if(typeof CSSStyleSheet==="function"&&"adoptedStyleSheets" in root){
+    try{
+      const sheet=new CSSStyleSheet();sheet.replaceSync(TERMIC_HUB_THEME);
+      root.adoptedStyleSheets=[...root.adoptedStyleSheets,sheet];
+      return ()=>{root.adoptedStyleSheets=root.adoptedStyleSheets.filter(s=>s!==sheet);};
+    }catch(_error){/* fallback for older WebViews */}
+  }
+  const install=()=>{
+    if(root.querySelector("style[data-termic-hub-theme]"))return;
+    const style=document.createElement("style");style.dataset.termicHubTheme="";style.textContent=TERMIC_HUB_THEME;root.append(style);
+  };
+  install();
+  const observer=new MutationObserver(install);observer.observe(root,{childList:true});
+  return ()=>{observer.disconnect();root.querySelector("style[data-termic-hub-theme]")?.remove();};
+}
+
 const THERMELYVO_COMMANDS=new Set("configuration configuration_action overview journal_append profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy room_chart hybrid_cost local_alerts intervention_add configuration_backup weekly_report intelligence".split(" "));
 function thermelyvoProvider(info){
   if(!info||!["legacy","embedded"].includes(info.mode))return null;
@@ -701,6 +722,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   async openThermelyvo(){
     const token=(this.thermelyvoToken||0)+1;this.thermelyvoToken=token;
     const mount=this.$("#thermelyvo-mount"),status=this.$("#thermelyvo-status");
+    this.thermelyvoThemeCleanup?.();this.thermelyvoThemeCleanup=null;
     mount.replaceChildren();this.thermelyvoChild=null;this.thermelyvoCurrent=null;
     const show=(message,action,label)=>{
       status.replaceChildren();status.textContent=message;
@@ -737,6 +759,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const child=document.createElement(provider.tag);
       child.hass=thermelyvoHass(this._hass,provider);
       this.thermelyvoCurrent=provider;this.thermelyvoChild=child;mount.append(child);
+      this.thermelyvoThemeCleanup=applyTermicHubTheme(child);
       status.textContent="";
     }catch(e){
       if(this.thermelyvoToken===token&&this.page==="thermelyvo")show("ThermelYVO indisponibil: "+(e.message||"eroare")+". Sursele de căldură rămân accesibile.",()=>this.openThermelyvo());
@@ -747,6 +770,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(!force&&child&&(child.setupBusy||child.journalSaving))return false;
     if(!force&&child?.confirmDiscard&&!child.confirmDiscard())return false;
     this.thermelyvoToken=(this.thermelyvoToken||0)+1;
+    this.thermelyvoThemeCleanup?.();this.thermelyvoThemeCleanup=null;
     this.thermelyvoChild=null;this.thermelyvoCurrent=null;
     this.$("#thermelyvo-mount").replaceChildren();
     return true;

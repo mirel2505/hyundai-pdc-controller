@@ -41,6 +41,16 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await root.locator("iframe").count(),0);
     assert.equal(await root.locator("#home").isVisible(),false);
     assert.equal(await root.locator("irpat-efficiency-panel").getByText("21.5 °C",{exact:true}).isVisible(),true);
+    const themed=async tag=>root.locator(tag).evaluate(el=>{
+      const css=getComputedStyle(el),card=el.shadowRoot.querySelector(".card"),nav=el.shadowRoot.querySelector(".dashboard-nav");
+      return {accent:css.getPropertyValue("--ir-accent").trim(),surface:css.getPropertyValue("--card-background-color").trim(),cardRadius:card?getComputedStyle(card).borderRadius:null,nav:nav?getComputedStyle(nav).borderBottomColor:null,overflow:el.scrollWidth>el.clientWidth+1};
+    });
+    const checkTheme=async tag=>{
+      const s=await themed(tag);
+      assert.equal(s.accent,"#fac381");assert.equal(s.surface,"#15333d");
+      assert.equal(s.cardRadius,"16px");assert.equal(s.overflow,false);
+    };
+    await checkTheme("irpat-efficiency-panel");
     await page.screenshot({path:"termic-hub-legacy.png",fullPage:true});
     const guard=await page.evaluate(async()=>{
       const child=document.querySelector("hyundai-pdc-panel-v0600").thermelyvoChild;
@@ -51,7 +61,27 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.evaluate(()=>window.provider="embedded");
     await root.locator('nav[aria-label="Secțiuni"] [data-page="thermelyvo"]').click();
     await root.locator("termic-hub-thermelyvo-panel").getByRole("heading",{name:"Casa test",exact:true}).waitFor();
+    await checkTheme("termic-hub-thermelyvo-panel");
     await page.screenshot({path:"termic-hub-embedded.png",fullPage:true});
+    const child=root.locator("termic-hub-thermelyvo-panel");
+    const nav=child.locator(".dashboard-nav button");
+    for(let i=0;i<await nav.count();i++){
+      await nav.nth(i).click();
+      const colors=await themed("termic-hub-thermelyvo-panel");
+      assert.equal(colors.accent,"#fac381");
+      assert.equal(colors.overflow,false);
+    }
+    await nav.first().click();
+    await child.locator(".setup-launch").click();
+    await child.locator(".setup-nav").waitFor();
+    assert.equal(await child.locator(".setup-nav button").first().evaluate(el=>getComputedStyle(el).borderRadius),"14px");
+    await page.screenshot({path:"termic-hub-configuration.png",fullPage:true});
+    // Test smaller Android viewport and desktop, including repeated renders.
+    for(const width of [320,1024]){
+      await page.setViewportSize({width,height:850});
+      assert.equal((await themed("termic-hub-thermelyvo-panel")).overflow,false);
+    }
+    await page.setViewportSize({width:393,height:852});
     assert.ok((await page.evaluate(()=>window.calls)).includes("hyundai_controller_thermelyvo/overview"));
     await root.locator('nav[aria-label="Secțiuni"] [data-page="home"]').click();
     await page.evaluate(()=>window.provider="missing");

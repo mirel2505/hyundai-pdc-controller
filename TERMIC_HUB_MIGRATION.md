@@ -30,3 +30,6 @@ Test de migrare pe HA Core cu integrarea RC5 reală, încărcată doar în mediu
 
 ## Checkpoint verificat 2026-12-08
 CI 48052868664: ambele joburi success, 575 teste upstream, 67 AHS, 13 JS, browser mobil/nativ și 5 Core. Configurarea avansată și licența sunt implementate; paritatea exhaustivă, ambalarea Marketplace, migrarea reală și uniformizarea designului rămân de validat. Vezi [TERMIC_HUB_HANDOFF.md](TERMIC_HUB_HANDOFF.md) pentru starea actuală și instrucțiunile de continuare. Nu publica sau dezinstala fără aprobare.
+
+## Design comun și publicare autorizată
+Tema AHS Control este aplicată în Shadow DOM exclusiv când ThermelYVO este montat în Termic Hub, atât pentru motorul vechi, cât și pentru cel integrat. Foile de stil adoptate persistă la re-render; fallback pentru WebView fără suport. Culorile semantice (rece/cald/confort) rămân distincte. Fără modificări la calcule sau API. CI verifică tema, navigarea, configurarea, dimensiuni mobile/desktop și migrarea. Publicarea v0.6.0 a fost autorizată explicit, numai după CI verde; tag-ul release va conține motorul materializat offline, nu doar generatorul. Vechea integrare nu se elimină înainte de backup și validare reală.

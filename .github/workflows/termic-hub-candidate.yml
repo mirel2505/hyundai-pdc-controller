@@ -1,4 +1,4 @@
-name: Termic Hub candidate (no publication)
+name: Termic Hub CI and gated release
 on:
   push:
     branches: [development/termic-hub]
@@ -70,3 +70,55 @@ jobs:
       - run: python -m pip install homeassistant==2026.11.2 pytest-homeassistant==2026.11.2 home-assistant-frontend==20261028.6 securetar==2026.10.0 cronsim==2.7
       - run: ln -s ../.upstream-thermelyvo/custom_components/irpat_efficiency custom_components/irpat_efficiency
       - run: python -m pytest tests_ha -v -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -o pythonpath=.
+
+  release:
+    name: Publish verified Termic Hub v0.6.0
+    needs: [candidate, core]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development/termic-hub' && github.event.head_commit.message == 'Publish Termic Hub v0.6.0 after CI'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: mirel2505/irpat-efficiency
+          ref: d0c682d0bbc7e274f93ec8e4fccc7840553f349b
+          path: .upstream-thermelyvo
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Materialize full offline release source
+        run: |
+          set -euo pipefail
+          python tools/vendor_thermelyvo.py .upstream-thermelyvo
+          python -m compileall -q custom_components
+          find custom_components -type d -name __pycache__ -prune -exec rm -rf {} +
+          test "$(python -c 'import json;print(json.load(open("custom_components/hyundai_controller/manifest.json"))["version"])')" = "0.6.0"
+          test -f custom_components/hyundai_controller/thermelyvo_engine/frontend/panel.js
+          test -f custom_components/hyundai_controller/thermelyvo_engine/LICENSE
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f custom_components/hyundai_controller
+          git commit -m "Materialize tested offline Termic Hub v0.6.0 source"
+      - name: Publish immutable release tag and archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code origin refs/tags/v0.6.0; then
+            echo "Release tag already exists; refusing to overwrite."
+            exit 1
+          fi
+          mkdir -p dist
+          git archive --format=zip --output=dist/termic-hub-v0.6.0.zip HEAD custom_components/hyundai_controller hacs.json LICENSE NOTICE.md README.md RELEASE-0.6.0.md tools
+          (cd dist && sha256sum termic-hub-v0.6.0.zip > SHA256SUMS.txt)
+          git tag v0.6.0
+          git push origin refs/tags/v0.6.0
+          gh release create v0.6.0 --verify-tag --latest --title "Termic Hub v0.6.0" --notes-file RELEASE-0.6.0.md dist/termic-hub-v0.6.0.zip dist/SHA256SUMS.txt
