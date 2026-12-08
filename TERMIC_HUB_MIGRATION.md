@@ -18,3 +18,5 @@ Schimbarea cerinței: Termic Hub trebuie să poată funcționa după eliminarea 
 
 ## Stare
 Ramură development/termic-hub, nu main și nu ramura de producție. Workflow candidat generează motorul și pachetul offline, testează Chromium cu frontend real și Core. Fără release automat. Nu modifica instalația reală până la verificare. Testele trebuie confirmate; migrarea pe datele reale, backupul și echivalența completă a funcțiilor nu sunt demonstrate încă.
+
+Test de migrare pe HA Core cu integrarea RC5 reală, încărcată doar în mediul CI: se salvează jurnal și profil, se dezactivează vechiul entry, se copiază, se verifică datele și se șterge exclusiv entry-ul sintetic înainte de reload Termic Hub. Nu este test pe datele utilizatorului. Migrarea reală nu este autorizată de acest test.

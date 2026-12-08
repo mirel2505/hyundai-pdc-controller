@@ -14,6 +14,7 @@ from uuid import uuid4
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 
 DOMAIN = "hyundai_controller"
@@ -174,7 +175,9 @@ async def copy_stores(hass, source):
 
 
 async def initialize(hass, owner, action):
-    async with lock(hass, owner):
+    # Global transfer lock prevents two config entries racing for one source.
+    transfer_lock = runtime(hass).setdefault("transfer_lock", asyncio.Lock())
+    async with transfer_lock, lock(hass, owner):
         if OPTION in owner.options:
             raise ValueError("Embedded installation already configured")
         if not available():
@@ -212,6 +215,7 @@ async def initialize(hass, owner, action):
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/thermelyvo_status",
                                   vol.Required("entry_id"): str})
 @websocket_api.require_admin
+@callback
 def ws_status(hass, connection, msg):
     owner = owner_for(hass, msg["entry_id"])
     if owner is None:
