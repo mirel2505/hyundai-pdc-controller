@@ -155,9 +155,9 @@ def simulate(models,rooms,latest,weather,inputs):
             x=feature(temps[rid],target,out,ins,prev);delta=predict(m["model"],x)
             if delta is None or abs(delta)>1.5 or not within_support(x,m["examples"],m["scale"]):return None
             temps[rid]+=delta
-            bounds[rid]={"temperature_c":temps[rid],"margin_c":m["margin"],"within":error_within(temps[rid]-target,comfort_bounds(r),m["margin"])}
+            bounds[rid]={"temperature_c":temps[rid],"target_error_c":abs(temps[rid]-target),"margin_c":m["margin"],"within":error_within(temps[rid]-target,comfort_bounds(r),m["margin"])}
         steps.append({"inputs_kw":list(ins),"rooms":bounds});prev=ins
-    return {"steps":steps,"all_comfort":all(x["within"] for h in steps for x in h["rooms"].values())}
+    return {"steps":steps,"target_mae_c":mean(x["target_error_c"] for h in steps for x in h["rooms"].values()),"all_comfort":all(x["within"] for h in steps for x in h["rooms"].values())}
 
 def fit_electric(rows,index):
     from .supply_optimizer import fit_power
