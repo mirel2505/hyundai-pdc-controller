@@ -22,3 +22,6 @@ The published beta.2 is the rollback/test baseline. No stable release or automat
 - Export/import with explicit remapping, verify archive integrity, cancel restore, then test rollback.
 
 Physical equipment behavior and model performance need recorded real-world evidence before declaring stable. Remaining software gaps must not be hidden by publishing a release.
+
+## Beta.3 test distribution
+Authorized prerelease only after both candidate and Core pass on the release branch. The learned 3-hour supply response and 27-sequence optimizer require real calibration and manual acceptance. No stable publication or automatic physical commands.
