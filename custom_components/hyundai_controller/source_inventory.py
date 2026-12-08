@@ -93,13 +93,38 @@ def midea_candidates(hass):
     return result
 
 
+def matching_sources(topology, prefix):
+    """Suggest existing identities, never merge based on names or shared flow alone."""
+    expected = {role: f"{domain}.{prefix}_{suffix}" for role, (domain, suffix) in MIDEA.items()}
+    matches = []
+    for source in topology.get("sources", []):
+        if source.get("source_type") != "heat_pump":
+            continue
+        meta = source.get(KEY, {})
+        if meta.get("prefix") and meta["prefix"] != prefix:
+            continue
+        matched = {b["role"] for b in topology.get("telemetry", [])
+                   if b.get("group") == "sources" and b.get("owner_id") == source["id"]
+                   and expected.get(b.get("role")) == b.get("entity_id") and b.get("entity_id")}
+        if meta.get("activity_entity") == expected["compressor"]:
+            matched.add("compressor")
+        if meta.get("controls", {}).get("mode") == f"select.{prefix}_operational_mode":
+            matched.add("mode")
+        linked = meta.get("prefix") == prefix
+        if linked or matched:
+            matches.append({"id": source["id"], "name": source["name"], "roles": sorted(matched),
+                            "linked": linked, "strong": linked or bool(matched & {"compressor", "mode"})
+                            or {"supply_temperature", "return_temperature"} <= matched})
+    return matches
+
+
 def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "bindings":deepcopy(t.get("telemetry",[])),
             "devices":installation_devices.readings(hass,t),"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
-            "midea":midea_candidates(hass),
+            "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             **source_overview(hass,entry,t)}
 
@@ -126,6 +151,8 @@ def apply(hass, topology, payload):
             raise ValueError("missing_bridge")
         if any(x["id"]!=sid and x.get(KEY,{}).get("prefix")==prefix for x in t["sources"]):
             raise ValueError("duplicate_bridge")
+        if any(m["id"] != sid and m["strong"] for m in matching_sources(t,prefix)):
+            raise ValueError("associate_existing_source")
     else:
         prefix=""
     parent=payload.get("parent_id") or None

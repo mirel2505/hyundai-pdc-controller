@@ -431,3 +431,34 @@ async def test_midea_zone2_limits_and_dhw_targets(hass):
     validate_value(cap,44)
     with pytest.raises(ValueError):validate_value(cap,45)
     assert describe(hass,source)["dhw_target"]["value"]==48
+
+
+async def test_midea_association_preserves_existing_source_identity(hass):
+    import pytest
+    from custom_components.hyundai_controller.source_inventory import apply, matching_sources
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    prefix="test_existing_pump"
+    supply=f"sensor.{prefix}_water_outlet_temperature"
+    compressor=f"binary_sensor.{prefix}_compressor_running"
+    hass.states.async_set(supply,"30",{"unit_of_measurement":"°C"})
+    hass.states.async_set(compressor,"on")
+    hass.states.async_set(f"select.{prefix}_operational_mode","Heat")
+    t=apply(hass,empty_topology(),{"name":"Existing heat pump","source_type":"heat_pump",
+        "bindings":{"supply_temperature":supply,"compressor":compressor}})
+    sid=t["sources"][0]["id"]
+    assert matching_sources(t,prefix)==[{"id":sid,"name":"Existing heat pump",
+        "roles":["compressor","supply_temperature"],"linked":False,"strong":True}]
+    candidate={"name":"Midea","source_type":"heat_pump","profile":"midea","prefix":prefix}
+    with pytest.raises(ValueError,match="associate_existing_source"):
+        apply(hass,t,candidate)
+    linked=apply(hass,t,{**candidate,"id":sid,"name":"Existing heat pump"})
+    assert len(linked["sources"])==1
+    assert linked["sources"][0]["id"]==sid
+    assert linked["telemetry"]==t["telemetry"]
+    assert linked["sources"][0]["hub_source"]["control_enabled"] is False
+    assert matching_sources(linked,prefix)[0]["linked"] is True
+    # A single common supply sensor alone is only a possible association.
+    weak=apply(hass,empty_topology(),{"name":"Shared supply","source_type":"heat_pump",
+        "bindings":{"supply_temperature":supply}})
+    assert matching_sources(weak,prefix)[0]["strong"] is False
+    assert len(apply(hass,weak,candidate)["sources"])==2

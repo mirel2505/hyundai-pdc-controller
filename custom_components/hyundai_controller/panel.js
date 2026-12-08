@@ -900,8 +900,23 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const old=configured[role];if(old&&!matches.some(x=>x[0]===old))matches.push([old,old]);
       mapping[role]=field("bind_"+role,label,"select",old||"",[["","Neasociat"],...matches]);
     }
-    const auto=()=>{if(profile.value!=="midea")return;const item=this.sourceInventory.midea.find(x=>x.prefix===prefix.value);if(!item)return;if(!fields.name.value)fields.name.value=item.name||item.prefix;if(!fields.manufacturer.value)fields.manufacturer.value=item.manufacturer||"";if(!fields.model.value)fields.model.value=item.model||"";for(const [role,id] of Object.entries(item.bindings))if(mapping[role]&&Array.from(mapping[role].options).some(o=>o.value===id))mapping[role].value=id;};
-    prefix.onchange=auto;
+    const auto=()=>{if(profile.value!=="midea")return;const item=this.sourceInventory.midea.find(x=>x.prefix===prefix.value);if(!item)return;if(!fields.name.value)fields.name.value=item.name||item.prefix;if(!fields.manufacturer.value)fields.manufacturer.value=item.manufacturer||"";if(!fields.model.value)fields.model.value=item.model||"";for(const [role,id] of Object.entries(item.bindings))if(mapping[role]&&!mapping[role].value&&Array.from(mapping[role].options).some(o=>o.value===id))mapping[role].value=id;};
+    const association=document.createElement("div");association.setAttribute("aria-live","polite");form.insertBefore(association,prefix.parentElement.nextSibling);
+    const showAssociation=()=>{
+      association.replaceChildren();
+      association.hidden=profile.value!=="midea";
+      if(association.hidden)return;
+      const item=this.sourceInventory.midea.find(x=>x.prefix===prefix.value);
+      for(const match of item?.existing_sources||[]){
+        if(match.id===source?.id)continue;
+        const existing=this.sourceInventory.sources.find(s=>s.id===match.id);if(!existing)continue;
+        const p=document.createElement("p");p.textContent=(match.strong?"Sursă existentă identificată: ":"Posibilă asociere (verifică senzorii): ")+match.name+" · "+match.roles.join(", ");
+        const button=document.createElement("button");button.type="button";button.textContent="Configurează sursa existentă";
+        button.onclick=()=>{if(!window.confirm("Deschizi sursa existentă? Modificările nesalvate ale formularului curent se pierd."))return;this.editInventorySource(existing);const edit=root.querySelector("select[name=profile]"),bridge=root.querySelector("select[name=prefix]");if(edit&&bridge){edit.value="midea";edit.dispatchEvent(new Event("change"));bridge.value=item.prefix;bridge.dispatchEvent(new Event("change"));}};
+        association.append(p,button);
+      }
+    };
+    prefix.onchange=()=>{search.value="";search.dispatchEvent(new Event("input"));auto();showAssociation();};
     const controlLabel=document.createElement("label"),controlEnabled=document.createElement("input");controlEnabled.type="checkbox";controlEnabled.checked=meta.control_enabled===true;controlLabel.textContent="Autorizează comenzi explicite prin entitățile configurate";controlLabel.append(controlEnabled);form.append(controlLabel);
     const commandFields={};const roleDomains={mode:["select","climate"],heating:["switch"],weather:["switch"],target:["number"],curve:["number","select"],dhw:["switch"],dhw_target:["number"],zone2_heating:["switch"],zone2_weather:["switch"],zone2_target:["number"],zone2_curve:["number","select"],room_target:["climate"]};
     const commandNames={mode:"Mod",heating:"Încălzire",weather:"Compensare meteo",target:"Tur manual",curve:"Curbă",dhw:"ACM",dhw_target:"Țintă ACM",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare zona 2",zone2_target:"Tur zona 2",zone2_curve:"Curbă zona 2",room_target:"Țintă cameră"};
@@ -946,7 +961,9 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const searchableFields=[...form.querySelectorAll("select")].filter(s=>Array.from(s.options).some(o=>/^(sensor|binary_sensor|climate|number|switch|select)\./.test(o.value)));
     const allOptions=new Map(searchableFields.map(s=>[s,Array.from(s.options).map(o=>[o.value,o.textContent])]));
     search.oninput=()=>{const q=search.value.trim().toLowerCase();for(const s of searchableFields){const current=s.value;s.replaceChildren();for(const [v,t] of allOptions.get(s))if(!v||v===current||t.toLowerCase().includes(q)||v.toLowerCase().includes(q))s.add(new Option(t,v));s.value=current;}};
-    const save=document.createElement("button");save.type="submit";save.textContent="Salvează echipamentul";form.append(save);root.append(form);
+    const save=document.createElement("button");save.type="submit";save.textContent="Salvează echipamentul";form.append(save);root.append(form);showAssociation();
+    const profileChange=profile.onchange;profile.onchange=()=>{profileChange();showAssociation();};
+    const kindChange=kind.onchange;kind.onchange=()=>{kindChange();showAssociation();};
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anulează";cancel.onclick=()=>root.replaceChildren();root.append(cancel);
     form.onsubmit=async e=>{
       e.preventDefault();if(!form.reportValidity()||save.disabled)return;
