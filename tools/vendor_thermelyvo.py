@@ -44,7 +44,7 @@ def build(upstream):
     text = replace(text, "from .const import DOMAIN",
                    "from .const import DOMAIN\nfrom .embedded_entry import resolve_entry, runtime_entries, update_options", count=1)
     text = replace(text, "from .balance_advice import recommendations", "from .balance_advice import recommendations\nfrom .universal_emitters import overview as emitter_overview", count=1)
-    text = replace(text, '"room_temperatures": rooms,', '"room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms),', count=1)
+    text = replace(text, '"room_temperatures": rooms,\n                         "telemetry": telemetry,', '"room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms, journal.entries if journal else []),\n                         "telemetry": telemetry,', count=1)
     text = replace(text, "hass.config_entries.async_get_entry(", "resolve_entry(hass, ")
     text = replace(text, "hass.config_entries.async_entries(DOMAIN)", "runtime_entries(hass)", count=1)
     text = replace(text, "hass.config_entries.async_update_entry(", "update_options(hass, ")
@@ -85,6 +85,14 @@ def build(upstream):
     text = path.read_text()
     text = replace(text, 'from .curve_gate import gate, coupled_zones', 'from .curve_gate import gate, coupled_zones, floor_compatible', count=1)
     text = replace(text, '        if balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":', '        if not floor_compatible(topology,zid) or balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":', count=1)
+    path.write_text(text)
+    path = TARGET / "room_physics.py"
+    text = path.read_text()
+    text = replace(text, '    zones=set(s["zone_ids"])\n    if any(z.get("circuit_control")', '    zones=set(s["zone_ids"])\n    from .curve_gate import floor_compatible\n    if any(not floor_compatible(topology,z) for z in zones):return None\n    if any(z.get("circuit_control")', count=1)
+    path.write_text(text)
+    path = TARGET / "dynamic_room.py"
+    text = path.read_text()
+    text = replace(text, 'def hourly(topology,observation,physics,context,distribution):', 'def hourly(topology,observation,physics,context,distribution):\n    # The existing slab model is not a universal emitter model.\n    excluded={r["id"] for r in topology.get("rooms",[]) if set(r.get("hub_emitters",[]))-{"floor_water"}}\n    physics={k:v for k,v in physics.items() if k not in excluded}', count=1)
     path.write_text(text)
     # Prefix native step translations; retain all original error/selector text.
     import json

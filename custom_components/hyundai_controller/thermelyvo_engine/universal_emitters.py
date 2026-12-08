@@ -94,7 +94,7 @@ def _room_window(rooms,series,start,end,mode):
         for i,e in zip(ids,v):errors[i].append(e);residual[i].append(e-common)
     return {"coverage":len(keys)/expected,"outdoor_c":mean(outdoor[k] for k in keys),"errors":errors,"residual":residual}
 
-def analyze(t,series,now,since,mode="heating"):
+def analyze(t,series,now,since,mode="heating",journal=()):
     """48h terminal imbalance, 24h relative balance; hypotheses require review."""
     result={}
     if mode not in ("heating","cooling"):return result
@@ -112,8 +112,20 @@ def analyze(t,series,now,since,mode="heating"):
         ids={r["id"] for r in rooms};bound={b["room_id"] for b in t["bindings"]}
         if not ids<=bound or ids&temperature_conflicts(t) or not t.get("outdoor_entity_id"):row["status"]="configure_rooms";continue
         end=int(now)//SLOT*SLOT
-        if not finite(since) or since>end-DAY:row["status"]="collecting";continue
-        if quality_flags(series,ids,max(end-2*DAY,int((since+SLOT-1)//SLOT)*SLOT),end):row["status"]="sensor_quality_review";continue
+        # A manual flow intervention in any coupled zone invalidates the window.
+        from datetime import datetime
+        from .flow_observations import intervention_events
+        mids={m["id"] for m in t["manifolds"] if m["zone_id"] in group}
+        relevant=[j for j in journal if j.get("manifold_id") in mids]
+        changes=intervention_events(relevant)
+        local_since=since
+        if finite(since):
+            try:
+                stamps=[datetime.fromisoformat(j["timestamp"]).timestamp() for j in changes]
+                if stamps:local_since=max(since,max(stamps))
+            except (TypeError,ValueError,KeyError):local_since=None
+        if not finite(local_since) or local_since>end-DAY:row["status"]="collecting";continue
+        if quality_flags(series,ids,max(end-2*DAY,int((local_since+SLOT-1)//SLOT)*SLOT),end):row["status"]="sensor_quality_review";continue
         # The 24-hour gate checks every aligned sample of every hour, not a daily mean.
         hours=[_room_window(rooms,series,a,a+3600,mode) for a in range(end-DAY,end,3600)]
         if any(h is None for h in hours):row["status"]="insufficient_data";continue
@@ -136,7 +148,7 @@ def analyze(t,series,now,since,mode="heating"):
                 row.update(status="review_common_delivery",direction="raise" if cold else "lower",common_supply_candidate=bool(hydronic and single_source))
             else:row["status"]="common_not_persistent"
             continue
-        if since>end-2*DAY:row["status"]="collecting_48h";continue
+        if local_since>end-2*DAY:row["status"]="collecting_48h";continue
         days=[_room_window(rooms,series,a,a+DAY,mode) for a in (end-2*DAY,end-DAY)]
         if any(d is None for d in days):row["status"]="insufficient_data";continue
         row["coverage"]=min(d["coverage"] for d in days)
@@ -187,11 +199,11 @@ def reference_output(kind,profile,room_c,samples):
         return {"electric_w":val("electric_power"),"rated_w":profile.get("rated_w"),"basis":"measured_electric_input_not_room_heat"}
     return None
 
-def overview(hass,t,history,rooms):
+def overview(hass,t,history,rooms,journal=()):
     now=dt_util.utcnow().timestamp()
     since=history.configuration_since if history and not history.save_failed and history.configuration_hash==history.fingerprint(t) else None
     series=history.data if history else {}
-    result={mode:analyze(t,series,now,since,mode) for mode in ("heating","cooling")}
+    result={mode:analyze(t,series,now,since,mode,journal) for mode in ("heating","cooling")}
     for room in t["rooms"]:
         rid=room["id"];terminal=room.get(KEY,{})
         live=rooms.get(rid,{})
@@ -204,6 +216,11 @@ def overview(hass,t,history,rooms):
         outputs={}
         for kind,p in terminal.get("profiles",{}).items():
             samples={k:_sample(hass,p.get(k),"raw" if k=="fan_state" else "power" if k=="electric_power" else "temperature",now) for k in SENSORS[kind]}
+            if samples and any(x is None for x in samples.values()):continue
+            if samples:
+                from datetime import datetime
+                stamps=[datetime.fromisoformat(r["reported_at"]).timestamp() for r in readings if r.get("reported_at")]
+                if len(stamps)!=len(readings) or max(stamps+[x[1] for x in samples.values()])-min(stamps+[x[1] for x in samples.values()])>5:continue
             estimate=reference_output(kind,p,value,samples)
             if estimate:outputs[kind]=estimate
         row["references"]=outputs
