@@ -155,6 +155,8 @@ def observed_hour(topology,rows,start,*,changed=False):
         rid=room["id"]
         sensors=[b["entity_id"] for b in topology.get("bindings",[]) if b["room_id"]==rid]
         zones={mids.get(c["manifold_id"]) for c in topology.get("circuits",[]) if c.get("room_id")==rid}
+        terminal_zone=room.get("hub_terminal",{}).get("zone_id")
+        if terminal_zone in {z["id"] for z in topology["zones"]}:zones.add(terminal_zone)
         relevant=[sid for sid,s in sources.items() if zones & set(s.get("zone_ids",[]))]
         readings={}
         for sensor in sorted(set(sensors)):

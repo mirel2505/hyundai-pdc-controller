@@ -19,8 +19,6 @@ def finite(v):return type(v) in (float,int) and isfinite(v)
 def source_rooms(t,s):
     zones=set(s.get("zone_ids",[]));members=membership(t)
     if not zones or any(not x.get("zone_ids") for x in t["sources"]):return []
-    # Other sources in a coupled zone are not attributed to this source.
-    if any(x["id"]!=s["id"] and set(x["zone_ids"])&zones for x in t["sources"]):return []
     mids={m["id"] for m in t["manifolds"] if m["zone_id"] in zones}
     if any(not c.get("room_id") for c in t["circuits"] if c["manifold_id"] in mids):return []
     rooms=[r for r in t["rooms"] if members[r["id"]]&zones]
@@ -28,7 +26,7 @@ def source_rooms(t,s):
     if any(finite(r.get("heating_target_c")) and not members[r["id"]] for r in t["rooms"]):return []
     return rooms
 
-def exposure(report,sid,rooms):
+def exposure(report,sid,rooms,competing=False):
     if report.get("configuration_changed") or report.get("sample_count")!=12:return None
     good=observations(report)
     o=report.get("thermal_observation",{});s=o.get("sources",{}).get(sid,{})
@@ -46,11 +44,25 @@ def exposure(report,sid,rooms):
         # with isolation observations, reject any incompatible reported source.
         obs=o.get("rooms",{}).get(rid,{})
         if obs.get("status")=="observed_heating" and obs.get("source_id")!=sid:return None
+        if competing and (obs.get("status")!="observed_heating" or obs.get("source_id")!=sid):return None
         if good[rid]["target"]!=r["heating_target_c"]:return None
         temps[rid]=good[rid]["temp"]
     paired=s.get("aligned_measured_heating",{})
     power=paired.get("electric_w") if paired.get("slots")==12 and finite(paired.get("electric_w")) and paired["electric_w"]>0 else None
     return {"start":report["start"],"supply":supply["mean"],"flow":flow["mean"],"outdoor":outdoor["mean"],"temps":temps,"power":power,"forecast":report.get("weather_forecast")}
+
+def competing_sources(t,source):
+    zones=set(source.get("zone_ids",[]))
+    return [s for s in t["sources"] if s["id"]!=source["id"] and zones&set(s.get("zone_ids",[]))]
+
+def isolated_bindings(t,sources):
+    ids=[]
+    for source in sources:
+        mode=source.get("mode_binding",{}).get("entity_id")
+        flows=[b["entity_id"] for b in t.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==source["id"] and b["role"]=="flow"]
+        if not mode or len(flows)!=1:return False
+        ids.extend([mode,flows[0]])
+    return len(ids)==len(set(ids))
 
 def features(temp,target,out,supply,previous):
     return [temp-target,out-temp,supply-temp,previous-temp]
@@ -144,7 +156,8 @@ def simulate(models,rooms,latest,weather,supplies,power=None):
             if w is None or w<=0 or not within_support(x,power["examples"],(2,1.5,1.5)):power=None;energy=[]
             else:energy.append(w/1000)
         steps.append({"supply_c":supply,"outdoor_c":out,"rooms":bounds});temps=next_t;previous=supply
-    return {"steps":steps,"all_comfort":all(v["within"] for h in steps for v in h["rooms"].values()),"kwh_by_hour":energy if power else None}
+    first_comfort={r["id"]:next((i+1 for i,h in enumerate(steps) if h["rooms"][r["id"]]["within"]),None) for r in rooms}
+    return {"steps":steps,"first_comfort_hour":first_comfort,"all_comfort":all(v["within"] for h in steps for v in h["rooms"].values()),"kwh_by_hour":energy if power else None}
 
 def evaluate(topology,reports,epoch,now):
     """Fit bounded models once per completed hour. Result is JSON serializable."""
@@ -159,7 +172,9 @@ def evaluate(topology,reports,epoch,now):
         if not topology.get("advanced_context",{}).get("forecast_entity"):row["status"]="configure_forecast";continue
         # No model from unresolved auxiliary electric stages on this source.
         if any(s.get("hub_source",{}).get("parent_id")==sid for s in topology["sources"]):row["status"]="unsupported_topology";continue
-        raw=[e for r in reports if (e:=exposure(r,sid,rooms)) is not None]
+        competing=competing_sources(topology,source)
+        if competing and not isolated_bindings(topology,[source,*competing]):row["status"]="isolation_sensors_missing";continue
+        raw=[e for r in reports if (e:=exposure(r,sid,rooms,bool(competing))) is not None]
         row["eligible_hours"]=len(raw)
         if not raw or raw[-1]["start"]!=end-HOUR:row["status"]="current_regime_missing";continue
         latest=raw[-1]
@@ -171,7 +186,7 @@ def evaluate(topology,reports,epoch,now):
         models={r["id"]:fit_room(rows,r["id"],r["heating_target_c"]) for r in rooms}
         if any(m is None for m in models.values()):row["status"]="model_not_validated";continue
         power=fit_power(rows) if source.get("power_boundary_confirmed") is True else None
-        row.update(status="validated_association",baseline_supply_c=latest["supply"],baseline_flow_m3h=latest["flow"],initial_rooms=latest["temps"],issued_hour=end,room_tests={k:m["test"] for k,m in models.items()},power_margin_w=power["margin_w"] if power else None)
+        row.update(status="validated_association",competing_ids=[s["id"] for s in competing],baseline_supply_c=latest["supply"],baseline_flow_m3h=latest["flow"],initial_rooms=latest["temps"],issued_hour=end,room_tests={k:m["test"] for k,m in models.items()},power_margin_w=power["margin_w"] if power else None)
         base=latest["supply"]
         for name,offsets in (("baseline",(0,0,0)),("lower",(-1,-1,-1)),("higher",(1,1,1)),("preheat",(1,-1,-1)),("defer",(-1,1,0))):
             s=simulate(models,rooms,latest,weather,[base+i for i in offsets],power)
@@ -202,9 +217,9 @@ def compare(row,rates,solar=None,export=None):
     # All rooms screened at every step and similar terminal comfort, no
     # ranking that saves money by simply leaving the home colder.
     eligible=[s for s in row["scenarios"] if s["all_comfort"] and all(abs(v["temperature_c"]-baseline["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in s["steps"][-1]["rooms"].items())]
-    if eligible:
-        constant=[s for s in eligible if s["name"] in ("baseline","lower","higher")]
-        if constant:row["minimum_supported_supply_c"]=min(s["steps"][0]["supply_c"] for s in constant)
+    constant=[s for s in row["scenarios"] if s["all_comfort"] and s["name"] in ("baseline","lower","higher")]
+    if constant:row["minimum_supported_supply_c"]=min(s["steps"][0]["supply_c"] for s in constant)
+    if eligible and baseline["all_comfort"]:
         if "cost" in baseline:
             costed=[s for s in eligible if "cost" in s]
             # Conservative screen: cost saving exceeds both power error margins.

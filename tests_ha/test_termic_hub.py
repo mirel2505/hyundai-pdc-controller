@@ -1005,4 +1005,38 @@ def test_supply_optimizer_cost_comfort_and_pv_guards():
     t,sid=add_item(t,"sources","HP",source_type="heat_pump",zone_ids=[z])
     assert len(source_rooms(t,t["sources"][0]))==1
     t,_=add_item(t,"sources","Gas",source_type="gas",zone_ids=[z])
-    assert not source_rooms(t,t["sources"][0])
+    from custom_components.hyundai_controller.supply_optimizer import competing_sources,isolated_bindings
+    assert len(source_rooms(t,t["sources"][0]))==1
+    assert len(competing_sources(t,t["sources"][0]))==1
+    assert not isolated_bindings(t,t["sources"])
+
+
+def test_supply_optimizer_learns_synthetic_response_and_rejects_unexcited_supply():
+    from random import Random
+    from custom_components.hyundai_controller.supply_optimizer import fit_room,fit_power,simulate
+    rng=Random(1701)
+    n=720
+    supplies=[rng.choice([32,33,34,35,36]) for _ in range(n)]
+    outdoor=[rng.choice([3,4,5,6,7]) for _ in range(n)]
+    rows=[]
+    temp=22.0
+    for i in range(n):
+        prev=supplies[i-1] if i else 34
+        temp=22+.65*(temp-22)+.12*(supplies[i]-34)+.04*(prev-34)+.035*(outdoor[i]-5)
+        rows.append({"start":i*3600,"supply":supplies[i],"outdoor":outdoor[i],"flow":1.3,"temps":{"r":temp},
+                     "power":1000+120*(supplies[i]-34)-50*(outdoor[i]-5)+40*(prev-34),
+                     "forecast":{"issued_at":i*3600+10,"points":{str(j*3600):outdoor[j] for j in range(i+1,min(n,i+4))}}})
+    model=fit_room(rows,"r",22)
+    assert model is not None
+    assert model["test"]["mae_c"]<.15
+    power=fit_power(rows)
+    assert power is not None
+    room={"id":"r","heating_target_c":22}
+    latest={"temps":{"r":22},"supply":34}
+    low=simulate({"r":model},[room],latest,[5,5,5],[33,33,33],power)
+    high=simulate({"r":model},[room],latest,[5,5,5],[35,35,35],power)
+    assert low and high
+    assert high["steps"][-1]["rooms"]["r"]["temperature_c"]>low["steps"][-1]["rooms"]["r"]["temperature_c"]
+    assert sum(high["kwh_by_hour"])>sum(low["kwh_by_hour"])
+    assert simulate({"r":model},[room],latest,[5,5,5],[60,60,60],power) is None
+    assert fit_room([{**r,"supply":34} for r in rows],"r",22) is None

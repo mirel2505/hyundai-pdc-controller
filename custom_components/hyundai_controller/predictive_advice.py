@@ -144,6 +144,10 @@ def snapshot(hass,entry,topology,solar=None):
                 actual=obs.get("supply_temperature",{}).get("value");flow=obs.get("flow",{}).get("value")
                 mode=modes.get(sid,{})
                 live_ok=all(rid in rooms and finite(rooms[rid].get("current_c")) and abs(rooms[rid]["current_c"]-temp)<=.3 for rid,temp in row["initial_rooms"].items())
+                for other in row.get("competing_ids",[]):
+                    mode_other=modes.get(other,{})
+                    flows=[q for q in telemetry if q["group"]=="sources" and q["owner_id"]==other and q["role"]=="flow"]
+                    if mode_other.get("status")!="reported" or mode_other.get("mode")!="off" or len(flows)!=1 or flows[0].get("status")!="reported" or flows[0].get("value")!=0:live_ok=False
                 if (not live_ok or mode.get("status")!="reported" or mode.get("mode")!="heating" or not finite(actual) or abs(actual-row["baseline_supply_c"])>1 or not finite(flow) or abs(flow-row["baseline_flow_m3h"])>.1*row["baseline_flow_m3h"] or obs.get("defrost",{}).get("value") is True or (s["source_type"]=="heat_pump" and "defrost" not in obs and "defrost" not in s.get("mode_binding",{}).get("mapping",{}).values())):
                     row.update(status="current_regime_changed",scenarios=[])
                 else:
