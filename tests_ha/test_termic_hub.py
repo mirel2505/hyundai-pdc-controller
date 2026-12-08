@@ -451,6 +451,8 @@ async def test_midea_association_preserves_existing_source_identity(hass):
     candidate={"name":"Midea","source_type":"heat_pump","profile":"midea","prefix":prefix}
     with pytest.raises(ValueError,match="associate_existing_source"):
         apply(hass,t,candidate)
+    t=apply(hass,t,{"id":sid,"name":"Existing heat pump","source_type":"heat_pump",
+        "control_enabled":True,"controls":{"mode":f"select.{prefix}_operational_mode"}})
     linked=apply(hass,t,{**candidate,"id":sid,"name":"Existing heat pump"})
     assert len(linked["sources"])==1
     assert linked["sources"][0]["id"]==sid

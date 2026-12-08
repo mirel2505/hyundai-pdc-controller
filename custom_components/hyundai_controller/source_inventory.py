@@ -182,7 +182,9 @@ def apply(hass, topology, payload):
     activity=payload.get("activity_entity") or None
     if activity is not None and (not isinstance(activity,str) or not activity.startswith(("binary_sensor.","climate.")) or not registered(hass,activity)):
         raise ValueError("invalid_activity_entity")
-    enabled=payload.get("control_enabled",(old or {}).get(KEY,{}).get("control_enabled",False))
+    previous_meta=(old or {}).get(KEY,{})
+    same_profile=previous_meta.get("profile","generic")==profile and previous_meta.get("prefix","")==prefix
+    enabled=payload.get("control_enabled",previous_meta.get("control_enabled",False) if same_profile else False)
     if type(enabled) is not bool: raise ValueError("invalid_control_enabled")
     controls=validate_mapping(hass,t,sid,payload.get("controls",(old or {}).get(KEY,{}).get("controls",{}))) if profile=="generic" else {}
     zones=payload.get("zone_ids",source.get("zone_ids",[]))

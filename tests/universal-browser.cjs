@@ -60,6 +60,26 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await root.locator("#primary-legacy").isVisible(),false);
  assert.equal(await root.locator("#source-cards").evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  await page.screenshot({path:"termic-hub-universal.png",fullPage:true});
+ // Existing source association must preserve its identity and require a new control opt-in.
+ await page.evaluate(()=>{
+   const el=document.querySelector("hyundai-pdc-panel-v0601");
+   const prefix="test_existing",supply="sensor."+prefix+"_water_outlet_temperature";
+   el.hass.states[supply]={entity_id:supply,state:"30",attributes:{unit_of_measurement:"°C"}};
+   window.inventory.sources.push({id:"old",name:"PDC existentă",source_type:"heat_pump",zone_ids:[],hub_source:{profile:"generic",control_enabled:true}});
+   window.inventory.bindings.push({group:"sources",owner_id:"old",role:"supply_temperature",entity_id:supply});
+   window.inventory.midea.push({prefix,name:"Modul detectat",bindings:{supply_temperature:supply},existing_sources:[{id:"old",name:"PDC existentă",roles:["supply_temperature"],strong:false,linked:false}]});
+ });
+ await root.locator("#source-settings").click();
+ await root.locator("#source-add").click();
+ await editor.getByLabel("Modul 3DStar").selectOption("test_existing");
+ await editor.getByText("Posibilă asociere",{exact:false}).waitFor();
+ page.once("dialog",d=>d.accept());
+ await editor.getByRole("button",{name:"Configurează sursa existentă"}).click();
+ assert.equal(await editor.getByLabel("Denumire",{exact:true}).inputValue(),"PDC existentă");
+ assert.equal(await editor.getByLabel("Modul 3DStar").inputValue(),"test_existing");
+ assert.equal(await editor.getByLabel("Tur",{exact:true}).inputValue(),"sensor.test_existing_water_outlet_temperature");
+ assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
+ assert.equal(await page.evaluate(()=>window.commands.length),1);
  assert.deepEqual(errors,[]);
  console.log("Universal browser: gas-only, explicit command, PV and four pumps PASS");
  }finally{await browser.close();}

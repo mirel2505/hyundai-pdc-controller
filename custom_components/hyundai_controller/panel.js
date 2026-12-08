@@ -916,7 +916,20 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
         association.append(p,button);
       }
     };
-    prefix.onchange=()=>{search.value="";search.dispatchEvent(new Event("input"));auto();showAssociation();};
+    let autoBindings={},lastBridge=prefix.value;
+    prefix.onchange=()=>{
+      search.value="";search.dispatchEvent(new Event("input"));
+      if(prefix.value!==lastBridge){
+        controlEnabled.checked=false;update();
+        for(const [role,id] of Object.entries(autoBindings))if(mapping[role]?.value===id)mapping[role].value="";
+        autoBindings={};
+        const before=Object.fromEntries(Object.entries(mapping).map(([role,field])=>[role,field.value]));
+        auto();
+        for(const [role,field] of Object.entries(mapping))if(!before[role]&&field.value)autoBindings[role]=field.value;
+        lastBridge=prefix.value;
+      }else auto();
+      showAssociation();
+    };
     const controlLabel=document.createElement("label"),controlEnabled=document.createElement("input");controlEnabled.type="checkbox";controlEnabled.checked=meta.control_enabled===true;controlLabel.textContent="Autorizează comenzi explicite prin entitățile configurate";controlLabel.append(controlEnabled);form.append(controlLabel);
     const commandFields={};const roleDomains={mode:["select","climate"],heating:["switch"],weather:["switch"],target:["number"],curve:["number","select"],dhw:["switch"],dhw_target:["number"],zone2_heating:["switch"],zone2_weather:["switch"],zone2_target:["number"],zone2_curve:["number","select"],room_target:["climate"]};
     const commandNames={mode:"Mod",heating:"Încălzire",weather:"Compensare meteo",target:"Tur manual",curve:"Curbă",dhw:"ACM",dhw_target:"Țintă ACM",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare zona 2",zone2_target:"Tur zona 2",zone2_curve:"Curbă zona 2",room_target:"Țintă cameră"};
@@ -962,8 +975,9 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const allOptions=new Map(searchableFields.map(s=>[s,Array.from(s.options).map(o=>[o.value,o.textContent])]));
     search.oninput=()=>{const q=search.value.trim().toLowerCase();for(const s of searchableFields){const current=s.value;s.replaceChildren();for(const [v,t] of allOptions.get(s))if(!v||v===current||t.toLowerCase().includes(q)||v.toLowerCase().includes(q))s.add(new Option(t,v));s.value=current;}};
     const save=document.createElement("button");save.type="submit";save.textContent="Salvează echipamentul";form.append(save);root.append(form);showAssociation();
-    const profileChange=profile.onchange;profile.onchange=()=>{profileChange();showAssociation();};
-    const kindChange=kind.onchange;kind.onchange=()=>{kindChange();showAssociation();};
+    let lastProfile=profile.value;
+    const profileChange=profile.onchange;profile.onchange=()=>{if(profile.value!==lastProfile)controlEnabled.checked=false;lastProfile=profile.value;profileChange();showAssociation();};
+    const kindChange=kind.onchange;kind.onchange=()=>{kindChange();if(profile.value!==lastProfile){controlEnabled.checked=false;lastProfile=profile.value;update();}showAssociation();};
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anulează";cancel.onclick=()=>root.replaceChildren();root.append(cancel);
     form.onsubmit=async e=>{
       e.preventDefault();if(!form.reportValidity()||save.disabled)return;
