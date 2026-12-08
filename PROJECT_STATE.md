@@ -1,4 +1,6 @@
-# PROJECT_STATE — AHS Control
+# PROJECT_STATE — AHS Control (baza istorică)
+
+**Dezvoltarea Termic Hub continuă în [TERMIC_HUB_HANDOFF.md](TERMIC_HUB_HANDOFF.md), ramura development/termic-hub.** Informațiile de mai jos descriu baza stabilă AHS v0.5.17.
 
 Ultima actualizare documentară: 2026-12-08. Acest document este punctul de intrare pentru un chat nou. Documentație publică, generică: fără date private ale utilizatorului sau telemetrie brută.
 

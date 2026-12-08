@@ -1,9 +1,11 @@
-# AHS Control
+# Termic Hub — candidat v0.6.0
+
+**Dezvoltare activă:** [TERMIC_HUB_HANDOFF.md](TERMIC_HUB_HANDOFF.md). Termic Hub nu este încă publicat. Această ramură include panoul comun și generatorul motorului ThermelYVO autonom; pachetul complet se construiește prin CI. Instrucțiunile de mai jos descriu versiunea stabilă AHS Control v0.5.17.
 
 Integrare locală Home Assistant pentru pompe Hyundai cu ESPHome 3DStar/Modbus și, opțional, centrală Ariston. Monitorizare, comenzi explicite și învățare termică fără reglaje autonome.
 
 **Versiune stabilă de referință: [v0.5.17](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.5.17).**  
-**Ramură activă:** `development/homeheat-control`. Ramura implicită `main` nu reprezintă ultima implementare.
+**Ramura stabilă AHS:** `development/homeheat-control`. Ramura implicită `main` nu reprezintă ultima implementare.
 
 - [Starea proiectului și instrucțiuni de preluare](PROJECT_STATE.md)
 - [Plan de verificare și probleme deschise](VALIDATION.md)

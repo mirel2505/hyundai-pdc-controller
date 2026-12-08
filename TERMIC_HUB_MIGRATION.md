@@ -27,3 +27,6 @@ Test de migrare pe HA Core cu integrarea RC5 reală, încărcată doar în mediu
 - Editor grafic suplimentar: umiditate/suprafețe, senzori distribuitoare, lungime/poziție circuit, COP scenariu, combustibil/randament/conversii și strategie hibridă declarată. Validatoare originale, fără comenzi de echipament. Teste HA Core pentru configurare și migrare.
 - Posibilitate de reîncercare a pornirii interne după copierea datelor; fără recopiere sau ștergere.
 - Licența a fost declarată la solicitarea titularului, sub rezerva drepturilor asupra contribuțiilor terților. Testele și migrarea reală trebuie validate înainte de release.
+
+## Checkpoint verificat 2026-12-08
+CI 48052868664: ambele joburi success, 575 teste upstream, 67 AHS, 13 JS, browser mobil/nativ și 5 Core. Configurarea avansată și licența sunt implementate; paritatea exhaustivă, ambalarea Marketplace, migrarea reală și uniformizarea designului rămân de validat. Vezi [TERMIC_HUB_HANDOFF.md](TERMIC_HUB_HANDOFF.md) pentru starea actuală și instrucțiunile de continuare. Nu publica sau dezinstala fără aprobare.
