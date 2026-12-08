@@ -16,7 +16,7 @@ from .model import LocalModel
 from .hybrid import HybridModel
 from .observations import Observations, source as observed_source
 from .thermal_model import ThermalModel
-from .thermal_archive import ThermalArchive, read_batch
+from .thermal_archive import ThermalArchive, read_batch, live_windows
 from .technical_reference import diagnostic as technical_diagnostic
 from homeassistant.exceptions import HomeAssistantError
 from traceback import extract_tb
@@ -166,6 +166,10 @@ class LearningSensor(SensorEntity):
         if self.hass.states.get("sun.sun") is not None:plan["sun"]=("sun.sun","raw")
         return plan
 
+    def archive_report(self):
+        windows=live_windows(self.thermal_model,list(self.source_options.get("temperatures",{})),time())
+        return self.archive.report(windows)
+
     async def import_history(self):
         if self.archive_busy or self.archive_removed or time()<self.archive_retry_at:
             return
@@ -173,11 +177,11 @@ class LearningSensor(SensorEntity):
         # Recorder is optional: never break live collection if disabled.
         if "recorder" not in getattr(self.hass.config,"components",set()):
             self.archive.status="recorder_unavailable"
-            attrs["thermal_archive"]=self.archive.report()
+            attrs["thermal_archive"]=self.archive_report()
             return
         if not self.source_options.get("temperatures"):
             self.archive.status="no_rooms"
-            attrs["thermal_archive"]=self.archive.report()
+            attrs["thermal_archive"]=self.archive_report()
             return
         self.archive_busy=True
         try:
@@ -193,12 +197,12 @@ class LearningSensor(SensorEntity):
                 # Persist accepted batches even if no live analysis was due.
                 if not (set(self.errors)-{"events","storage_save"}):
                     self.store.async_delay_save(self.snapshot,10)
-            attrs["thermal_archive"]=self.archive.report()
+            attrs["thermal_archive"]=self.archive_report()
         except Exception as error:
             self.archive.status="error"
             self.archive.error=type(error).__name__
             self.archive_retry_at=time()+300
-            attrs["thermal_archive"]=self.archive.report()
+            attrs["thermal_archive"]=self.archive_report()
             _LOGGER.warning("AHS Control Recorder import: %s",error)
         finally:
             self.archive_busy=False
@@ -458,6 +462,13 @@ class LearningSensor(SensorEntity):
                 else:
                     observed=self.observation_sample(sample)
                     observed["phase"]=observed_source(observed)
+                    sun=self.hass.states.get("sun.sun")
+                    observed["night"]=bool(sun and sun.state=="below_horizon")
+                    # Live calibration may accept held interior values only while their
+                    # report age is bounded; hydraulic and thermal power are checked separately.
+                    observed["physical_fresh"]=(sample.get("water") is not None
+                        and observed.get("thermal") is not None
+                        and sample.get("outside") is not None)
                     power_id=self.source_options.get("thermal_power_sensor")
                     power=self.hass.states.get(power_id) if power_id else None
                     observed["electric_kw"]=None
@@ -496,6 +507,8 @@ class LearningSensor(SensorEntity):
                     self.thermal_model.observe(observed,sample["room_details"],settings,minute)
                     if minute or analyze or not attrs.get("thermal_model"):
                         attrs["thermal_model"]=self.thermal_model.report(observed,sample["room_details"])
+                    if analyze:
+                        attrs["thermal_archive"]=self.archive_report()
                 self.recovered(stage)
             except Exception as error:
                 self.failure(stage,error)

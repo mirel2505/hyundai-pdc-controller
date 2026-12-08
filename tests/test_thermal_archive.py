@@ -69,3 +69,18 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(len(r["windows"]),1)
         self.assertAlmostEqual(r["windows"][0]["rate"],.1)
         self.assertEqual(r["windows"][0]["q"],6)
+
+    def test_live_windows_and_deduplication(self):
+        readings={"a":[dict(stamp=t,temp=20+t/36000,key="same") for t in (0,3600,7200,10800)]}
+        hours=[dict(t=i*3600,key="same",mixed=False,rooms={"a":{}},
+                    physical=dict(n=60,bad=0,q=360.,loss=1200.,pdc=60,idle=0)) for i in range(3)]
+        model=SimpleNamespace(hours=hours,readings=readings)
+        live=m.live_windows(model,["a"],10800)
+        self.assertEqual(len(live),1)
+        self.assertAlmostEqual(live[0]["rate"],.1)
+        a=m.ThermalArchive()
+        a.key="k";a.windows=[dict(live[0],source="recorder",key="k")]
+        r=a.report(live)
+        self.assertEqual(r["fit"]["windows"],1)
+        hours[1]["physical"]["bad"]=1
+        self.assertEqual(m.live_windows(model,["a"],10800),[])

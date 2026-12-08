@@ -160,6 +160,22 @@ class ThermalModel:
             z["n"]+=1;z["sum"]+=r["temp"];z["error"]+=r["temp"]-r["target"]
             z["minimum"]=min(z["minimum"],r["temp"]);z["maximum"]=max(z["maximum"],r["temp"])
             z["last_stamp"]=r["stamp"]
+        # Physical calibration accumulates paired live observations independently
+        # of the room-balancing recommendation gate.
+        physical=h.setdefault("physical",dict(n=0,q=0.,loss=0.,pdc=0,idle=0,bad=0))
+        values=[r.get("temp") for r in rooms.values()]
+        q=s.get("thermal")
+        if (s.get("night") is True and phase in ("PDC","idle") and values
+            and all(finite(v) for v in values) and finite(s.get("outside"))
+            and s.get("physical_fresh") is True and finite(q)
+            and ((phase=="PDC" and q>0) or (phase=="idle" and 0<=q<=.2))):
+            physical["n"]+=1
+            physical["q"]+=q if phase=="PDC" else 0
+            physical["loss"]+=mean(values)-s["outside"]
+            physical["pdc"]+=int(phase=="PDC")
+            physical["idle"]+=int(phase=="idle")
+        else:
+            physical["bad"]+=1
         if rooms and all(finite(r.get("temp")) and finite(r.get("target")) and finite(r.get("stamp")) and 0<=t-r["stamp"]<=5400 for r in rooms.values()):
             errors=[r["temp"]-r["target"] for r in rooms.values()]
             center=mean(errors)

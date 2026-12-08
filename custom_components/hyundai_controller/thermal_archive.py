@@ -152,6 +152,49 @@ async def read_batch(hass,plan,start,end,climate_unit):
     return await get_instance(hass).async_add_executor_job(
         partial(query_batch,hass,plan,start,end,climate_unit,history))
 
+def live_windows(model,room_ids,now):
+    """Use actual live room timestamps and paired minute aggregates.
+    No replay, no duplicate intervals with Recorder, no inference across a change.
+    """
+    from bisect import bisect_right
+    by_hour={h["t"]:h for h in model.hours if h["t"]>=now-RETENTION}
+    if not room_ids:return []
+    series={}
+    for eid in room_ids:
+        rows=model.readings.get(eid,[])
+        series[eid]=([r["stamp"] for r in rows],rows)
+    def endpoint(eid,t,key):
+        times,rows=series[eid];i=bisect_right(times,t)-1
+        if i<0:return None
+        a=rows[i]
+        if a["key"]!=key:return None
+        if a["stamp"]==t:return a["temp"] if finite(a["temp"]) else None
+        if i+1>=len(rows):return None
+        b=rows[i+1];dt=b["stamp"]-a["stamp"]
+        if b["key"]!=key or not 0<dt<=2*HOUR or not finite(a["temp"]) or not finite(b["temp"]):return None
+        return a["temp"]+(b["temp"]-a["temp"])*(t-a["stamp"])/dt
+    result=[]
+    for start,h in sorted(by_hour.items()):
+        if start%WINDOW:continue
+        group=[by_hour.get(start+i*HOUR) for i in range(3)]
+        if any(z is None or z.get("mixed") or z["key"]!=h["key"] for z in group):continue
+        stats=[z.get("physical",{}) for z in group]
+        # At most six lost minutes per hour; any observed incompatible phase
+        # invalidates the interval. Require the exact configured room set.
+        if any(z.get("n",0)<54 or z.get("bad",0)>0 for z in stats):continue
+        if any(set(z.get("rooms",{}))!=set(room_ids) for z in group):continue
+        first=[endpoint(eid,start,h["key"]) for eid in room_ids]
+        last=[endpoint(eid,start+WINDOW,h["key"]) for eid in room_ids]
+        if not all(finite(v) for v in first+last):continue
+        n=sum(z["n"] for z in stats)
+        result.append(dict(t=start,q=sum(z["q"] for z in stats)/n,
+                           loss=sum(z["loss"] for z in stats)/n,rate=(avg(last)-avg(first))/3,
+                           pdc=round(sum(z["pdc"] for z in stats)/5),
+                           idle=round(sum(z["idle"] for z in stats)/5),
+                           rooms={eid:(b-a)/3 for eid,a,b in zip(room_ids,first,last)},
+                           source="live",night=True,interpolated=True))
+    return result
+
 def regression(rows,key="rate"):
     """Fit dT/dt = a*Q + b*(Tin-Tout) + c; c absorbs unmeasured gains.
     Least squares in centered coordinates, no numerical-library dependency.
@@ -235,8 +278,12 @@ class ThermalArchive:
         self.batches=[r for r in self.batches if r["t"]>=now-RETENTION and not(r.get("key")==key and r["t"]==start)]
         self.batches.append(dict(t=start,key=key,rows=result["rows"],accepted=len(result["windows"]),rejected=result["rejected"]))
         self.cursor=end;self.status="importing";self.error=None
-    def report(self):
+    def report(self,live=None):
         rows=[r for r in self.windows if r.get("key")==self.key]
+        live=live or []
+        # Prefer better timestamp coverage of live data, and count a window once.
+        combined={r["t"]:r for r in rows}
+        combined.update({r["t"]:r for r in live})
         batches=[r for r in self.batches if r.get("key")==self.key]
         rejected={}
         for b in batches:
@@ -246,6 +293,6 @@ class ThermalArchive:
             for room,v in r["rooms"].items():
                 room_rates.setdefault(room,[]).append(v)
         return dict(status=self.status,error=self.error,batches=len(batches),imported_rows=sum(b["rows"] for b in batches),
-                    windows=len(rows),rejected=rejected,fit=fit(rows),
+                    windows=len(rows),live_windows=len(live),rejected=rejected,fit=fit(list(combined.values())),
                     room_rates={k:round(median(v),3) for k,v in room_rates.items() if len(v)>=3},
                     note="Importul Recorder nu constituie raportări live. Nu este utilizat pentru confirmarea echilibrului de 24 h; intervalele fără date sunt respinse.")
