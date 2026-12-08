@@ -118,6 +118,65 @@ def matching_sources(topology, prefix):
     return matches
 
 
+def registry_devices(hass):
+    """List actual HA devices, not inferred heat-source types or controls."""
+    groups = {}
+    domains = {"sensor", "binary_sensor", "climate", "number", "switch", "select"}
+    for reg in er.async_get(hass).entities.values():
+        if not reg.device_id or reg.disabled_by is not None or reg.entity_id.split(".")[0] not in domains:
+            continue
+        if hass.states.get(reg.entity_id) is None:
+            continue
+        groups.setdefault(reg.device_id, []).append(reg)
+    result = []
+    devices = dr.async_get(hass)
+    for device_id, entities in groups.items():
+        dev = devices.async_get(device_id)
+        if dev is None:
+            continue
+        result.append({"id": device_id, "name": dev.name_by_user or dev.name or device_id,
+                       "manufacturer": dev.manufacturer, "model": dev.model,
+                       "integrations": sorted({e.platform for e in entities}),
+                       "entities": sorted(e.entity_id for e in entities)})
+    return sorted(result, key=lambda x: (x["name"].casefold(), x["id"]))
+
+
+def legacy_boilers(hass, topology):
+    """Recognize the same Ariston bridge signature as the legacy panel."""
+    result = []
+    suffix = "_ariston_ch_flow_temp"
+    for eid in sorted(hass.states.async_entity_ids("sensor")):
+        if not eid.endswith(suffix):
+            continue
+        root = eid[7:-len("_ch_flow_temp")]
+        roles = {"supply_temperature": ("sensor", "ch_flow_temp"),
+                 "return_temperature": ("sensor", "ch_return_temp"),
+                 "pressure": ("sensor", "heating_circuit_pressure"),
+                 "target_supply_temperature": ("sensor", "ch_flow_setpoint_temp"),
+                 "burner": ("binary_sensor", "is_flame_on")}
+        bindings = {r: f"{d}.{root}_{s}" for r, (d, s) in roles.items()
+                    if eligible(hass, r, f"{d}.{root}_{s}")}
+        burner = bindings.get("burner")
+        matches = []
+        for source in topology["sources"]:
+            if source["source_type"] != "gas":
+                continue
+            existing = {b["role"]: b["entity_id"] for b in topology.get("telemetry", [])
+                        if b["group"] == "sources" and b["owner_id"] == source["id"]}
+            matched = {r for r, entity in bindings.items() if existing.get(r) == entity}
+            if burner and source.get(KEY, {}).get("activity_entity") == burner:
+                matched.add("burner")
+            if matched:
+                matches.append({"id": source["id"], "name": source["name"], "roles": sorted(matched),
+                                "strong": "burner" in matched or {"supply_temperature", "return_temperature"} <= matched})
+        reg = er.async_get(hass).async_get(eid)
+        dev = dr.async_get(hass).async_get(reg.device_id) if reg and reg.device_id else None
+        result.append({"root": root, "name": (dev.name_by_user or dev.name or root) if dev else root,
+                       "manufacturer": dev.manufacturer if dev else None, "model": dev.model if dev else None,
+                       "bindings": bindings, "existing_sources": matches})
+    return result
+
+
 def snapshot(hass, entry):
     t = entry.options.get("topology", empty_topology())
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
@@ -125,6 +184,7 @@ def snapshot(hass, entry):
             "devices":installation_devices.readings(hass,t),"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
+            "registry_devices":registry_devices(hass), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             **source_overview(hass,entry,t)}
 
@@ -184,6 +244,14 @@ def apply(hass, topology, payload):
         raise ValueError("invalid_activity_entity")
     previous_meta=(old or {}).get(KEY,{})
     same_profile=previous_meta.get("profile","generic")==profile and previous_meta.get("prefix","")==prefix
+    if kind=="gas":
+        burner=bindings.get("burner") or activity
+        for candidate in legacy_boilers(hass,topology):
+            actual=candidate["bindings"]
+            same_burner=bool(actual.get("burner") and burner==actual["burner"])
+            same_pair=all(actual.get(r) and bindings.get(r)==actual[r] for r in ("supply_temperature","return_temperature"))
+            if (same_burner or same_pair) and any(m["id"]!=sid and m["strong"] for m in candidate["existing_sources"]):
+                raise ValueError("associate_existing_source")
     enabled=payload.get("control_enabled",previous_meta.get("control_enabled",False) if same_profile else False)
     if type(enabled) is not bool: raise ValueError("invalid_control_enabled")
     controls=validate_mapping(hass,t,sid,payload.get("controls",(old or {}).get(KEY,{}).get("controls",{}))) if profile=="generic" else {}
@@ -326,6 +394,52 @@ async def ws_device_save(hass,connection,msg):
             connection.send_error(msg["id"],"device_configuration_failed",str(exc))
 
 
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/catalog_export",vol.Required("entry_id"):str})
+@websocket_api.require_admin
+@callback
+def ws_catalog_export(hass,connection,msg):
+    from . import catalog_backup
+    from .thermelyvo_engine.storage_identity import generation
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None or status(hass,owner)["mode"]!="embedded":
+        connection.send_error(msg["id"],"configuration_unavailable","Initialize or migrate Termoreglare first")
+        return
+    view=EntryView(hass,owner.entry_id)
+    try:
+        connection.send_result(msg["id"],{"content":catalog_backup.export(view.options.get("topology",empty_topology()),view.entry_id,generation(view))})
+    except (ValueError,TypeError) as exc:
+        connection.send_error(msg["id"],"export_failed",str(exc))
+
+
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/catalog_restore",vol.Required("entry_id"):str,
+    vol.Required("revision"):str,vol.Required("content"):str,vol.Optional("token"):str,vol.Optional("confirmed"):bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_catalog_restore(hass,connection,msg):
+    import asyncio
+    from . import catalog_backup
+    from .thermelyvo_engine.storage_identity import generation
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"],"invalid_reference","Unknown installation")
+        return
+    async with lock(hass,owner):
+        try:
+            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            view=EntryView(hass,owner.entry_id)
+            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+                if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
+                t,review=catalog_backup.prepare(view.options.get("topology",empty_topology()),msg["content"],view.entry_id,generation(view),msg["revision"])
+                if msg.get("confirmed") is True:
+                    if msg.get("token")!=review["token"]:raise ValueError("review_required")
+                    if review["changes"]:update_options(hass,view,options={**view.options,"topology":t})
+                    connection.send_result(msg["id"],{"restored":True,"inventory":snapshot(hass,view)})
+                else:
+                    connection.send_result(msg["id"],review)
+        except (ValueError,TypeError,KeyError,RecursionError) as exc:
+            connection.send_error(msg["id"],"restore_failed",str(exc))
+
+
 def async_register_api(hass):
     key="hyundai_controller_source_api_registered"
     if not hass.data.get(key):
@@ -333,4 +447,6 @@ def async_register_api(hass):
         websocket_api.async_register_command(hass,ws_save)
         websocket_api.async_register_command(hass,ws_remove)
         websocket_api.async_register_command(hass,ws_device_save)
+        websocket_api.async_register_command(hass,ws_catalog_export)
+        websocket_api.async_register_command(hass,ws_catalog_restore)
         hass.data[key]=True

@@ -464,3 +464,41 @@ async def test_midea_association_preserves_existing_source_identity(hass):
         "bindings":{"supply_temperature":supply}})
     assert matching_sources(weak,prefix)[0]["strong"] is False
     assert len(apply(hass,weak,candidate)["sources"])==2
+
+
+async def test_legacy_boiler_association_and_catalog_review(hass):
+    import json
+    import pytest
+    from custom_components.hyundai_controller.source_inventory import apply, legacy_boilers
+    from custom_components.hyundai_controller.catalog_backup import export, prepare
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    root="test_ariston"
+    supply=f"sensor.{root}_ch_flow_temp"
+    ret=f"sensor.{root}_ch_return_temp"
+    burner=f"binary_sensor.{root}_is_flame_on"
+    hass.states.async_set(supply,"40",{"unit_of_measurement":"°C"})
+    hass.states.async_set(ret,"35",{"unit_of_measurement":"°C"})
+    hass.states.async_set(burner,"off")
+    t=apply(hass,empty_topology(),{"name":"Existing boiler","source_type":"gas","bindings":{"burner":burner}})
+    sid=t["sources"][0]["id"]
+    candidate=legacy_boilers(hass,t)[0]
+    assert candidate["existing_sources"][0]["id"]==sid
+    assert candidate["existing_sources"][0]["strong"]
+    with pytest.raises(ValueError,match="associate_existing_source"):
+        apply(hass,t,{"name":"Duplicate","source_type":"gas","bindings":candidate["bindings"]})
+    linked=apply(hass,t,{"id":sid,"name":"Existing boiler","source_type":"gas","bindings":candidate["bindings"]})
+    assert linked["sources"][0]["id"]==sid
+    assert len(linked["sources"])==1
+    assert linked["sources"][0]["hub_source"]["control_enabled"] is False
+    saved=export(linked,"entry","generation")
+    changed=apply(hass,linked,{"id":sid,"name":"New name","source_type":"gas"})
+    restored,review=prepare(changed,saved,"entry","generation","revision")
+    assert restored==linked
+    assert review["count"]==1
+    assert prepare(changed,saved,"entry","generation","other")[1]["token"]!=review["token"]
+    with pytest.raises(ValueError,match="different_installation"):
+        prepare(changed,saved,"entry","new_generation","revision")
+    bad=json.loads(saved)
+    bad["catalog"]["sources"][0]["hub_source"]["control_enabled"]=True
+    with pytest.raises(ValueError,match="unsupported_control"):
+        prepare(changed,json.dumps(bad),"entry","generation","revision")
