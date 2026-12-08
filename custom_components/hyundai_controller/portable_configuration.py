@@ -33,7 +33,7 @@ EXTRA={
     "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c"},
     "rooms":{"ha_area_id","comfort_tolerance_c","condensation_margin_c","room_physics","advanced_context","hub_emitters"},
     "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price"},
-    "manifolds":set(),"circuits":set(),
+    "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
 }
 META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id","cascade_controller"}
 REF_FIELDS={"floor_id","zone_id","room_id","manifold_id"}
@@ -118,6 +118,7 @@ def prepare(hass,current,content,mapping,revision):
                     t=advanced_apply(hass,t,"advanced_emitters",{"id":new,"emitters":old["hub_emitters"]})
                 if "room_physics" in old:t=configure_room(t,new,old["room_physics"])
             if group=="bindings" and "offset_c" in old:item["offset_c"]=number(old["offset_c"],-5,5)
+            if group=="circuits" and "hub_legacy_flow_lmin" in old:item["hub_legacy_flow_lmin"]=number(old["hub_legacy_flow_lmin"],0,10)
     if desired.get("outdoor_entity_id"):
         eid=entity(desired["outdoor_entity_id"])
         if eid not in temps or not eid.startswith(("sensor.","weather.")) or eid in {b["entity_id"] for b in t["bindings"]}:raise ValueError("invalid_outdoor_entity")

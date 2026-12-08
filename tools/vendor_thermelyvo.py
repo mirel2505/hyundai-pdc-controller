@@ -125,6 +125,7 @@ def build(upstream):
           const cn=this.setupField(cf.form,this.t("Nume","Name"),"text",c.name);cn.required=true;
           const cp=this.setupField(cf.form,this.t("Poziție","Position"),"number",c.position);cp.required=true;cp.min=1;cp.step=1;
           const cl=this.setupField(cf.form,this.t("Lungime (m)","Length (m)"),"number",c.length_m??"");cl.min=0.01;
+          if(Number.isFinite(c.hub_legacy_flow_lmin))details.append(this.node("p",this.t("Debit declarat AHS (nu măsurare actuală): ","Declared AHS flow (not current measurement): ")+c.hub_legacy_flow_lmin+" L/min","muted"));
           cf.finish();row.append(details);
           this.setupRemove(row,"circuits",c.id,this.t("Circuit ","Loop ")+c.position);""", count=1)
     text = replace(text, '        this.setupRemove(row,"sources",source.id,source.name);section.append(row);',

@@ -673,6 +673,14 @@ async def test_explicit_legacy_migration_preserves_existing_and_original_options
     assert result["bindings"][0]["entity_id"]=="sensor.old_room"
     assert owner.options==original and not t["rooms"]
     assert prepare(hass,owner,result,"next",floor)[1]["count"]==0
+    result,zone=add_item(result,"zones","Heating")
+    result,manifold=add_item(result,"manifolds","AHS manifold",floor_id=floor,zone_id=zone)
+    result,_=add_item(result,"circuits","1",manifold_id=manifold,position=1)
+    transferred,review=prepare(hass,owner,result,"next",floor,manifold)
+    assert review["count"]==1
+    assert transferred["circuits"][0]["room_id"]==transferred["rooms"][0]["id"]
+    assert transferred["circuits"][0]["hub_legacy_flow_lmin"]==.9
+    assert prepare(hass,owner,transferred,"next",floor,manifold)[1]["count"]==0
 
 
 async def test_portable_full_topology_import_validates_and_recreates_identity(hass):
@@ -732,3 +740,44 @@ async def test_native_cascade_master_commands_are_explicit_and_scoped(hass):
     assert calls==["Auto"]
     with pytest.raises(ValueError,match="shared_control|shared_cascade_control"):
         apply(hass,t,{"name":"Other","source_type":"heat_pump","control_enabled":True,"controls":{"mode":"select.test_cascade"}})
+
+
+async def test_full_configuration_restore_ws_archives_and_rejects_bad_token(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.thermelyvo_engine.storage_identity import generation
+    import json
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"","source_mode":"universal"},options={})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass)
+    seq=0
+    async def call(command,success=True,**payload):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":"hyundai_controller/"+command,"entry_id":owner.entry_id,**payload})
+        response=await client.receive_json()
+        assert response["success"] is success,response
+        return response.get("result")
+    inv=await call("source_inventory")
+    inv=await call("source_save",revision=inv["revision"],payload={"name":"Test gas","source_type":"gas"})
+    view=EntryView(hass,owner.entry_id)
+    prior=view.options["topology"]
+    old_id=prior["sources"][0]["id"]
+    old_gen=generation(view)
+    backup=(await call("configuration_export"))["content"]
+    args={"revision":inv["revision"],"content":backup,"mapping":{}}
+    review=await call("configuration_restore",**args)
+    assert view.options["topology"]==prior and review["counts"]["sources"]==1
+    await call("configuration_restore",False,**args,confirmed=True,token="bad")
+    assert generation(view)==old_gen
+    result=await call("configuration_restore",**args,confirmed=True,token=review["token"])
+    assert result["history_preserved"] and generation(view)!=old_gen
+    assert result["inventory"]["sources"][0]["id"]!=old_id
+    archives=await call("thermelyvo_archives")
+    assert any(a["id"]==result["archive_id"] for a in archives)
+    archived=await call("thermelyvo_archive_export",archive_id=result["archive_id"],kind="configuration")
+    assert archived["options"]["topology"]==prior
+    await call("configuration_restore",False,**args,confirmed=True,token=review["token"])
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()

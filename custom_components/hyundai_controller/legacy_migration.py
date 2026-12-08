@@ -4,9 +4,10 @@ from hashlib import sha256
 from math import isfinite
 from .thermelyvo_engine.configuration_backup import canonical
 from .thermelyvo_engine.topology import add_item
+from .thermelyvo_engine.topology_remove import remove_item
 from .source_inventory import apply, matching_sources, midea_candidates, eligible, registered, KEY
 
-def prepare(hass,owner,topology,revision,floor_id=None):
+def prepare(hass,owner,topology,revision,floor_id=None,manifold_id=None):
     prefix=owner.data.get("prefix")
     options=owner.options
     if not prefix:raise ValueError("not_legacy_installation")
@@ -65,9 +66,44 @@ def prepare(hass,owner,topology,revision,floor_id=None):
         operations.append({"kind":"room","name":name,"entity_id":eid,"floor_id":floor_id,"target_c":target})
         t,rid=add_item(t,"rooms",name,floor_id=floor_id,heating_target_c=target)
         t,_=add_item(t,"bindings",name,room_id=rid,entity_id=eid)
-    if any(v.get("circuits") for v in options.get("room_config",{}).values()):
-        notes.append("Debitele și pozițiile legacy rămân în AHS: asocierea distribuitorului trebuie confirmată manual, nu dedusă.")
+    # AHS has global numbered loops, no manifold identity. Require an explicit
+    # destination and import the old rates as declared references, not observations.
+    if manifold_id is not None:
+        manifold=next((m for m in t["manifolds"] if m["id"]==manifold_id),None)
+        if not manifold:raise ValueError("invalid_manifold")
+        positions=set()
+        for eid,cfg in sorted(options.get("room_config",{}).items()):
+            for raw,flow in sorted(cfg.get("circuits",{}).items()):
+                if not isinstance(raw,str) or not raw.isdigit() or not 1<=int(raw)<=100 or type(flow) not in (int,float) or not isfinite(flow) or not 0<=flow<=10:raise ValueError("invalid_legacy_circuit")
+                pos=int(raw)
+                if pos in positions:raise ValueError("duplicate_legacy_position")
+                positions.add(pos)
+                binding=next((b for b in t["bindings"] if b["entity_id"]==eid),None)
+                if not binding:
+                    notes.append("Circuit "+raw+": camera nu este asociată; păstrat în AHS.")
+                    continue
+                rid=binding["room_id"]
+                room=next(r for r in t["rooms"] if r["id"]==rid)
+                if room["floor_id"]!=manifold["floor_id"]:
+                    notes.append("Circuit "+raw+": etaj diferit; păstrat în AHS.")
+                    continue
+                c=next((c for c in t["circuits"] if c["manifold_id"]==manifold_id and c["position"]==pos),None)
+                if c and c.get("room_id") not in (None,rid):
+                    notes.append("Circuit "+raw+": cameră diferită; nu se suprascrie.")
+                    continue
+                if c and "hub_legacy_flow_lmin" in c:
+                    if c["hub_legacy_flow_lmin"]!=flow:notes.append("Circuit "+raw+": referința deja importată este diferită; nu se suprascrie.")
+                    continue
+                operations.append({"kind":"circuit","name":"Circuit "+raw+" · "+room["name"],"entity_id":eid,"manifold_id":manifold_id,"position":pos,"legacy_flow_lmin":flow})
+                if c is None or c.get("room_id") is None:
+                    if c:t=remove_item(t,"circuits",c["id"],confirmed=True)
+                    t,cid=add_item(t,"circuits",c["name"] if c else raw,manifold_id=manifold_id,room_id=rid,position=pos,length_m=c.get("length_m") if c else None)
+                    c=next(x for x in t["circuits"] if x["id"]==cid)
+                c["hub_legacy_flow_lmin"]=flow
+        notes.append("Debitele importate sunt referințe AHS declarate; pentru analiză confirmă debitele reale într-o observație nouă.")
+    elif any(v.get("circuits") for v in options.get("room_config",{}).values()):
+        notes.append("Selectează explicit distribuitorul pentru importul circuitelor și debitelor legacy.")
     notes.append("Configurația AHS și istoricul original rămân nemodificate. Nu se inventează date istorice Termoreglare.")
     review={"operations":operations,"notes":notes,"count":len(operations)}
-    review["token"]=sha256(canonical([revision,prefix,floor_id,review]).encode()).hexdigest()
+    review["token"]=sha256(canonical([revision,prefix,floor_id,manifold_id,review]).encode()).hexdigest()
     return t,review

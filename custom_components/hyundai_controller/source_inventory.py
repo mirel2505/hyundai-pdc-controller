@@ -199,7 +199,7 @@ def snapshot(hass, entry):
     devices=installation_devices.readings(hass,t)
     installation_summary=installation_devices.summary(t,devices)
     return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
-            "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "floors":deepcopy(t["floors"]),
+            "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "floors":deepcopy(t["floors"]), "manifolds":deepcopy(t["manifolds"]),
             "legacy_primary":entry.owner.data.get("prefix") or None, "bindings":deepcopy(t.get("telemetry",[])),
             "devices":devices,"installation_summary":installation_summary,"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
@@ -495,7 +495,7 @@ async def ws_catalog_restore(hass,connection,msg):
 
 
 @websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/legacy_migrate",vol.Required("entry_id"):str,
-    vol.Required("revision"):str,vol.Optional("floor_id"):str,vol.Optional("token"):str,vol.Optional("confirmed"):bool})
+    vol.Required("revision"):str,vol.Optional("floor_id"):str,vol.Optional("manifold_id"):str,vol.Optional("token"):str,vol.Optional("confirmed"):bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_legacy_migrate(hass,connection,msg):
@@ -511,7 +511,7 @@ async def ws_legacy_migrate(hass,connection,msg):
             view=EntryView(hass,owner.entry_id)
             async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
-                t,review=prepare(hass,owner,view.options.get("topology",empty_topology()),msg["revision"],msg.get("floor_id"))
+                t,review=prepare(hass,owner,view.options.get("topology",empty_topology()),msg["revision"],msg.get("floor_id"),msg.get("manifold_id"))
                 if msg.get("confirmed") is True:
                     if msg.get("token")!=review["token"]:raise ValueError("review_required")
                     if review["count"]:update_options(hass,view,options={**view.options,"topology":t})
