@@ -132,14 +132,15 @@ def analyze(t,series,now,since,mode="heating",journal=()):
         balanced=all(all(abs(e)<=.3+1e-9 for e in h["residual"][r["id"]]) for h in hours for r in rooms)
         row["coverage"]=min(h["coverage"] for h in hours);row["balance_hours"]=24 if balanced else 0
         row["mean_error_c"]=mean(e for h in hours for e in h["errors"][rid])
+        row["within_configured_comfort"]=all(all(error_within(e,comfort_bounds(r)) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
         if balanced:
-            if all(all(error_within(e,comfort_bounds(r)) for e in h["errors"][r["id"]]) for h in hours for r in rooms):
+            if all(all(abs(e)<=.3+1e-9 for e in h["errors"][r["id"]]) for h in hours for r in rooms):
                 row["status"]="near_targets";continue
             # Cooling never receives a supply-direction recommendation here;
             # condensation and terminal-specific limits require separate review.
             if mode=="cooling":row["status"]="review_cooling_and_condensation";continue
-            cold=all(all(e < min(-.3,comfort_bounds(r)[0]) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
-            warm=all(all(e > max(.3,comfort_bounds(r)[1]) for e in h["errors"][r["id"]]) for h in hours for r in rooms)
+            cold=all(all(e < -.3 for e in h["errors"][r["id"]]) for h in hours for r in rooms)
+            warm=all(all(e > .3 for e in h["errors"][r["id"]]) for h in hours for r in rooms)
             comparable=all(h["outdoor_c"]<min(r["heating_target_c"] for r in rooms)-3 for h in hours)
             hydronic=all(set(r.get("hub_emitters",[]) or ["floor_water"])<={"floor_water","radiator","fan_coil","wall_radiant","ceiling_radiant"} for r in rooms)
             sources=[s for s in t["sources"] if set(s.get("zone_ids",[]))&group]
