@@ -22,6 +22,8 @@ def remove_item(topology, collection, identifier, *, confirmed=False):
            for group, field in dependencies.get(collection, ())
            for item in topology[group]):
         raise TopologyError('object_in_use')
+    if collection == 'zones' and any(r.get('hub_terminal', {}).get('zone_id') == identifier for r in topology['rooms']):
+        raise TopologyError('object_in_use')
     if collection == 'zones' and any(identifier in s.get('zone_ids', []) for s in topology['sources']):
         raise TopologyError('object_in_use')
     if collection == 'rooms' and any(identifier in r.get('advanced_context',{}).get('neighbors',{}) for r in topology['rooms'] if r['id']!=identifier):
@@ -53,6 +55,8 @@ def removal_preview(topology, collection, identifiers):
                 for item in topology[group] if item.get(field) in chosen]
     if collection == 'rooms':
         blockers.extend(r['name'] for r in topology['rooms'] if chosen.intersection(r.get('advanced_context',{}).get('neighbors',{})))
+    if collection == 'zones':
+        blockers.extend(r['name'] for r in topology['rooms'] if r.get('hub_terminal', {}).get('zone_id') in chosen)
     sources = [s['name'] for s in topology['sources']
                if collection == 'zones' and chosen.intersection(s.get('zone_ids', []))]
     return {'selected': [x['name'] for x in topology[collection] if x['id'] in chosen],

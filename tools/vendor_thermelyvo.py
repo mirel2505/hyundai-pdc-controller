@@ -126,6 +126,11 @@ def build(upstream):
             host.setdefault("selector", {}).setdefault(key, value)
         host["title"] = "Termic Hub"
         parent_file.write_text(json.dumps(host, ensure_ascii=False, indent=2) + "\n")
+    path = TARGET / "topology_remove.py"
+    text = path.read_text()
+    text = replace(text, "    if collection == 'zones' and any(identifier in s.get('zone_ids', []) for s in topology['sources']):", "    if collection == 'zones' and any(r.get('hub_terminal', {}).get('zone_id') == identifier for r in topology['rooms']):\n        raise TopologyError('object_in_use')\n    if collection == 'zones' and any(identifier in s.get('zone_ids', []) for s in topology['sources']):", count=1)
+    text = replace(text, "    sources = [s['name'] for s in topology['sources']", "    if collection == 'zones':\n        blockers.extend(r['name'] for r in topology['rooms'] if r.get('hub_terminal', {}).get('zone_id') in chosen)\n    sources = [s['name'] for s in topology['sources']", count=1)
+    path.write_text(text)
     path = TARGET / "frontend/panel.js"
     text = path.read_text()
     text = replace(text, "  renderSetup(main) {", (ROOT / "tools/advanced_ui.js").read_text() + "\n  renderSetup(main) {", count=1)
@@ -152,6 +157,7 @@ def build(upstream):
                    'const advanced=this.node("p",this.t("Toate formularele native sunt disponibile și în Configure → Termic Hub → ThermelYVO · configurare avansată.","All native forms are also available in Configure → Termic Hub → ThermelYVO · advanced configuration."),"muted");box.append(advanced);', count=1)
     text = replace(text, 'this.node("h1","THERMELYVO")', 'this.node("h1","Termoreglare")', count=1)
     text = replace(text, '["simple","Simplu","Simple"]', '["simple","Utilizator","User"]', count=1)
+    text = replace(text, "localStorage.setItem(\"thermelyvo.language\",this.panelLanguage);}catch(e){}this.render();", "localStorage.setItem(\"thermelyvo.language\",this.panelLanguage);}catch(e){}this.render();this.dispatchEvent(new CustomEvent(\"termic-hub-language\",{detail:{language:this.panelLanguage},bubbles:true,composed:true}));", count=1)
     text = replace(text, "    const demoButton=this.node(\"button\",this.t(\"Explorează demo\",\"Explore demo\"));demoButton.type=\"button\";demoButton.disabled=this.busy||this.setupBusy||this.journalSaving;demoButton.addEventListener(\"click\",()=>this.startDemo());controls.append(demoButton);", '    // Demo launch removed from Termic Hub production interface.', count=1)
     text = replace(text, "irpat_efficiency/", "hyundai_controller_thermelyvo/")
     text = replace(text, '"irpat-efficiency-panel"', '"termic-hub-thermelyvo-panel"')

@@ -258,7 +258,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     try{localStorage.setItem("termic-hub.language",value);localStorage.setItem("thermelyvo.language",value);}catch(e){}
     this.applyStaticLanguage();
     const child=this.thermelyvoChild;
-    if(child){child.panelLanguage=value;child.render?.();}
+    if(child&&child.panelLanguage!==value){child.panelLanguage=value;child.render?.();}
     if(this._hass&&this._panel)this.refresh();
     if(this.page==="source-catalog")this.renderInventoryList();
   }
@@ -785,7 +785,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     area.hidden=Boolean(this._panel?.config?.prefix)&&!sources.length&&!inv?.devices?.length;
     const reading=(id)=>this._hass.states[id];
     const bind=s=>Object.fromEntries((inv?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===s.id).map(b=>[b.role,b.entity_id]));
-    const key=JSON.stringify([inv?.cascades,inv?.cascade_controls,inv?.activity,inv?.energy,inv?.interval_costs,inv?.devices,inv?.auxiliary_controls,inv?.auxiliary_history,inv?.heaters,inv?.installation_summary,inv?.economics,inv?.solar_advice,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
+    const key=JSON.stringify([this.uiLanguage,inv?.cascades,inv?.cascade_controls,inv?.activity,inv?.energy,inv?.interval_costs,inv?.devices,inv?.auxiliary_controls,inv?.auxiliary_history,inv?.heaters,inv?.installation_summary,inv?.economics,inv?.solar_advice,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
     if(this.inventoryCardsKey===key)return;this.inventoryCardsKey=key;root.replaceChildren();
     if(!sources.length&&!this._panel?.config?.prefix){const p=document.createElement("p");p.textContent="Nicio sursă configurată. Adaugă echipamentele instalației.";root.append(p);}
     for(const [name,group] of Object.entries(inv?.cascades||{})){
