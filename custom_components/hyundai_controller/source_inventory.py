@@ -1,0 +1,216 @@
+"""Shared source catalog, stored in the embedded thermal topology.
+Phase 1: configuration and read-only monitoring, never equipment writes.
+Existing primary 3DStar control is unchanged. No source totals are inferred.
+"""
+from copy import deepcopy
+from math import isfinite
+import re
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
+from .thermelyvo_bridge import DOMAIN, EMBEDDED, OPTION, owner_for, lock, status
+from .thermelyvo_engine.topology import add_item, rename_item, empty_topology
+from .thermelyvo_engine.dashboard_config import revision
+from .thermelyvo_engine.embedded_entry import EntryView, update_options
+from .thermelyvo_engine.telemetry import ROLE_GROUPS, BINARY, TEMPERATURES, UNITS, set_binding
+from .thermelyvo_engine.fuel_economics import configure_fuel
+
+KEY = "hub_source"
+TYPES = ("heat_pump", "gas", "electric", "biomass", "district", "other", "unintegrated")
+PROFILES = ("midea", "generic")
+MIDEA = {
+    "supply_temperature": ("sensor", "water_outlet_temperature"),
+    "return_temperature": ("sensor", "water_inlet_temperature"),
+    "target_supply_temperature": ("sensor", "climate_curve_t1s_calculated_value_1"),
+    "flow": ("sensor", "water_flow"),
+    "thermal_power": ("sensor", "ability_of_hydraulic_module"),
+    "electrical_energy": ("sensor", "electricity_consumption"),
+    "compressor": ("binary_sensor", "compressor_running"),
+    "defrost": ("binary_sensor", "status_bit_1_defrosting"),
+    "compressor_frequency": ("sensor", "compressor_operating_frequency"),
+    "requested_compressor_frequency": ("sensor", "compressor_target_frequency"),
+    "pressure": ("sensor", "water_pressure"),
+    "auxiliary_heat_request": ("binary_sensor", "load_output_auxiliary_heat_source"),
+}
+ROLES = ROLE_GROUPS["sources"]
+
+
+def text_value(value, required=False, limit=120):
+    if not isinstance(value, str) or len(value.strip()) > limit or required and not value.strip():
+        raise ValueError("invalid_text")
+    return value.strip()
+
+
+def positive(value):
+    if value is None:
+        return None
+    if type(value) not in (int,float) or not isfinite(value) or not 0 < value <= 10000:
+        raise ValueError("invalid_number")
+    return float(value)
+
+
+def registered(hass, entity):
+    return hass.states.get(entity) is not None or er.async_get(hass).async_get(entity) is not None
+
+
+def eligible(hass, role, entity):
+    if not isinstance(entity, str) or not registered(hass, entity):
+        return False
+    if role in BINARY:
+        return entity.startswith("binary_sensor.")
+    if not entity.startswith("sensor."):
+        return False
+    state = hass.states.get(entity)
+    unit = state.attributes.get("unit_of_measurement") if state else None
+    if unit is None:
+        return state is None or state.state in ("unavailable", "unknown")
+    if role in TEMPERATURES:
+        return unit in ("°C", "°F", "K", "C", "F")
+    return unit in UNITS[role][1]
+
+
+def midea_candidates(hass):
+    result = []
+    suffix = "_water_outlet_temperature"
+    for eid in sorted(hass.states.async_entity_ids("sensor")):
+        if not eid.endswith(suffix):
+            continue
+        prefix = eid[7:-len(suffix)]
+        if hass.states.get(f"select.{prefix}_operational_mode") is None:
+            continue
+        bindings = {r: f"{d}.{prefix}_{s}" for r,(d,s) in MIDEA.items()
+                    if eligible(hass,r,f"{d}.{prefix}_{s}")}
+        result.append({"prefix":prefix,"bindings":bindings})
+    return result
+
+
+def snapshot(hass, entry):
+    t = entry.options.get("topology", empty_topology())
+    return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
+            "zones":deepcopy(t["zones"]), "bindings":deepcopy(t.get("telemetry",[])),
+            "midea":midea_candidates(hass)}
+
+
+def apply(hass, topology, payload):
+    """Validate metadata and role bindings; preserve topology identities and history."""
+    t=deepcopy(topology)
+    name=text_value(payload["name"],True)
+    kind=payload["source_type"]
+    profile=payload.get("profile","generic")
+    if kind not in TYPES or profile not in PROFILES or profile=="midea" and kind!="heat_pump":
+        raise ValueError("invalid_profile")
+    sid=payload.get("id")
+    old=next((x for x in t["sources"] if x["id"]==sid),None)
+    if sid is not None and old is None:
+        raise ValueError("invalid_reference")
+    if old and old["source_type"]!=kind:
+        raise ValueError("source_type_identity")
+    prefix=text_value(payload.get("prefix",""))
+    if profile=="midea":
+        if not re.fullmatch(r"[a-z0-9_]+",prefix) or prefix not in {x["prefix"] for x in midea_candidates(hass)} and (old or {}).get(KEY,{}).get("prefix")!=prefix:
+            raise ValueError("missing_bridge")
+        if any(x["id"]!=sid and x.get(KEY,{}).get("prefix")==prefix for x in t["sources"]):
+            raise ValueError("duplicate_bridge")
+    else:
+        prefix=""
+    parent=payload.get("parent_id") or None
+    subtype=payload.get("subtype","")
+    if subtype not in ("","ibh","tbh","external_heater"):
+        raise ValueError("invalid_subtype")
+    if subtype and kind!="electric":
+        raise ValueError("invalid_subtype")
+    if parent and (kind!="electric" or parent==sid or not any(x["id"]==parent and x["source_type"]=="heat_pump" for x in t["sources"])):
+        raise ValueError("invalid_parent")
+    group=text_value(payload.get("cascade_group",""))
+    if group and kind!="heat_pump":
+        raise ValueError("invalid_cascade")
+    role=payload.get("cascade_role","member")
+    if role not in ("member","leader"):
+        raise ValueError("invalid_cascade")
+    if group and role=="leader" and any(x["id"]!=sid and x.get(KEY,{}).get("cascade_group")==group and x.get(KEY,{}).get("cascade_role")=="leader" for x in t["sources"]):
+        raise ValueError("duplicate_leader")
+    bindings=payload.get("bindings",{})
+    if not isinstance(bindings,dict) or not set(bindings)<=set(ROLES):
+        raise ValueError("invalid_role")
+    if not old:
+        t,sid=add_item(t,"sources",name,source_type=kind,zone_ids=[])
+    else:
+        t=rename_item(t,"sources",sid,name)
+    source=next(x for x in t["sources"] if x["id"]==sid)
+    source[KEY]={"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
+                 "model":text_value(payload.get("model","")),"capacity_kw":positive(payload.get("capacity_kw")),
+                 "cascade_group":group,"cascade_role":role,"subtype":subtype,"parent_id":parent}
+    for r,eid in bindings.items():
+        previous=next((x for x in t.get("telemetry",[]) if x["group"]=="sources" and x["owner_id"]==sid and x["role"]==r),{})
+        if eid==previous.get("entity_id"):
+            continue
+        if eid is not None and not eligible(hass,r,eid):
+            raise ValueError("invalid_entity")
+        if eid is not None and r in ("electrical_energy","thermal_energy") and any(x["owner_id"]!=sid and x["role"] in ("electrical_energy","thermal_energy") and x["entity_id"]==eid for x in t.get("telemetry",[])):
+            raise ValueError("shared_meter")
+        t=set_binding(t,"sources",sid,r,eid,previous.get("name"))
+    # Explicit tariff settings, shared with the existing Termoreglare fuel model.
+    if "fuel" in payload:
+        if kind!="gas" or not isinstance(payload["fuel"],dict):
+            raise ValueError("invalid_fuel")
+        raw=payload["fuel"]
+        if raw.get("kind") not in ("natural_gas","lpg"):
+            raise ValueError("invalid_fuel")
+        old_fuel=next(x for x in t["sources"] if x["id"]==sid).get("fuel",{})
+        args=dict(kind=raw["kind"],basis=raw["basis"],billing_unit=raw["billing_unit"],
+                  tariff=raw["tariff"],fuel_currency=raw["currency"],billing_kwh_per_unit=raw.get("billing_kwh_per_unit"),
+                  meter_entity=old_fuel.get("meter_entity"),meter_unit=old_fuel.get("meter_unit"),
+                  meter_kwh_per_unit=old_fuel.get("meter_kwh_per_unit"),efficiency_percent=old_fuel.get("efficiency_percent"),
+                  auxiliary_kwh_per_heat_kwh=old_fuel.get("auxiliary_kwh_per_heat_kwh"))
+        if args["billing_unit"] not in (("kWh",) if args["kind"]=="natural_gas" else ("L","kg")):
+            raise ValueError("invalid_fuel_unit")
+        t=configure_fuel(t,sid,**args)
+    return t
+
+
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/source_inventory",vol.Required("entry_id"):str})
+@websocket_api.require_admin
+@callback
+def ws_inventory(hass,connection,msg):
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None or status(hass,owner)["mode"]!="embedded":
+        connection.send_error(msg["id"],"configuration_unavailable","Initialize or migrate Termoreglare first")
+        return
+    connection.send_result(msg["id"],snapshot(hass,EntryView(hass,owner.entry_id)))
+
+
+@websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/source_save",vol.Required("entry_id"):str,
+                                  vol.Required("revision"):str,vol.Required("payload"):dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save(hass,connection,msg):
+    owner=owner_for(hass,msg["entry_id"])
+    if owner is None:
+        connection.send_error(msg["id"],"invalid_reference","Unknown installation")
+        return
+    async with lock(hass,owner):
+        if status(hass,owner)["mode"]!="embedded":
+            connection.send_error(msg["id"],"configuration_unavailable","Initialize or migrate Termoreglare first")
+            return
+        view=EntryView(hass,owner.entry_id)
+        import asyncio
+        locks=hass.data[EMBEDDED].setdefault("draft_locks",{})
+        async with locks.setdefault(view.entry_id,asyncio.Lock()):
+            if revision(view)!=msg["revision"]:
+                connection.send_error(msg["id"],"configuration_changed","Reload configuration")
+                return
+            try:
+                t=apply(hass,view.options.get("topology",empty_topology()),msg["payload"])
+                update_options(hass,view,options={**view.options,"topology":t})
+                connection.send_result(msg["id"],snapshot(hass,view))
+            except (ValueError,TypeError,KeyError) as exc:
+                connection.send_error(msg["id"],"invalid_configuration",str(exc))
+
+
+def async_register_api(hass):
+    key="hyundai_controller_source_api_registered"
+    if not hass.data.get(key):
+        websocket_api.async_register_command(hass,ws_inventory)
+        websocket_api.async_register_command(hass,ws_save)
+        hass.data[key]=True

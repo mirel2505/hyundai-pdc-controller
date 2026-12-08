@@ -41,9 +41,20 @@ class HyundaiControllerFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
-        return self._bridge_form("user", user_input)
+        if user_input is not None and "prefix" in user_input:
+            return self._bridge_form("user", user_input)
+        return self.async_show_menu(step_id="user", menu_options=["universal", "midea_legacy"])
+
+    async def async_step_universal(self, user_input=None):
+        """No heat-pump bridge required; configure equipment in the shared catalog."""
+        return self.async_create_entry(title="Termic Hub", data={"prefix": "", "source_mode": "universal"})
+
+    async def async_step_midea_legacy(self, user_input=None):
+        return self._bridge_form("midea_legacy", user_input)
 
     async def async_step_reconfigure(self, user_input=None):
+        if self._get_reconfigure_entry().data.get("source_mode") == "universal":
+            return self.async_abort(reason="use_source_catalog")
         return self._bridge_form("reconfigure", user_input)
 
     def _bridge_form(self, step_id, user_input):
@@ -71,7 +82,7 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
     """Edit one source per flow, preserving other options."""
 
     async def async_step_init(self, user_input=None):
-        steps = ["pump", "meter", "temperature", "learning", "thermal_power"]
+        steps = ["pump", "meter", "temperature", "learning", "thermal_power"] if self.config_entry.data.get("prefix") else ["temperature"]
         if self.config_entry.options.get("temperatures"):
             steps.extend(["rename", "remove", "room_thermal", "thermal_revision"])
         if self.config_entry.options.get("thermelyvo_embedded") and hasattr(self, "async_step_thermelyvo_native"):

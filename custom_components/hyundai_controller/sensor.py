@@ -13,7 +13,7 @@ from .learning import LearningSensor
 
 async def async_setup_entry(hass, entry, async_add_entities):
     sources = entry.options.get("temperatures", {})
-    entities = [LearningSensor(entry)]
+    entities = [LearningSensor(entry)] if entry.data.get("prefix") else []
     if sources:
         entities.append(HouseTemperature(entry.entry_id, sources))
     async_add_entities(entities)

@@ -17,6 +17,8 @@ MODULE = "/hyundai_controller/panel-0.6.1.js"
 
 async def async_setup(hass, config):
     async_register_api(hass)
+    from .source_inventory import async_register_api as register_inventory
+    register_inventory(hass)
     await hass.http.async_register_static_paths([
         StaticPathConfig("/hyundai_controller/brand-icon-0.6.1.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
@@ -37,7 +39,16 @@ async def async_setup_entry(hass, entry):
         hass, PATH, "hyundai-pdc-panel-v0601", sidebar_title="Termic Hub",
         sidebar_icon="mdi:heat-pump", module_url=MODULE, config=config,
     )
-    entry.async_on_unload(register(hass, config["prefix"]))
+    if config.get("prefix"):
+        entry.async_on_unload(register(hass, config["prefix"]))
+    elif entry.data.get("source_mode") == "universal" and OPTION not in entry.options:
+        # Do not bypass an existing standalone installation or overwrite its history.
+        from .thermelyvo_bridge import old_entries, available, initialize
+        if available() and not old_entries(hass):
+            try:
+                await initialize(hass, entry, "fresh")
+            except Exception:
+                _LOGGER.exception("Initial shared configuration could not start; retry from panel")
     try:
         await async_start_embedded(hass, entry)
     except Exception:
