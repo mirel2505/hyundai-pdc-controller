@@ -31,7 +31,7 @@ BASE={
 MEAS=("fluid_type","density_kg_m3","cp_j_kgk","tariff","currency","power_boundary_confirmed","energy_boundary_confirmed")
 EXTRA={
     "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c"},
-    "rooms":{"ha_area_id","comfort_tolerance_c","condensation_margin_c","room_physics","advanced_context","hub_emitters","hub_terminal","hub_terminal_intervention_at"},
+    "rooms":{"ha_area_id","comfort_tolerance_c","comfort_lower_c","comfort_upper_c","condensation_margin_c","room_physics","advanced_context","hub_emitters","hub_terminal","hub_terminal_intervention_at"},
     "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
     "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
 }
@@ -113,6 +113,11 @@ def prepare(hass,current,content,mapping,revision):
             if group=="rooms":
                 for k,lo,hi in (("comfort_tolerance_c",.1,2),("condensation_margin_c",2,5)):
                     if k in old:item[k]=number(old[k],lo,hi)
+                if "comfort_lower_c" in old or "comfort_upper_c" in old:
+                    from .thermelyvo_engine.temperature import valid_bounds
+                    lo,hi=old.get("comfort_lower_c"),old.get("comfort_upper_c")
+                    if not valid_bounds(lo,hi):raise ValueError("invalid_number")
+                    item.update(comfort_lower_c=lo,comfort_upper_c=hi)
                 if "hub_emitters" in old:
                     from .thermelyvo_engine.advanced_config import apply as advanced_apply
                     t=advanced_apply(hass,t,"advanced_emitters",{"id":new,"emitters":old["hub_emitters"]})
