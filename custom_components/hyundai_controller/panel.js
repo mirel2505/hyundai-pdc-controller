@@ -638,7 +638,48 @@ const UI_EN=Object.freeze({
   "Tur Hyundai": "Hyundai supply",
   "Retur Hyundai": "Hyundai return",
   "Tur Ariston": "Ariston supply",
-  "Retur Ariston": "Ariston return"
+  "Retur Ariston": "Ariston return",
+  "Citiri Modbus incomplete sau prea vechi. Aștept raportări noi.": "Incomplete or stale Modbus readings. Waiting for new reports.",
+  "Repere nominale și interval orientativ de fluxostat, nu limite de capacitate instantanee. Confirmă modelul fizic; nu se comandă circulatorul.": "Rated reference values and indicative flow switch range, not instantaneous capacity limits. Confirm the physical model; the circulation pump is not controlled.",
+  "Echivalent apă pură, nu putere termică validată pentru amestec cu antigel.": "Pure-water equivalent, not validated thermal power for an antifreeze mixture.",
+  "Hyundai R32 monobloc 6 kW (referință condiționată de model)": "Hyundai R32 monobloc 6 kW (model-dependent reference)",
+  "Sistemul este în așteptare sau tranziție": "System is waiting or switching",
+  "Sistemul nu este în modul Încălzire": "System is not in heating mode",
+  "Jurnal termic": "Thermal journal",
+  "Consum observat în ultimele 24 h. Datele incomplete nu sunt totaluri zilnice.": "Observed consumption over the last 24 h. Incomplete data is not a daily total.",
+  "Hyundai · electricitate": "Hyundai · electricity",
+  "Ariston · gaz": "Ariston · gas",
+  "Ariston · electricitate": "Ariston · electricity",
+  "Acoperire citiri": "Reading coverage",
+  "Costul estimat se calculează cu tariful introdus de tine. Nu schimbă setările echipamentelor.": "Estimated cost uses the tariff you enter. It does not change equipment settings.",
+  "Electricitate (lei/kWh)": "Electricity (RON/kWh)",
+  "Gaz (lei/kWh)": "Gas (RON/kWh)",
+  "Conversie GPL (kWh/litru)": "LPG conversion (kWh/litre)",
+  "Tarif combustibil din catalog (": "Catalog fuel tariff (",
+  "GPL (lei/litru)": "LPG (RON/litre)",
+  "Gaz natural (lei/kWh)": "Natural gas (RON/kWh)",
+  "Echivalent GPL: ": "LPG equivalent: ",
+  "Combustibil Ariston: ": "Ariston fuel: ",
+  "Electricitate Ariston: ": "Ariston electricity: ",
+  "Introdu tarifele pentru estimare.": "Enter tariffs for an estimate.",
+  "Tariful combustibilului este preluat din catalogul comun; editează-l acolo.": "The fuel tariff comes from the shared catalog; edit it there.",
+  "Tariful din acest formular este o estimare temporară. Configurează centrala și combustibilul în catalogul comun pentru salvare.": "The tariff in this form is a temporary estimate. Configure the boiler and fuel in the shared catalog to save it.",
+  "Configurare echipamente și tarife": "Equipment and tariff configuration",
+  "Selectează contorul care reprezintă energia consumată de pompa de căldură. Configurarea senzorilor interiori rămâne disponibilă în Parametri.": "Select the meter representing heat pump energy consumption. Indoor sensor configuration remains available in Parameters.",
+  "Evenimente observate de algoritmul local. Nu reprezintă jurnalul complet Home Assistant.": "Events observed by the local algorithm. This is not the complete Home Assistant log.",
+  "Niciun eveniment nou înregistrat.": "No new events recorded.",
+  "Degivrare · ": "Defrost · ",
+  "Comutare spre ": "Switch to ",
+  "Ultima comandă AHS": "Last AHS command",
+  "Citiri în 24 h": "Readings in 24 h",
+  "Ultima citire": "Last reading",
+  "Analiză Expert": "Expert analysis",
+  "Diagnostic Hyundai": "Hyundai diagnostics",
+  "Diagnostic Ariston": "Ariston diagnostics",
+  "Interfață": "Interface",
+  "Integrare": "Integration",
+  "Control hibrid Hyundai și Ariston. ThermelYVO recomandă; numai comenzile explicite din Surse de căldură comandă echipamentele.": "Hyundai and Ariston hybrid control. Thermal regulation provides advice; only explicit commands in Heating sources control equipment.",
+  "Versiuni și modificări": "Versions and changes"
 });
 const serviceSettings = new Map(catalog.filter(item => item.range).map(item => [item.key, item]));
 const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -776,6 +817,18 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(Object.hasOwn(UI_EN,value))return UI_EN[value];
     for(const prefix of ["Comandă · ","Stare exactă raportată · ","Opțiuni autorizate · ","Minim documentat · ","Maxim documentat · ","Unitate · ","Valoare nativă · "])if(value.startsWith(prefix))return UI_EN[prefix]+this.uiText(value.slice(prefix.length));
     return value;
+  }
+  legacyInsightText(value){
+    const text=this.uiText(value);
+    if(this.uiLanguage!=="en"||typeof text!=="string")return text;
+    return text
+      .replace(/^(\d+) ore și (\d+) degivrări complete în istoricul local\.$/,"$1 hours and $2 completed defrost cycles in local history.")
+      .replace(/^Durată: /,"Duration: ")
+      .replace(/^Revenire la cel mult 1 °C sub turul anterior: /,"Recovery to within 1 °C below the previous supply: ")
+      .replace(/^Scăderea turului: /,"Supply temperature drop: ")
+      .replace(/^Țintă minus tur: ([-\d.]+) °C acum\. Istoric: /,"Target minus supply: $1 °C now. History: ")
+      .replace(/Istoric insuficient \((\d+)\/3\)\.$/,"Insufficient history ($1/3).")
+      .replace(/Mediană ([-\d.]+) (min|°C) · interval observat ([-\d.]+)–([-\d.]+) (min|°C) · (\d+) cazuri\.$/,"Median $1 $2 · observed range $3–$4 $5 · $6 cases.");
   }
   uiOption(field,value,label){
     // User names, HA entity IDs, raw controller values and device labels stay intact.
@@ -1982,7 +2035,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.learningState=entity;
     this.renderObservations(entity);
     const data=entity?.attributes?.insights||{};
-    this.$("#quality").textContent=data.quality || (id?tr("Se așteaptă date locale."):tr("Învățarea este oprită sau senzorul este indisponibil."));
+    this.$("#quality").textContent=this.legacyInsightText(data.quality) || (id?tr("Se așteaptă date locale."):tr("Învățarea este oprită sau senzorul este indisponibil."));
     if(entity?.attributes?.last_sample) this.$("#quality").textContent += " Ultima citire: "+new Date(entity.attributes.last_sample*1000).toLocaleTimeString("ro-RO")+".";
     this.$("#chart").hidden=!entity;
     const root=this.$("#findings");root.replaceChildren();
@@ -1990,7 +2043,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       if(!data[key])continue;
       const section=document.createElement("section");section.className="surface";
       const heading=document.createElement("h3");heading.textContent=title;
-      const text=document.createElement("p");text.textContent=data[key];
+      const text=document.createElement("p");text.textContent=this.legacyInsightText(data[key]);
       section.append(heading,text);root.append(section);
     }
     for(const b of this.shadowRoot.querySelectorAll(".periods button"))b.setAttribute("aria-pressed",String(parseInt(b.textContent)===this.hours));
@@ -2033,7 +2086,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const tc={phase:current.phase,outside:current.outside,flow:current.flow, target:current.target,back:current.back};
     const currentPhase={PDC:tr("Pompa de căldură încălzește"),AHS:tr("Centrala încălzește"),defrost:tr("Pompa se degivrează"),idle:tr("Sursele sunt în repaus"),transition:tr("Sistemul este în tranziție"),unknown:tr("Sursa nu poate fi confirmată"),other:tr("Sistemul nu este în încălzire")};
     const liveReport=Boolean(current.phase&&Number.isFinite(current.reported_at)&&Math.abs(Date.now()/1000-current.reported_at)<=360&&!health.learning_errors?.sample&&!health.learning_errors?.observations);
-    const status=card(user,tr("Cum funcționează încălzirea"),liveReport?(currentPhase[tc.phase]||u.status):tr("Starea curentă se actualizează"));
+    const status=card(user,tr("Cum funcționează încălzirea"),liveReport?(currentPhase[tc.phase]||tr(u.status)):tr("Starea curentă se actualizează"));
     status.classList.add("status-card");
     const waterNow=liveReport&&Number.isFinite(tc.flow)&&Number.isFinite(tc.target);
     if(waterNow&&tc.phase==="PDC")addText(status,Math.abs(tc.target-tc.flow)<=1?tr("Apa trimisă spre instalație este aproape de temperatura cerută."):tc.target-tc.flow>2?tr("Temperatura apei este momentan sub cea cerută; o singură citire nu dovedește o limitare de putere."):tr("Există o abatere momentană față de ținta apei."));
@@ -2048,11 +2101,11 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     grid(signals,Object.entries(health.signals||{}).map(([k,s])=>[k,(s.held?tr("Valoare păstrată · nu este o raportare nouă"):s.valid?tr("Valid"):tr("Lipsă / expirat"))+" · "+(Number.isFinite(s.age_seconds)?Math.round(s.age_seconds/60)+" min":"—")]));
     const ref=health.technical_reference;
     if(ref){
-      const section=card(metrics,tr("Referințe tehnice Hyundai"),ref.note);
-      grid(section,[[tr("Model de referință"),ref.profile],[tr("ΔT orientativ"),v(ref.delta_reference,"°C")],[tr("Debit fluxostat orientativ"),ref.flow_reference.join("–")+" m³/h"],[tr("Înălțime pompă maximă"),v(ref.head_max_m,"mCA")],[tr("ΔT observat"),v(ref.delta,"°C")],[tr("Echivalent apă pură"),v(ref.water_equivalent_kw,"kW")]]);
+      const section=card(metrics,tr("Referințe tehnice Hyundai"),tr(ref.note));
+      grid(section,[[tr("Model de referință"),tr(ref.profile)],[tr("ΔT orientativ"),v(ref.delta_reference,"°C")],[tr("Debit fluxostat orientativ"),ref.flow_reference.join("–")+" m³/h"],[tr("Înălțime pompă maximă"),v(ref.head_max_m,"mCA")],[tr("ΔT observat"),v(ref.delta,"°C")],[tr("Echivalent apă pură"),v(ref.water_equivalent_kw,"kW")]]);
       if(ref.flow_outside_reference){const note=document.createElement("p");note.textContent=tr("Debitul raportat este în afara intervalului orientativ. Nu înseamnă automat defect; verifică măsurarea și condițiile hidraulice.");section.append(note);}
       for(const row of ref.rated||[]){const line=document.createElement("p");line.textContent="A7/W"+row.flow+": "+v(row.heat,tr("kW termici"))+" · "+v(row.electric,tr("kW electrici"))+" · COP "+row.cop;section.append(line);}
-      if(ref.water_equivalent_note){const note=document.createElement("p");note.textContent=ref.water_equivalent_note;section.append(note);}
+      if(ref.water_equivalent_note){const note=document.createElement("p");note.textContent=tr(ref.water_equivalent_note);section.append(note);}
       for(const [label,url] of [[tr("Fișă tehnică publică"),ref.source],[tr("Referință hidraulică"),ref.hydraulics_source]])if(typeof url==="string"&&url.startsWith("https://www.sibotherm.com/")){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=label;section.append(link,document.createElement("p"));}
     }
     const historicalAdvice=card(metrics,tr("Observații anterioare și context"),tr("Aceste observații nu autorizează modificarea turului. Recomandarea curentă este exclusiv în tabul Termoreglare."));
@@ -2143,41 +2196,42 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     while(list.children.length>sources.length)list.lastChild.remove();
   }
   renderExtra(){
-    const titles={costs:"Consum și costuri",meter:"Contor electric",journal:"Jurnal termic",advanced:"Diagnostic avansat",about:"Despre integrare"};
+    const tr=value=>this.uiText(value);
+    const titles={costs:tr("Consum și costuri"),meter:tr("Contor electric"),journal:tr("Jurnal termic"),advanced:tr("Diagnostic avansat"),about:tr("Despre integrare")};
     const root=this.$("#extra-body"),page=this.page;
     this.$("#extra-title").textContent=titles[page]||"";
     const e=this._hass?.states?.[this._panel?.config?.learning_entity],d=e?.attributes?.observations||{},p=d.pdc||{},a=d.ariston||{};
     const val=(x,u)=>Number.isFinite(x)?display(x,u):"—";
     const key=JSON.stringify([page,d.samples,d.current,d.pdc,d.ariston,d.events,d.missing,this.state("freq"),this.state("freq_target"),this._hass?.states?.["sensor.homeheat_control_ahs_transition"]?.state]);
     if(this.extraKey===key)return;this.extraKey=key;root.replaceChildren();
-    const line=(label,value)=>{const r=document.createElement("div");r.className="row";const l=document.createElement("span"),v=document.createElement("strong");l.textContent=label;v.textContent=value;r.append(l,v);root.append(r);};
+    const line=(label,value)=>{const r=document.createElement("div");r.className="row";const l=document.createElement("span"),v=document.createElement("strong");l.textContent=tr(label);v.textContent=value;r.append(l,v);root.append(r);};
     const note=t=>{const p=document.createElement("p");p.className="muted";p.textContent=t;root.append(p);};
     const jump=(title,dest,expert=false)=>{const b=document.createElement("button");b.textContent=title;b.onclick=()=>{if(expert)this.learnMode="expert";this.navigate(dest);};root.append(b);};
     if(page==="costs"){
-      note("Consum observat în ultimele 24 h. Datele incomplete nu sunt totaluri zilnice.");
-      line("Hyundai · electricitate",val(p.electric,"kWh"));line("Ariston · gaz",val(a.gas,"kWh"));line("Ariston · electricitate",val(a.electric,"kWh"));line("Acoperire citiri",val(d.coverage,"%"));
-      note("Costul estimat se calculează cu tariful introdus de tine. Nu schimbă setările echipamentelor.");
+      note(tr("Consum observat în ultimele 24 h. Datele incomplete nu sunt totaluri zilnice."));
+      line(tr("Hyundai · electricitate"),val(p.electric,"kWh"));line(tr("Ariston · gaz"),val(a.gas,"kWh"));line(tr("Ariston · electricitate"),val(a.electric,"kWh"));line(tr("Acoperire citiri"),val(d.coverage,"%"));
+      note(tr("Costul estimat se calculează cu tariful introdus de tine. Nu schimbă setările echipamentelor."));
       const form=document.createElement("div");form.className="tariff-form";
-      const fields=[["electric","Electricitate (lei/kWh)"],["gas","Gaz (lei/kWh)"],["factor","Conversie GPL (kWh/litru)"]],inputs={};
+      const fields=[["electric",tr("Electricitate (lei/kWh)")],["gas",tr("Gaz (lei/kWh)")],["factor",tr("Conversie GPL (kWh/litru)")]],inputs={};
       const rates=this.tariffs||{},kind=document.createElement("select"),fuelLabel=document.createElement("label");
-      fuelLabel.textContent="Combustibil";kind.add(new Option("Gaz natural","natural_gas"));kind.add(new Option("GPL","lpg"));kind.value=rates.kind||"natural_gas";fuelLabel.append(kind);form.append(fuelLabel);
+      fuelLabel.textContent=tr("Combustibil");kind.add(new Option(tr("Gaz natural"),"natural_gas"));kind.add(new Option(tr("GPL"),"lpg"));kind.value=rates.kind||"natural_gas";fuelLabel.append(kind);form.append(fuelLabel);
       const labels={};
       const rootId=this.boilerId("ch_flow_temp"),inv=this.sourceInventory;
       const matching=(inv?.sources||[]).filter(s=>s.source_type==="gas"&&inv.bindings.some(b=>b.owner_id===s.id&&b.group==="sources"&&b.role==="supply_temperature"&&b.entity_id===rootId));
       const shared=matching.length===1?matching[0].fuel:null;
       if(shared){kind.value=shared.kind;rates.gas=String(shared.tariff);rates.factor=String(shared.billing_kwh_per_unit);kind.disabled=true;}
-      for(const [k,l] of fields){const label=document.createElement("label"),input=document.createElement("input");label.textContent=l;labels[k]=label;input.type="number";input.min="0";input.step=".001";input.placeholder="Tarif";input.value=rates[k]??"";input.oninput=()=>{this.tariffs??={};this.tariffs[k]=input.value;calculate();};label.append(input);form.append(label);inputs[k]=input;}
+      for(const [k,l] of fields){const label=document.createElement("label"),input=document.createElement("input");label.textContent=l;labels[k]=label;input.type="number";input.min="0";input.step=".001";input.placeholder=tr("Tarif");input.value=rates[k]??"";input.oninput=()=>{this.tariffs??={};this.tariffs[k]=input.value;calculate();};label.append(input);form.append(label);inputs[k]=input;}
       const total=document.createElement("p");total.className="cost-total";
-      const updateLabels=()=>{const lpg=kind.value==="lpg";labels.gas.firstChild.textContent=shared?"Tarif combustibil din catalog ("+shared.currency+"/"+shared.billing_unit+")":lpg?"GPL (lei/litru)":"Gaz natural (lei/kWh)";labels.factor.hidden=!lpg;inputs.gas.disabled=!!shared;inputs.factor.disabled=!!shared;};
+      const updateLabels=()=>{const lpg=kind.value==="lpg";labels.gas.firstChild.textContent=shared?tr("Tarif combustibil din catalog (")+shared.currency+"/"+shared.billing_unit+")":lpg?tr("GPL (lei/litru)"):tr("Gaz natural (lei/kWh)");labels.factor.hidden=!lpg;inputs.gas.disabled=!!shared;inputs.factor.disabled=!!shared;};
       kind.onchange=()=>{this.tariffs??={};this.tariffs.kind=kind.value;this.tariffs.gas="";this.tariffs.factor="";inputs.gas.value="";inputs.factor.value="";updateLabels();calculate();};
-      function calculate(){const re=inputs.electric.value===""?NaN:Number(inputs.electric.value),rate=inputs.gas.value===""?NaN:Number(inputs.gas.value),factor=shared?shared.billing_kwh_per_unit:kind.value==="lpg"?(inputs.factor.value===""?NaN:Number(inputs.factor.value)):1,rg=Number.isFinite(factor)&&factor>0?rate/factor:NaN;const parts=[];if(kind.value==="lpg"&&Number.isFinite(rg))parts.push("Echivalent GPL: "+rg.toFixed(3)+" "+(shared?.currency||"lei")+"/kWh");if(Number.isFinite(re)&&re>=0&&Number.isFinite(p.electric))parts.push("Hyundai: "+val(p.electric*re,"lei"));if(Number.isFinite(rg)&&rg>=0&&Number.isFinite(a.gas))parts.push("Combustibil Ariston: "+val(a.gas*rg,shared?.currency||"lei"));if(Number.isFinite(re)&&re>=0&&Number.isFinite(a.electric))parts.push("Electricitate Ariston: "+val(a.electric*re,"lei"));total.textContent=parts.join(" · ")||"Introdu tarifele pentru estimare.";}
+      function calculate(){const re=inputs.electric.value===""?NaN:Number(inputs.electric.value),rate=inputs.gas.value===""?NaN:Number(inputs.gas.value),factor=shared?shared.billing_kwh_per_unit:kind.value==="lpg"?(inputs.factor.value===""?NaN:Number(inputs.factor.value)):1,rg=Number.isFinite(factor)&&factor>0?rate/factor:NaN;const parts=[];if(kind.value==="lpg"&&Number.isFinite(rg))parts.push(tr("Echivalent GPL: ")+rg.toFixed(3)+" "+(shared?.currency||"lei")+"/kWh");if(Number.isFinite(re)&&re>=0&&Number.isFinite(p.electric))parts.push("Hyundai: "+val(p.electric*re,"lei"));if(Number.isFinite(rg)&&rg>=0&&Number.isFinite(a.gas))parts.push(tr("Combustibil Ariston: ")+val(a.gas*rg,shared?.currency||"lei"));if(Number.isFinite(re)&&re>=0&&Number.isFinite(a.electric))parts.push(tr("Electricitate Ariston: ")+val(a.electric*re,"lei"));total.textContent=parts.join(" · ")||tr("Introdu tarifele pentru estimare.");}
       form.append(total);root.append(form);updateLabels();calculate();
-      if(shared)note("Tariful combustibilului este preluat din catalogul comun; editează-l acolo.");else note("Tariful din acest formular este o estimare temporară. Configurează centrala și combustibilul în catalogul comun pentru salvare.");
-      jump("Configurare echipamente și tarife","source-catalog");
-    }else if(page==="meter"){note("Selectează contorul care reprezintă energia consumată de pompa de căldură. Configurarea senzorilor interiori rămâne disponibilă în Parametri.");jump("Senzori interiori","settings");}
-    else if(page==="journal"){note("Evenimente observate de algoritmul local. Nu reprezintă jurnalul complet Home Assistant.");const events=d.events||[];if(!events.length)note("Niciun eveniment nou înregistrat.");for(const ev of events){const when=new Date(ev.t*1000).toLocaleString("ro-RO");line(when,ev.type==="defrost"?"Degivrare · "+val(ev.duration,"min"):("Comutare spre "+(ev.to==="PDC"?"Hyundai":"Ariston")+" · "+val(ev.delay,"min")));}const tr=this._hass?.states?.["sensor.homeheat_control_ahs_transition"];if(tr)line("Ultima comandă AHS",tr.attributes?.message||tr.state);}
-    else if(page==="advanced"){line("Citiri în 24 h",String(d.samples??"—"));line("Acoperire",val(d.coverage,"%"));line("Ultima citire",e?.attributes?.last_sample?new Date(e.attributes.last_sample*1000).toLocaleString("ro-RO"):"—");line("Frecvență compresor",display(number(this.state("freq")),"Hz")+" / "+display(number(this.state("freq_target")),"Hz"));jump("Analiză Expert","learning",true);jump("Diagnostic Hyundai","diagnostics");jump("Diagnostic Ariston","boiler-diagnostics");}
-    else if(page==="about"){line("Interfață","v0.7.0");line("Integrare","Termic Hub");note("Control hibrid Hyundai și Ariston. ThermelYVO recomandă; numai comenzile explicite din Surse de căldură comandă echipamentele.");const link=document.createElement("a");link.href="https://github.com/mirel2505/hyundai-pdc-controller/releases";link.target="_blank";link.rel="noopener noreferrer";link.textContent="Versiuni și modificări";root.append(link);}
+      if(shared)note(tr("Tariful combustibilului este preluat din catalogul comun; editează-l acolo."));else note(tr("Tariful din acest formular este o estimare temporară. Configurează centrala și combustibilul în catalogul comun pentru salvare."));
+      jump(tr("Configurare echipamente și tarife"),"source-catalog");
+    }else if(page==="meter"){note(tr("Selectează contorul care reprezintă energia consumată de pompa de căldură. Configurarea senzorilor interiori rămâne disponibilă în Parametri."));jump(tr("Senzori interiori"),"settings");}
+    else if(page==="journal"){note(tr("Evenimente observate de algoritmul local. Nu reprezintă jurnalul complet Home Assistant."));const events=d.events||[];if(!events.length)note(tr("Niciun eveniment nou înregistrat."));for(const ev of events){const when=new Date(ev.t*1000).toLocaleString("ro-RO");line(when,ev.type==="defrost"?tr("Degivrare · ")+val(ev.duration,"min"):(tr("Comutare spre ")+(ev.to==="PDC"?"Hyundai":"Ariston")+" · "+val(ev.delay,"min")));}const tr=this._hass?.states?.["sensor.homeheat_control_ahs_transition"];if(tr)line(tr("Ultima comandă AHS"),tr.attributes?.message||tr.state);}
+    else if(page==="advanced"){line(tr("Citiri în 24 h"),String(d.samples??"—"));line("Acoperire",val(d.coverage,"%"));line(tr("Ultima citire"),e?.attributes?.last_sample?new Date(e.attributes.last_sample*1000).toLocaleString("ro-RO"):"—");line(tr("Frecvență compresor"),display(number(this.state("freq")),"Hz")+" / "+display(number(this.state("freq_target")),"Hz"));jump(tr("Analiză Expert"),"learning",true);jump(tr("Diagnostic Hyundai"),"diagnostics");jump(tr("Diagnostic Ariston"),"boiler-diagnostics");}
+    else if(page==="about"){line(tr("Interfață"),"v0.7.0");line(tr("Integrare"),"Termic Hub");note(tr("Control hibrid Hyundai și Ariston. ThermelYVO recomandă; numai comenzile explicite din Surse de căldură comandă echipamentele."));const link=document.createElement("a");link.href="https://github.com/mirel2505/hyundai-pdc-controller/releases";link.target="_blank";link.rel="noopener noreferrer";link.textContent=tr("Versiuni și modificări");root.append(link);}
   }
   refreshUpdate(){
     const states=Object.values(this._hass.states),names=["Termic Hub","AHS Control","HomeHeat Control"],matches=states.filter(x=>x.entity_id?.startsWith("update.")&&names.includes(x.attributes?.friendly_name));
