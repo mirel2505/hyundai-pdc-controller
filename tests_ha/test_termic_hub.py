@@ -1040,3 +1040,16 @@ def test_supply_optimizer_learns_synthetic_response_and_rejects_unexcited_supply
     assert sum(high["kwh_by_hour"])>sum(low["kwh_by_hour"])
     assert simulate({"r":model},[room],latest,[5,5,5],[60,60,60],power) is None
     assert fit_room([{**r,"supply":34} for r in rows],"r",22) is None
+
+
+def test_supply_optimizer_selects_supported_hourly_combinations_not_only_named_cases():
+    from custom_components.hyundai_controller.supply_optimizer import compare
+    def make(name,temp,energy,ok):
+        return {"name":name,"steps":[{"supply_c":34,"rooms":{"r":{"temperature_c":temp}}} for _ in range(3)],"kwh_by_hour":energy,"all_comfort":ok}
+    row={"power_margin_w":1,"scenarios":[make("baseline",22,[1,1,1],True)],"alternatives":[make("grid_1",22.01,[1.1,.2,.3],True),make("grid_2",21,[.1,.1,.1],False)]}
+    result=compare(row,[{"amount":1,"currency":"RON"}]*3)
+    assert result["economic_candidate"]=="optimized_economic_candidate"
+    assert result["supported_scenario_count"]==3
+    assert len(result["scenarios"])==2 and "alternatives" not in result
+    cold={"scenarios":[make("baseline",21,[1,1,1],False)],"alternatives":[make("grid_1",22,[1.2,1.2,1.2],True)]}
+    assert compare(cold,None)["comfort_candidate"]=="optimized_comfort_candidate"

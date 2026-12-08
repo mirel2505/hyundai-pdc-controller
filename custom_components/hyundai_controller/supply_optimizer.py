@@ -5,7 +5,7 @@ Train on hourly measured exposures; validate chronological three-hour rollouts
 using archived forecasts, measured future supply as the hypothetical input, and
 no future measured room temperatures as features. Reject extrapolation.
 """
-from collections import defaultdict
+from itertools import product
 from math import isfinite,sqrt
 from statistics import mean
 from .thermelyvo_engine.forecast_model import _fit,predict,observations
@@ -128,13 +128,13 @@ def fit_power(rows):
     for a,b in zip(rows,rows[1:]):
         if b["start"]==a["start"]+HOUR and finite(b["power"]):q.append((b["start"],power_features(b["outdoor"],b["supply"],a["supply"]),b["power"],0))
     if len(q)<120:return None
-    n=len(q);train=q[:int(.6*n)-1];model=_fit(train)
+    n=len(q);train=q[:int(.6*n)-1];model=_fit(train);baseline=mean(x[2] for x in train)
     def score(part):
         errors=[];plain=[];actual=[]
         for r in part:
             p=predict(model,r[1])
             if p is None or p<=0 or not within_support(r[1],train,(2,1.5,1.5)):continue
-            errors.append(abs(p-r[2]));plain.append(abs(mean(x[2] for x in train)-r[2]));actual.append(r[2])
+            errors.append(abs(p-r[2]));plain.append(abs(baseline-r[2]));actual.append(r[2])
         if len(errors)<max(16,.8*len(part)) or mean(errors)>.15*mean(actual) or mean(errors)>.9*mean(plain):return None
         return max(errors)
     a=score(q[int(.6*n):int(.8*n)]);b=score(q[int(.8*n):])
@@ -158,6 +158,28 @@ def simulate(models,rooms,latest,weather,supplies,power=None):
         steps.append({"supply_c":supply,"outdoor_c":out,"rooms":bounds});temps=next_t;previous=supply
     first_comfort={r["id"]:next((i+1 for i,h in enumerate(steps) if h["rooms"][r["id"]]["within"]),None) for r in rooms}
     return {"steps":steps,"first_comfort_hour":first_comfort,"all_comfort":all(v["within"] for h in steps for v in h["rooms"].values()),"kwh_by_hour":energy if power else None}
+
+def curve_points(models,rooms,rows):
+    """Local reference envelope only, at observed weather/supply combinations.
+    Start all rooms at their own targets and hold actual supply for three hours.
+    Do not fit or extrapolate a factory curve or write controller registers.
+    """
+    from math import ceil,floor
+    lo,hi=min(x["outdoor"] for x in rows),max(x["outdoor"] for x in rows)
+    first,last=ceil(lo/2)*2,floor(hi/2)*2
+    supply_lo,supply_hi=ceil(min(x["supply"] for x in rows)),floor(max(x["supply"] for x in rows))
+    if first>last or supply_lo>supply_hi:return []
+    temps={r["id"]:r["heating_target_c"] for r in rooms}
+    result=[]
+    for outdoor in range(first,last+1,2):
+        if len(result)>=24:break
+        for supply in range(supply_lo,supply_hi+1):
+            # Require direct historical weather/supply support even before rollout.
+            if sum(abs(r["outdoor"]-outdoor)<=1 and abs(r["supply"]-supply)<=.5 for r in rows)<3:continue
+            scenario=simulate(models,rooms,{"temps":temps,"supply":supply},[outdoor]*3,[supply]*3)
+            if scenario and scenario["all_comfort"]:
+                result.append({"outdoor_c":outdoor,"supply_c":supply,"basis":"three_hour_at_targets_observed_domain"});break
+    return result
 
 def evaluate(topology,reports,epoch,now):
     """Fit bounded models once per completed hour. Result is JSON serializable."""
@@ -185,21 +207,28 @@ def evaluate(topology,reports,epoch,now):
         if not all(finite(x) for x in weather):row["status"]="forecast_missing";continue
         models={r["id"]:fit_room(rows,r["id"],r["heating_target_c"]) for r in rooms}
         if any(m is None for m in models.values()):row["status"]="model_not_validated";continue
-        power=fit_power(rows) if source.get("power_boundary_confirmed") is True else None
+        power=fit_power(rows) if source["source_type"]=="heat_pump" and source.get("power_boundary_confirmed") is True else None
         row.update(status="validated_association",competing_ids=[s["id"] for s in competing],baseline_supply_c=latest["supply"],baseline_flow_m3h=latest["flow"],initial_rooms=latest["temps"],issued_hour=end,room_tests={k:m["test"] for k,m in models.items()},power_margin_w=power["margin_w"] if power else None)
         base=latest["supply"]
-        for name,offsets in (("baseline",(0,0,0)),("lower",(-1,-1,-1)),("higher",(1,1,1)),("preheat",(1,-1,-1)),("defer",(-1,1,0))):
+        named={ (0,0,0):"baseline",(-1,-1,-1):"lower",(1,1,1):"higher",(1,-1,-1):"preheat",(-1,1,0):"defer"}
+        row["alternatives"]=[]
+        for offsets in product((-1,0,1),repeat=3):
             s=simulate(models,rooms,latest,weather,[base+i for i in offsets],power)
-            if s:row["scenarios"].append({"name":name,**s})
-        if not any(s["name"]=="baseline" for s in row["scenarios"]):row["status"]="outside_observed_domain";row["scenarios"]=[]
+            if not s:continue
+            if offsets in named:row["scenarios"].append({"name":named[offsets],**s})
+            else:row["alternatives"].append({"name":"grid_"+str(offsets),**s})
+        row["curve_points"]=curve_points(models,rooms,rows)
+        if not any(s["name"]=="baseline" for s in row["scenarios"]):row["status"]="outside_observed_domain";row["scenarios"]=[];row["alternatives"]=[]
     return result
 
 def compare(row,rates,solar=None,export=None):
     """Rank supported alternatives; costs are scenarios, not invoices."""
     baseline=next((x for x in row.get("scenarios",[]) if x["name"]=="baseline"),None)
     if not baseline:return row
+    all_scenarios=row["scenarios"]+row.pop("alternatives",[])
+    row["supported_scenario_count"]=len(all_scenarios)
     if rates and len(rates)==3 and len({r["currency"] for r in rates})==1:
-        for s in row["scenarios"]:
+        for s in all_scenarios:
             energy=s.get("kwh_by_hour")
             if energy and len(energy)==3:
                 s["cost"]=sum(e*r["amount"] for e,r in zip(energy,rates))
@@ -207,7 +236,7 @@ def compare(row,rates,solar=None,export=None):
         # Hypothetical available export maintained for the first hour only.
         # Apply compensation solely to additional consumption over baseline.
         if solar and solar.get("status")=="opportunity" and export and export.get("currency")==rates[0]["currency"] and finite(export.get("price")) and export["price"]<rates[0]["amount"] and baseline.get("kwh_by_hour"):
-            for s in row["scenarios"]:
+            for s in all_scenarios:
                 e=s.get("kwh_by_hour")
                 if not e or "cost" not in s:continue
                 extra=e[0]-baseline["kwh_by_hour"][0]
@@ -216,9 +245,18 @@ def compare(row,rates,solar=None,export=None):
         row["cost_basis"]="conditional_measured_power_model; excludes unobserved loads and future PV"
     # All rooms screened at every step and similar terminal comfort, no
     # ranking that saves money by simply leaving the home colder.
-    eligible=[s for s in row["scenarios"] if s["all_comfort"] and all(abs(v["temperature_c"]-baseline["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in s["steps"][-1]["rooms"].items())]
+    eligible=[s for s in all_scenarios if s["all_comfort"] and all(abs(v["temperature_c"]-baseline["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in s["steps"][-1]["rooms"].items())]
     constant=[s for s in row["scenarios"] if s["all_comfort"] and s["name"] in ("baseline","lower","higher")]
     if constant:row["minimum_supported_supply_c"]=min(s["steps"][0]["supply_c"] for s in constant)
+    # Retain named reference scenarios plus any selected optimization result.
+    def select(s,key):
+        if s not in row["scenarios"]:
+            s["name"]="optimized_"+key
+            row["scenarios"].append(s)
+        row[key]=s["name"]
+    if not baseline["all_comfort"]:
+        feasible=[s for s in all_scenarios if s["all_comfort"]]
+        if feasible:select(min(feasible,key=lambda s:sum(h["supply_c"] for h in s["steps"])),"comfort_candidate")
     if eligible and baseline["all_comfort"]:
         if "cost" in baseline:
             costed=[s for s in eligible if "cost" in s]
@@ -226,11 +264,11 @@ def compare(row,rates,solar=None,export=None):
             if costed and finite(row.get("power_margin_w")):
                 best=min(costed,key=lambda s:s["cost"])
                 threshold=2*row["power_margin_w"]/1000*sum(abs(r["amount"]) for r in rates)
-                if baseline["cost"]-best["cost"]>threshold:row["economic_candidate"]=best["name"]
+                if baseline["cost"]-best["cost"]>threshold:select(best,"economic_candidate")
         if "cost" in baseline and rates and finite(row.get("power_margin_w")):
             pv=[s for s in eligible if "pv_scenario_cost" in s]
             if pv:
                 best=min(pv,key=lambda s:s["pv_scenario_cost"])
                 threshold=2*row["power_margin_w"]/1000*sum(abs(r["amount"]) for r in rates)
-                if baseline["cost"]-best["pv_scenario_cost"]>threshold:row["pv_candidate"]=best["name"]
+                if baseline["cost"]-best["pv_scenario_cost"]>threshold:select(best,"pv_candidate")
     return row
