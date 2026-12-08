@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from math import isfinite
-from .thermelyvo_engine.temperature import comfort_tolerance
+from .thermelyvo_engine.temperature import comfort_bounds, error_within
 from .thermelyvo_engine.temperature_reader import read_rooms
 from .thermelyvo_engine.topology import temperature_conflicts
 from .thermelyvo_engine.universal_emitters import membership
@@ -40,8 +40,8 @@ def assess(topology, rooms, forecasts, epoch, now):
         row["current_c"]=current
         if not forecast_entity:
             row["status"]="configure_forecast";continue
-        tol=comfort_tolerance(room)
-        row["current_outside_target"]=abs(current-target)>tol+1e-9
+        lower,upper=comfort_bounds(room)
+        row["current_outside_target"]=not error_within(current-target,(lower,upper))
         for f in forecasts:
             if f.get("room_id")!=rid or f.get("epoch")!=epoch or f.get("weather_entity")!=forecast_entity or f.get("status")!="holdout_passed":continue
             h=f.get("horizon_h");at=f.get("target_hour_start");issued=f.get("issued_from_hour")
@@ -49,8 +49,8 @@ def assess(topology, rooms, forecasts, epoch, now):
             if type(h) is not int or h not in (1,3,6,12,24) or issued!=current_hour-HOUR or at!=issued+h*HOUR or at<current_hour or not finite(err) or not 0<=err<=.3 or not finite(pred):continue
             # One MAE margin is a sensitivity screen only, not a probability.
             lo,hi=pred-err,pred+err
-            status=("cold_risk" if lo<target-tol-1e-9 else "warm_risk" if hi>target+tol+1e-9 else "within_screen")
-            if lo<target-tol-1e-9 and hi>target+tol+1e-9:status="both_risks"
+            status=("cold_risk" if lo<target+lower-1e-9 else "warm_risk" if hi>target+upper+1e-9 else "within_screen")
+            if lo<target+lower-1e-9 and hi>target+upper+1e-9:status="both_risks"
             row["horizons"].append({"horizon_h":h,"at":at,"temperature_c":pred,"test_mae_c":err,"status":status})
         if row["horizons"]:
             row["horizons"].sort(key=lambda x:x["horizon_h"])
