@@ -999,7 +999,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const nightStart=field("night_start","Început tarif noapte","time",plan.night_start||"");
     const dayPrice=field("day_price","Tarif zi / kWh","number",plan.day_price);dayPrice.min="0";dayPrice.step="any";
     const nightPrice=field("night_price","Tarif noapte / kWh","number",plan.night_price);nightPrice.min="0";nightPrice.step="any";
-    const prices=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith("sensor.")&&/^[A-Z]{3}\\/(kWh|MWh)$/.test(s.attributes.unit_of_measurement||"")).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.attributes.unit_of_measurement]);
+    const prices=Object.values(this._hass.states).filter(s=>s.entity_id?.startsWith("sensor.")&&/^[A-Z]{3}$/.test((s.attributes.unit_of_measurement||"").split("/")[0])&&["kWh","MWh"].includes((s.attributes.unit_of_measurement||"").split("/")[1])&&(s.attributes.unit_of_measurement||"").split("/").length===2).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.attributes.unit_of_measurement]);
     if(plan.entity_id&&!prices.some(x=>x[0]===plan.entity_id))prices.push([plan.entity_id,plan.entity_id]);
     const priceEntity=field("price_entity","Senzor preț electric","select",plan.entity_id||"",[["","Selectează"],...prices]);
     const scenarioCop=field("scenario_cop","COP / randament scenariu declarat (kWh util / kWh electric)","number",source?.scenario_cop);scenarioCop.min=".1";scenarioCop.max="20";scenarioCop.step="any";
