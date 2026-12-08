@@ -11,7 +11,7 @@ from .supply_optimizer import finite,within_support,HOUR
 from .thermelyvo_engine.forecast_model import _fit,predict,observations
 from .thermelyvo_engine.universal_emitters import membership
 from .thermelyvo_engine.thermal_response import value,regime,capture_time
-from .thermelyvo_engine.temperature import comfort_tolerance
+from .thermelyvo_engine.temperature import comfort_bounds, error_within
 
 
 SLOT=300
@@ -155,7 +155,7 @@ def simulate(models,rooms,latest,weather,inputs):
             x=feature(temps[rid],target,out,ins,prev);delta=predict(m["model"],x)
             if delta is None or abs(delta)>1.5 or not within_support(x,m["examples"],m["scale"]):return None
             temps[rid]+=delta
-            bounds[rid]={"temperature_c":temps[rid],"margin_c":m["margin"],"within":abs(temps[rid]-target)+m["margin"]<=comfort_tolerance(r)+1e-9}
+            bounds[rid]={"temperature_c":temps[rid],"margin_c":m["margin"],"within":error_within(temps[rid]-target,comfort_bounds(r),m["margin"])}
         steps.append({"inputs_kw":list(ins),"rooms":bounds});prev=ins
     return {"steps":steps,"all_comfort":all(x["within"] for h in steps for x in h["rooms"].values())}
 
