@@ -119,14 +119,12 @@ def matching_sources(topology, prefix):
     return matches
 
 
-def registry_devices(hass):
+def registry_devices(hass, topology=None):
     """List actual HA devices, not inferred heat-source types or controls."""
     groups = {}
     domains = {"sensor", "binary_sensor", "climate", "number", "switch", "select"}
     for reg in er.async_get(hass).entities.values():
         if not reg.device_id or reg.disabled_by is not None or reg.entity_id.split(".")[0] not in domains:
-            continue
-        if hass.states.get(reg.entity_id) is None:
             continue
         groups.setdefault(reg.device_id, []).append(reg)
     result = []
@@ -138,7 +136,8 @@ def registry_devices(hass):
         result.append({"id": device_id, "name": dev.name_by_user or dev.name or device_id,
                        "manufacturer": dev.manufacturer, "model": dev.model,
                        "integrations": sorted({e.platform for e in entities}),
-                       "entities": sorted(e.entity_id for e in entities)})
+                       "entities": sorted(e.entity_id for e in entities),
+                       "existing_sources": [{"id":s["id"],"name":s["name"]} for s in (topology or {}).get("sources",[]) if s.get(KEY,{}).get("device_id")==device_id]})
     return sorted(result, key=lambda x: (x["name"].casefold(), x["id"]))
 
 
@@ -187,7 +186,7 @@ def snapshot(hass, entry):
             "devices":devices,"installation_summary":installation_summary,"device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
-            "registry_devices":registry_devices(hass), "legacy_boilers":legacy_boilers(hass,t),
+            "registry_devices":registry_devices(hass,t), "legacy_boilers":legacy_boilers(hass,t),
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             "economics":tariff_scenarios.overview(hass,t,installation_summary),
             **source_overview(hass,entry,t)}
@@ -198,7 +197,7 @@ def apply(hass, topology, payload):
     t=deepcopy(topology)
     name=text_value(payload["name"],True)
     kind=payload["source_type"]
-    profile=payload.get("profile","generic")
+    profile=payload.get("profile",next((x.get(KEY,{}).get("profile","generic") for x in t["sources"] if x["id"]==payload.get("id")),"generic"))
     if kind not in TYPES or profile not in PROFILES or profile=="midea" and kind!="heat_pump":
         raise ValueError("invalid_profile")
     sid=payload.get("id")
@@ -207,7 +206,8 @@ def apply(hass, topology, payload):
         raise ValueError("invalid_reference")
     if old and old["source_type"]!=kind:
         raise ValueError("source_type_identity")
-    prefix=text_value(payload.get("prefix",""))
+    previous_meta=(old or {}).get(KEY,{})
+    prefix=text_value(payload.get("prefix",previous_meta.get("prefix","") if profile=="midea" else ""))
     if old and old.get(KEY,{}).get("prefix") and old[KEY]["prefix"]!=prefix:
         raise ValueError("physical_identity_changed")
     if profile=="midea":
@@ -219,18 +219,18 @@ def apply(hass, topology, payload):
             raise ValueError("associate_existing_source")
     else:
         prefix=""
-    parent=payload.get("parent_id") or None
-    subtype=payload.get("subtype","")
+    parent=payload.get("parent_id",previous_meta.get("parent_id")) or None
+    subtype=payload.get("subtype",previous_meta.get("subtype",""))
     if subtype not in ("","ibh","tbh","external_heater"):
         raise ValueError("invalid_subtype")
     if subtype and kind!="electric":
         raise ValueError("invalid_subtype")
     if parent and (kind!="electric" or parent==sid or not any(x["id"]==parent and x["source_type"]=="heat_pump" for x in t["sources"])):
         raise ValueError("invalid_parent")
-    group=text_value(payload.get("cascade_group",""))
+    group=text_value(payload.get("cascade_group",previous_meta.get("cascade_group","")))
     if group and kind!="heat_pump":
         raise ValueError("invalid_cascade")
-    role=payload.get("cascade_role","member")
+    role=payload.get("cascade_role",previous_meta.get("cascade_role","member"))
     if role not in ("member","leader"):
         raise ValueError("invalid_cascade")
     strategy=payload.get("cascade_strategy",(old or {}).get(KEY,{}).get("cascade_strategy","unknown"))
@@ -248,10 +248,9 @@ def apply(hass, topology, payload):
     else:
         t=rename_item(t,"sources",sid,name)
     source=next(x for x in t["sources"] if x["id"]==sid)
-    activity=payload.get("activity_entity") or None
+    activity=payload.get("activity_entity",previous_meta.get("activity_entity")) or None
     if activity is not None and (not isinstance(activity,str) or not activity.startswith(("binary_sensor.","climate.")) or not registered(hass,activity)):
         raise ValueError("invalid_activity_entity")
-    previous_meta=(old or {}).get(KEY,{})
     same_profile=previous_meta.get("profile","generic")==profile and previous_meta.get("prefix","")==prefix
     if kind=="gas":
         burner=bindings.get("burner") or activity
@@ -261,15 +260,27 @@ def apply(hass, topology, payload):
             same_pair=all(actual.get(r) and bindings.get(r)==actual[r] for r in ("supply_temperature","return_temperature"))
             if (same_burner or same_pair) and any(m["id"]!=sid and m["strong"] for m in candidate["existing_sources"]):
                 raise ValueError("associate_existing_source")
-    enabled=payload.get("control_enabled",previous_meta.get("control_enabled",False) if same_profile else False)
+    device_id=payload.get("device_id",previous_meta.get("device_id") if same_profile else None) or None
+    if device_id is not None:
+        if profile!="generic" or kind=="unintegrated" or not isinstance(device_id,str):
+            raise ValueError("invalid_device_reference")
+        if device_id!=previous_meta.get("device_id") and device_id not in {d["id"] for d in registry_devices(hass)}:
+            raise ValueError("invalid_device_reference")
+        if any(s["id"]!=sid and s.get(KEY,{}).get("device_id")==device_id for s in t["sources"]):
+            raise ValueError("associate_existing_source")
+    if previous_meta.get("device_id") and previous_meta["device_id"]!=device_id:
+        raise ValueError("physical_identity_changed")
+    enabled=payload.get("control_enabled",previous_meta.get("control_enabled",False) if same_profile and device_id==previous_meta.get("device_id") else False)
     if type(enabled) is not bool: raise ValueError("invalid_control_enabled")
-    controls=validate_mapping(hass,t,sid,payload.get("controls",(old or {}).get(KEY,{}).get("controls",{}))) if profile=="generic" else {}
+    controls=validate_mapping(hass,t,sid,payload.get("controls",previous_meta.get("controls",{}))) if profile=="generic" else {}
+    if kind=="unintegrated" and (enabled or controls):raise ValueError("unintegrated_control_forbidden")
     zones=payload.get("zone_ids",source.get("zone_ids",[]))
     if not isinstance(zones,list) or not set(zones)<={z["id"] for z in t["zones"]}: raise ValueError("invalid_zone")
     source["zone_ids"]=list(dict.fromkeys(zones))
-    source[KEY]={"control_enabled":enabled,"controls":controls,"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer","")),
-                 "model":text_value(payload.get("model","")),"capacity_kw":positive(payload.get("capacity_kw")),
+    source[KEY]={"control_enabled":enabled,"controls":controls,"activity_entity":activity,"profile":profile,"prefix":prefix,"manufacturer":text_value(payload.get("manufacturer",previous_meta.get("manufacturer",""))),
+                 "model":text_value(payload.get("model",previous_meta.get("model",""))),"capacity_kw":positive(payload.get("capacity_kw",previous_meta.get("capacity_kw"))),
                  "cascade_group":group,"cascade_role":role,"cascade_strategy":strategy,"subtype":subtype,"parent_id":parent}
+    if device_id is not None:source[KEY]["device_id"]=device_id
     active_control_ids=set(control_entities(source).values()) if enabled else set()
     if active_control_ids and any(x["id"]!=sid and x.get(KEY,{}).get("control_enabled") is True and active_control_ids.intersection(control_entities(x).values()) for x in t["sources"]):
         raise ValueError("shared_control")

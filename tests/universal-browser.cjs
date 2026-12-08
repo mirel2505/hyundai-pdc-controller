@@ -94,6 +94,8 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Tur",{exact:true}).locator("option").count(),2); // empty and Ariston return
  assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
+ await editor.getByLabel("Asociază un dispozitiv HA (opțional)").selectOption("device_ariston");
+ assert.equal(await editor.getByLabel("Filtrează după dispozitiv HA").inputValue(),"device_ariston");
  await editor.getByLabel("Tip tarif electric").selectOption("day_night");
  await editor.getByLabel("Început tarif zi").fill("07:00");
  await editor.getByLabel("Început tarif noapte").fill("23:00");

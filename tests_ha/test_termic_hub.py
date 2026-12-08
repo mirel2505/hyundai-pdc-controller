@@ -604,3 +604,43 @@ async def test_current_tariffs_and_zone_scenarios(hass):
     assert electric["id"] not in overview(hass,t)["costs"]
     with pytest.raises(ValueError,match="invalid_price_unit"):
         apply(hass,t,{"name":"Invalid","source_type":"electric","tariff_plan":{"mode":"dynamic","currency":"EUR","entity_id":"sensor.test_spot_price"}})
+
+
+async def test_unintegrated_source_cannot_issue_commands_and_edit_preserves_metadata(hass):
+    import pytest
+    from custom_components.hyundai_controller.source_inventory import apply
+    from custom_components.hyundai_controller.source_control import describe
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    hass.states.async_set("switch.test_heat","off")
+    t=apply(hass,empty_topology(),{"name":"Manual source","source_type":"unintegrated","manufacturer":"Test","model":"X","capacity_kw":5})
+    sid=t["sources"][0]["id"]
+    edited=apply(hass,t,{"id":sid,"name":"Renamed","source_type":"unintegrated"})
+    assert edited["sources"][0]["hub_source"]==t["sources"][0]["hub_source"]
+    with pytest.raises(ValueError,match="unintegrated_control_forbidden"):
+        apply(hass,t,{"id":sid,"name":"Manual source","source_type":"unintegrated","control_enabled":True,"controls":{"heating":"switch.test_heat"}})
+    assert describe(hass,{"source_type":"unintegrated","hub_source":{"control_enabled":True,"controls":{"heating":"switch.test_heat"}}})=={}
+    with pytest.raises(ValueError,match="invalid_device_reference"):
+        apply(hass,empty_topology(),{"name":"Gas","source_type":"gas","device_id":"nonexistent"})
+    t=apply(hass,empty_topology(),{"name":"PDC","source_type":"heat_pump","cascade_group":"A","cascade_role":"leader","cascade_strategy":"parallel"})
+    edited=apply(hass,t,{"id":t["sources"][0]["id"],"name":"PDC renamed","source_type":"heat_pump"})
+    assert edited["sources"][0]["hub_source"]==t["sources"][0]["hub_source"]
+
+
+async def test_registry_identity_association_with_real_registry(hass):
+    import pytest
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+    from custom_components.hyundai_controller.source_inventory import apply, registry_devices
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import empty_topology
+    entry=MockConfigEntry(domain="test_boiler",title="Test boiler")
+    entry.add_to_hass(hass)
+    device=dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id,identifiers={("test_boiler","dedicated")},name="Boiler",manufacturer="Test",model="X")
+    er.async_get(hass).async_get_or_create("sensor","test_boiler","temperature",device_id=device.id,config_entry=entry,suggested_object_id="boiler_temperature")
+    assert device.id in {d["id"] for d in registry_devices(hass)}
+    t=apply(hass,empty_topology(),{"name":"Boiler","source_type":"gas","device_id":device.id})
+    sid=t["sources"][0]["id"]
+    assert registry_devices(hass,t)[0]["existing_sources"]==[{"id":sid,"name":"Boiler"}]
+    with pytest.raises(ValueError,match="associate_existing_source"):
+        apply(hass,t,{"name":"Duplicate","source_type":"gas","device_id":device.id})
+    with pytest.raises(ValueError,match="physical_identity_changed"):
+        apply(hass,t,{"id":sid,"name":"Boiler","source_type":"gas","device_id":None})
+    assert apply(hass,t,{"id":sid,"name":"New name","source_type":"gas"})["sources"][0]["hub_source"]["device_id"]==device.id

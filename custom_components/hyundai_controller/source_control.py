@@ -86,7 +86,7 @@ def current_value(state,role):
 def describe(hass,source):
     out={}
     meta=source.get("hub_source",{})
-    if meta.get("control_enabled") is not True:
+    if source.get("source_type")=="unintegrated" or meta.get("control_enabled") is not True:
         return out
     for role,eid in control_entities(source).items():
         state=hass.states.get(eid)

@@ -927,6 +927,11 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const profile=field("profile","Profil","select",meta.profile||(legacy||source?.source_type&&source.source_type!=="heat_pump"?"generic":this.sourceInventory.midea.length?"midea":"generic"),[["generic","Generic · entități HA"],["midea","Midea / clone 3DStar"]]);
     const choices=this.sourceInventory.midea.map(x=>[x.prefix,[x.name,x.manufacturer,x.model,x.prefix].filter(Boolean).join(" · ")]);if(meta.prefix&&!choices.some(x=>x[0]===meta.prefix))choices.push([meta.prefix,meta.prefix]);
     const prefix=field("prefix","Modul 3DStar","select",meta.prefix||"",[["","Selectează"],...choices]);
+    const registryChoices=(this.sourceInventory.registry_devices||[]).map(d=>[d.id,[d.name,d.manufacturer,d.model,...d.integrations].filter(Boolean).join(" · ")]);
+    if(meta.device_id&&!registryChoices.some(x=>x[0]===meta.device_id))registryChoices.push([meta.device_id,meta.device_id+" · indisponibil"]);
+    const deviceIdentity=field("device_id","Asociază un dispozitiv HA (opțional)","select",meta.device_id||"",[["","Fără asociere · mapare manuală"],...registryChoices]);deviceIdentity.disabled=!!meta.device_id;
+    const identityNote=document.createElement("small");identityNote.textContent="Asociază doar un dispozitiv dedicat unei singure surse. Pentru module comune mai multor echipamente folosește maparea manuală.";form.append(identityNote);
+    const deviceAssociation=document.createElement("div");deviceAssociation.setAttribute("aria-live","polite");form.append(deviceAssociation);
     field("manufacturer","Producător","text",meta.manufacturer||legacy?.manufacturer);
     field("model","Model / monobloc / split","text",meta.model||legacy?.model);
     const capacity=field("capacity_kw","Putere nominală (kW)","number",meta.capacity_kw);capacity.min=".01";capacity.step="any";
@@ -1025,6 +1030,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       for(const field of [dayStart,nightStart,dayPrice,nightPrice]){field.parentElement.hidden=tariffMode.value!=="day_night";field.required=tariffMode.value==="day_night";}
       priceEntity.parentElement.hidden=tariffMode.value!=="dynamic";priceEntity.required=tariffMode.value==="dynamic";
       scenarioCop.parentElement.hidden=!["heat_pump","electric"].includes(kind.value);exportPrice.parentElement.hidden=scenarioCop.parentElement.hidden;
+      deviceIdentity.parentElement.hidden=profile.value!=="generic"||kind.value==="unintegrated";identityNote.hidden=deviceIdentity.parentElement.hidden;deviceAssociation.hidden=deviceIdentity.parentElement.hidden;
+      controlLabel.hidden=kind.value==="unintegrated";if(controlLabel.hidden)controlEnabled.checked=false;
       for(const key of ["prefix"])fields[key].parentElement.hidden=profile.value!=="midea";
       for(const e of Object.values(commandFields))e.parentElement.hidden=profile.value!=="generic"||!controlEnabled.checked;
       for(const key of ["cascade_group","cascade_role"])fields[key].parentElement.hidden=kind.value!=="heat_pump";
@@ -1043,16 +1050,20 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const allOptions=new Map(searchableFields.map(s=>[s,Array.from(s.options).map(o=>[o.value,o.textContent])]));
     search.oninput=()=>{const q=search.value.trim().toLowerCase(),device=(this.sourceInventory.registry_devices||[]).find(d=>d.id===registryFilter.value),ids=device?new Set(device.entities):null;for(const s of searchableFields){const current=s.value;s.replaceChildren();for(const [v,t] of allOptions.get(s))if(!v||v===current||(!ids||ids.has(v))&&(t.toLowerCase().includes(q)||v.toLowerCase().includes(q)))s.add(new Option(t,v));s.value=current;}};
     registryFilter.onchange=search.oninput;
+    const showDevice=()=>{deviceAssociation.replaceChildren();if(deviceIdentity.parentElement.hidden)return;const d=(this.sourceInventory.registry_devices||[]).find(x=>x.id===deviceIdentity.value);if(!d)return;for(const m of d.existing_sources||[]){if(m.id===source?.id)continue;const b=document.createElement("button");b.type="button";b.textContent="Configurează dispozitivul deja asociat · "+m.name;b.onclick=()=>{const s=this.sourceInventory.sources.find(x=>x.id===m.id);if(s&&window.confirm("Deschizi sursa existentă?"))this.editInventorySource(s);};deviceAssociation.append(b);}};
+    deviceIdentity.onchange=()=>{const d=(this.sourceInventory.registry_devices||[]).find(x=>x.id===deviceIdentity.value);controlEnabled.checked=false;update();if(d){if(!fields.name.value)fields.name.value=d.name;if(!fields.manufacturer.value)fields.manufacturer.value=d.manufacturer||"";if(!fields.model.value)fields.model.value=d.model||"";}registryFilter.value=deviceIdentity.value;search.oninput();showDevice();};
+    if(deviceIdentity.value){registryFilter.value=deviceIdentity.value;search.oninput();}showDevice();
     const save=document.createElement("button");save.type="submit";save.textContent="Salvează echipamentul";form.append(save);root.append(form);showAssociation();
     let lastProfile=profile.value;
-    const profileChange=profile.onchange;profile.onchange=()=>{if(profile.value!==lastProfile)controlEnabled.checked=false;lastProfile=profile.value;profileChange();showAssociation();};
-    const kindChange=kind.onchange;kind.onchange=()=>{kindChange();if(profile.value!==lastProfile){controlEnabled.checked=false;lastProfile=profile.value;update();}showAssociation();};
+    const profileChange=profile.onchange;profile.onchange=()=>{if(profile.value!==lastProfile)controlEnabled.checked=false;lastProfile=profile.value;profileChange();showAssociation();showDevice();};
+    const kindChange=kind.onchange;kind.onchange=()=>{kindChange();if(profile.value!==lastProfile){controlEnabled.checked=false;lastProfile=profile.value;update();}showAssociation();showDevice();};
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anulează";cancel.onclick=()=>root.replaceChildren();root.append(cancel);
     form.onsubmit=async e=>{
       e.preventDefault();if(!form.reportValidity()||save.disabled)return;
       const payload={id:source?.id??null,name:fields.name.value,source_type:kind.value,profile:profile.value,prefix:prefix.value,manufacturer:fields.manufacturer.value,model:fields.model.value,capacity_kw:capacity.value===""?null:Number(capacity.value),activity_entity:fields.activity_entity.value||null,cascade_group:kind.value==="heat_pump"?fields.cascade_group.value:"",cascade_role:fields.cascade_role.value,cascade_strategy:fields.cascade_strategy.value,subtype:kind.value==="electric"?fields.subtype.value:"",parent_id:kind.value==="electric"?fields.parent_id.value||null:null,bindings:Object.fromEntries(Object.entries(mapping).map(([k,v])=>[k,v.value||null]))};
       payload.reported_mode={entity_id:reported.value||null,states:Object.fromEntries(Object.entries(actualModes).map(([k,v])=>[k,v.value||null]))};
-      payload.control_enabled=controlEnabled.checked;payload.controls=profile.value==="generic"?Object.fromEntries(Object.entries(commandFields).map(([k,v])=>[k,v.value||null])):{};payload.zone_ids=zones.filter(c=>c.checked).map(c=>c.value);
+      payload.device_id=profile.value==="generic"&&kind.value!=="unintegrated"?deviceIdentity.value||null:null;
+      payload.control_enabled=controlEnabled.checked;payload.controls=profile.value==="generic"&&kind.value!=="unintegrated"?Object.fromEntries(Object.entries(commandFields).map(([k,v])=>[k,v.value||null])):{};payload.zone_ids=zones.filter(c=>c.checked).map(c=>c.value);
       payload.measurement={fluid_type:fields.fluid.value,density_kg_m3:density.value===""?null:Number(density.value),cp_j_kgk:cp.value===""?null:Number(cp.value),tariff:tariffMode.value!=="fixed"||electricTariff.value===""?null:Number(electricTariff.value),currency:electricCurrency.value,power_boundary_confirmed:flags.power_boundary_confirmed.checked,energy_boundary_confirmed:flags.energy_boundary_confirmed.checked};
       payload.tariff_plan=tariffMode.value==="day_night"?{mode:"day_night",currency:electricCurrency.value,day_start:dayStart.value,night_start:nightStart.value,day_price:Number(dayPrice.value),night_price:Number(nightPrice.value)}:tariffMode.value==="dynamic"?{mode:"dynamic",currency:electricCurrency.value,entity_id:priceEntity.value}:{mode:"fixed"};
       if(["heat_pump","electric"].includes(kind.value)){payload.scenario_cop=scenarioCop.value===""?null:Number(scenarioCop.value);payload.export_price={price:exportPrice.value===""?null:Number(exportPrice.value),currency:electricCurrency.value};}
