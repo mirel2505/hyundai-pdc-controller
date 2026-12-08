@@ -1,0 +1,66 @@
+const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try {
+ const page=await browser.newPage({viewport:{width:393,height:852}}),errors=[];
+ page.on("pageerror",e=>errors.push(String(e)));
+ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
+ await page.route("http://universal.test/**",async route=>{
+ const p=new URL(route.request().url()).pathname;
+ if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
+ const file=p.endsWith("/panel-0.6.1.js")?"panel.js":p.endsWith("/catalog-0.6.1.js")?"catalog.js":null;
+ return file?route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,file),"utf8")}):route.fulfill({status:404});
+ });
+ await page.goto("http://universal.test/");
+ await page.evaluate(async()=>{
+ await import("/hyundai_controller/panel-0.6.1.js");
+ const el=document.createElement("hyundai-pdc-panel-v0601");
+ window.commands=[];window.saved=[];
+ const states={"binary_sensor.burner":{entity_id:"binary_sensor.burner",state:"off",attributes:{friendly_name:"Arzător"}},
+ "number.boiler_target":{entity_id:"number.boiler_target",state:"35",attributes:{min:25,max:60,step:1,unit_of_measurement:"°C"}},
+ "sensor.pv":{entity_id:"sensor.pv",state:"1500",attributes:{unit_of_measurement:"W"}}};
+ const source={id:"gas",name:"Centrală generică",source_type:"gas",hub_source:{profile:"generic",activity_entity:"binary_sensor.burner",control_enabled:true,controls:{target:"number.boiler_target"}},zone_ids:[]};
+ const inv={revision:"one",sources:[source],zones:[],rooms:[],bindings:[],midea:[],devices:[],device_types:{pv:["power","energy"]},device_units:{power:["W","kW"],energy:["kWh"]},controls:{gas:{target:{entity_id:"number.boiler_target",kind:"number",value:35,minimum:25,maximum:60,step:1,reason:null}}}};
+ window.inventory=inv;
+ el.panel={config:{entry_id:"owner",prefix:"",source_mode:"universal"}};
+ el.hass={user:{is_admin:true},states,callWS:async req=>{
+ if(req.type.endsWith("/source_inventory"))return inv;
+ if(req.type.endsWith("/source_command")){window.commands.push(req);states["number.boiler_target"].state=String(req.value);inv.controls.gas.target.value=req.value;return {confirmed:true,value:req.value};}
+ if(req.type.endsWith("/device_save")){window.saved.push(req);inv.devices.push({...req.payload,id:"pv",readings:{power:{value:1500,unit:"W",entity_id:"sensor.pv"}}});return inv;}
+ throw Error(req.type);
+ },callService:async()=>{throw Error("Unexpected direct service call");}};
+ document.body.append(el);
+ });
+ const root=page.locator("hyundai-pdc-panel-v0601");
+ await root.getByRole("heading",{name:"Centrală generică"}).waitFor();
+ assert.equal(await root.locator("#primary-legacy").isVisible(),false);
+ assert.match(await root.locator("#source-cards").textContent(),/OFF/);
+ await root.locator("#source-cards").getByText("Comenzi echipament",{exact:true}).click();
+ await root.locator("#source-cards").getByRole("button",{name:"35",exact:true}).click();
+ const dialog=root.locator("#source-command-dialog");await dialog.waitFor();
+ await dialog.locator("input").fill("36");page.once("dialog",d=>d.dismiss());await dialog.getByRole("button",{name:"Confirmă comanda"}).click();
+ assert.equal(await page.evaluate(()=>window.commands.length),0);
+ page.once("dialog",d=>d.accept());await dialog.getByRole("button",{name:"Confirmă comanda"}).click();
+ await page.waitForFunction(()=>window.commands.length===1);
+ await dialog.waitFor({state:"hidden"});
+ assert.equal(await page.evaluate(()=>window.commands[0].value),36);
+ await root.locator("#source-settings").click();
+ await root.locator("#device-add").click();
+ const editor=root.locator("#source-editor");
+ await editor.getByLabel("Denumire componentă").fill("PV test");
+ await editor.getByLabel("Tip componentă").selectOption("pv");
+ await editor.getByLabel("Putere",{exact:true}).selectOption("sensor.pv");
+ await editor.getByRole("button",{name:"Salvează componenta"}).click();
+ await root.locator("#device-list").getByText("PV test").waitFor();
+ await root.locator("#source-catalog-back").click();
+ await root.getByRole("heading",{name:"PV test"}).waitFor();
+ await page.evaluate(()=>{for(let i=0;i<4;i++)window.inventory.sources.push({id:"p"+i,name:"PDC "+(i+1),source_type:"heat_pump",zone_ids:[],hub_source:{profile:"midea",prefix:"p"+i,cascade_group:"A"}});window.inventory.cascades={A:{members:["p0","p1","p2","p3"],active:2,unknown:1,electrical_w:2000,thermal_w:6000,instant_ratio:3}};const el=document.querySelector("hyundai-pdc-panel-v0601");el.inventoryCardsKey=null;el.renderInventoryCards();});
+ await root.getByRole("heading",{name:"PDC 4",exact:true}).waitFor();
+ await root.getByRole("heading",{name:"Cascadă · A"}).waitFor();
+ assert.equal(await root.locator("#primary-legacy").isVisible(),false);
+ assert.equal(await root.locator("#source-cards").evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await page.screenshot({path:"termic-hub-universal.png",fullPage:true});
+ assert.deepEqual(errors,[]);
+ console.log("Universal browser: gas-only, explicit command, PV and four pumps PASS");
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

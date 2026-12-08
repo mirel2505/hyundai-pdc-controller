@@ -8,7 +8,7 @@ import re
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, device_registry as dr
 from .thermelyvo_bridge import DOMAIN, EMBEDDED, OPTION, owner_for, lock, status
 from .thermelyvo_engine.topology import add_item, rename_item, empty_topology
 from .thermelyvo_engine.dashboard_config import revision
@@ -87,7 +87,9 @@ def midea_candidates(hass):
             continue
         bindings = {r: f"{d}.{prefix}_{s}" for r,(d,s) in MIDEA.items()
                     if eligible(hass,r,f"{d}.{prefix}_{s}")}
-        result.append({"prefix":prefix,"bindings":bindings})
+        reg=er.async_get(hass).async_get(eid)
+        dev=dr.async_get(hass).async_get(reg.device_id) if reg and reg.device_id else None
+        result.append({"prefix":prefix,"bindings":bindings,"name":(dev.name_by_user or dev.name) if dev else prefix,"manufacturer":dev.manufacturer if dev else None,"model":dev.model if dev else None})
     return result
 
 

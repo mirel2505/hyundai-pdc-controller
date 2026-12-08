@@ -755,7 +755,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     area.hidden=Boolean(this._panel?.config?.prefix)&&!sources.length&&!inv?.devices?.length;
     const reading=(id)=>this._hass.states[id];
     const bind=s=>Object.fromEntries((inv?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===s.id).map(b=>[b.role,b.entity_id]));
-    const key=JSON.stringify([inv?.cascades,inv?.activity,inv?.energy,inv?.devices,sources.map(s=>[s,inv?.controls?.[s.id], [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
+    const key=JSON.stringify([inv?.cascades,inv?.activity,inv?.energy,inv?.devices,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
     if(this.inventoryCardsKey===key)return;this.inventoryCardsKey=key;root.replaceChildren();
     if(!sources.length&&!this._panel?.config?.prefix){const p=document.createElement("p");p.textContent="Nicio sursă configurată. Adaugă echipamentele instalației.";root.append(p);}
     for(const [name,group] of Object.entries(inv?.cascades||{})){
@@ -777,6 +777,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
         value.onclick=()=>this.moreInfo(id);row.append(name,value);section.append(row);
       }
       if(source.fuel?.billing_kwh_per_unit){const p=document.createElement("p");p.textContent="Tarif: "+source.fuel.tariff+" "+source.fuel.currency+"/"+source.fuel.billing_unit+" · "+(source.fuel.tariff/source.fuel.billing_kwh_per_unit).toFixed(3)+" "+source.fuel.currency+"/kWh combustibil";section.append(p);}
+      if(meta.profile==="midea"&&meta.prefix){const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent="Diagnostic Midea · registre disponibile";fold.append(sum);fold.open=this.openSourceDiagnostics?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceDiagnostics??=new Set();if(fold.open)this.openSourceDiagnostics.add(source.id);else this.openSourceDiagnostics.delete(source.id);};const groups=new Map();for(const item of catalog){const id=item.domain+"."+meta.prefix+"_"+item.key,state=this._hass.states[id];if(!state)continue;if(!groups.has(item.group)){const d=document.createElement("details"),title=document.createElement("summary");title.textContent=item.group;d.append(title);groups.set(item.group,d);fold.append(d);}const row=document.createElement("div"),name=document.createElement("span"),value=document.createElement("button");row.className="row";name.textContent=item.title;value.textContent=usable(state.state)?state.state+(state.attributes.unit_of_measurement?" "+state.attributes.unit_of_measurement:""):"Necunoscut";value.onclick=()=>this.moreInfo(id);row.append(name,value);groups.get(item.group).append(row);}section.append(fold);}
       const activity=inv?.activity?.[source.id],daily=inv?.energy?.[source.id]?.daily;
       if(activity?.entity_id||daily){
         const fold=document.createElement("details"),sum=document.createElement("summary");sum.textContent="Observații de astăzi";fold.append(sum);
@@ -788,7 +789,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const controls=inv?.controls?.[source.id]||{};
       if(Object.keys(controls).length){
         const fold=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Comenzi echipament";fold.append(summary);fold.open=this.openSourceControls?.has(source.id)||false;fold.ontoggle=()=>{this.openSourceControls??=new Set();if(fold.open)this.openSourceControls.add(source.id);else this.openSourceControls.delete(source.id);};
-        const names={mode:"Mod",heating:"Încălzire zona 1",weather:"Compensare meteo zona 1",target:"Tur manual zona 1",curve:"Curbă meteo zona 1",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare meteo zona 2",zone2_target:"Tur manual zona 2",zone2_curve:"Curbă meteo zona 2",dhw:"ACM",room_target:"Țintă cameră"};
+        const names={mode:"Mod",heating:"Încălzire zona 1",weather:"Compensare meteo zona 1",target:"Tur manual zona 1",curve:"Curbă meteo zona 1",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare meteo zona 2",zone2_target:"Tur manual zona 2",zone2_curve:"Curbă meteo zona 2",dhw:"ACM",dhw_target:"Țintă ACM",room_target:"Țintă cameră"};
         for(const [role,cap] of Object.entries(controls)){
           const row=document.createElement("div"),name=document.createElement("span"),button=document.createElement("button");row.className="row";name.textContent=names[role]||role;button.textContent=String(this._hass.states[cap.entity_id]?.state??cap.value??"—");button.disabled=!!this.sourceCommandBusy;button.title=cap.reason||"Comandă explicită";button.onclick=()=>this.editSourceCommand(source,role);row.append(name,button);fold.append(row);
         }
@@ -811,7 +812,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const cap=inv.controls?.[source.id]?.[role];if(!cap||cap.reason)throw Error(cap?.reason||"Comandă indisponibilă");
       const dialog=this.$("#source-command-dialog");dialog.replaceChildren();
       const form=document.createElement("form"),title=document.createElement("h3");title.textContent=source.name+" · "+role;form.append(title);
-      const old=document.createElement("p");old.textContent="Valoarea raportată: "+cap.value;form.append(old);
+      const old=document.createElement("p");old.textContent="Valoarea raportată: "+cap.value+(cap.unit?" "+cap.unit:"");form.append(old);
       const input=document.createElement(cap.kind==="number"?"input":"select");
       if(cap.kind==="number"){input.type="number";input.min=cap.minimum;input.max=cap.maximum;input.step=cap.step;input.required=true;}
       else for(const option of cap.options)input.add(new Option(option,option));
@@ -876,8 +877,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     };
     field("name","Denumire","text",source?.name||"").required=true;
     const kind=field("source_type","Tip sursă","select",source?.source_type||"heat_pump",[["heat_pump","Pompă de căldură"],["gas","Centrală gaz"],["electric","Electric / rezistență"],["biomass","Biomasă"],["district","Termoficare"],["hybrid","Hibrid"],["other","Altă sursă"],["unintegrated","Neintegrată"]]);kind.disabled=!!source;
-    const profile=field("profile","Profil","select",meta.profile||"generic",[["generic","Generic · entități HA"],["midea","Midea / clone 3DStar"]]);
-    const choices=this.sourceInventory.midea.map(x=>[x.prefix,x.prefix]);if(meta.prefix&&!choices.some(x=>x[0]===meta.prefix))choices.push([meta.prefix,meta.prefix]);
+    const profile=field("profile","Profil","select",meta.profile||(source?.source_type&&source.source_type!=="heat_pump"?"generic":this.sourceInventory.midea.length?"midea":"generic"),[["generic","Generic · entități HA"],["midea","Midea / clone 3DStar"]]);
+    const choices=this.sourceInventory.midea.map(x=>[x.prefix,[x.name,x.manufacturer,x.model,x.prefix].filter(Boolean).join(" · ")]);if(meta.prefix&&!choices.some(x=>x[0]===meta.prefix))choices.push([meta.prefix,meta.prefix]);
     const prefix=field("prefix","Modul 3DStar","select",meta.prefix||"",[["","Selectează"],...choices]);
     field("manufacturer","Producător","text",meta.manufacturer);
     field("model","Model / monobloc / split","text",meta.model);
@@ -899,13 +900,13 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const old=configured[role];if(old&&!matches.some(x=>x[0]===old))matches.push([old,old]);
       mapping[role]=field("bind_"+role,label,"select",old||"",[["","Neasociat"],...matches]);
     }
-    const auto=()=>{if(profile.value!=="midea")return;const item=this.sourceInventory.midea.find(x=>x.prefix===prefix.value);if(!item)return;for(const [role,id] of Object.entries(item.bindings))if(mapping[role]&&Array.from(mapping[role].options).some(o=>o.value===id))mapping[role].value=id;};
+    const auto=()=>{if(profile.value!=="midea")return;const item=this.sourceInventory.midea.find(x=>x.prefix===prefix.value);if(!item)return;if(!fields.name.value)fields.name.value=item.name||item.prefix;if(!fields.manufacturer.value)fields.manufacturer.value=item.manufacturer||"";if(!fields.model.value)fields.model.value=item.model||"";for(const [role,id] of Object.entries(item.bindings))if(mapping[role]&&Array.from(mapping[role].options).some(o=>o.value===id))mapping[role].value=id;};
     prefix.onchange=auto;
     const controlLabel=document.createElement("label"),controlEnabled=document.createElement("input");controlEnabled.type="checkbox";controlEnabled.checked=meta.control_enabled===true;controlLabel.textContent="Autorizează comenzi explicite prin entitățile configurate";controlLabel.append(controlEnabled);form.append(controlLabel);
-    const commandFields={};const roleDomains={mode:["select","climate"],heating:["switch"],weather:["switch"],target:["number"],curve:["number","select"],dhw:["switch"],zone2_heating:["switch"],zone2_weather:["switch"],zone2_target:["number"],zone2_curve:["number","select"],room_target:["climate"]};
-    const commandNames={mode:"Mod",heating:"Încălzire",weather:"Compensare meteo",target:"Tur manual",curve:"Curbă",dhw:"ACM",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare zona 2",zone2_target:"Tur zona 2",zone2_curve:"Curbă zona 2",room_target:"Țintă cameră"};
+    const commandFields={};const roleDomains={mode:["select","climate"],heating:["switch"],weather:["switch"],target:["number"],curve:["number","select"],dhw:["switch"],dhw_target:["number"],zone2_heating:["switch"],zone2_weather:["switch"],zone2_target:["number"],zone2_curve:["number","select"],room_target:["climate"]};
+    const commandNames={mode:"Mod",heating:"Încălzire",weather:"Compensare meteo",target:"Tur manual",curve:"Curbă",dhw:"ACM",dhw_target:"Țintă ACM",zone2_heating:"Încălzire zona 2",zone2_weather:"Compensare zona 2",zone2_target:"Tur zona 2",zone2_curve:"Curbă zona 2",room_target:"Țintă cameră"};
     for(const [role,domains] of Object.entries(roleDomains)){
-      const choices=Object.values(this._hass.states).filter(s=>domains.includes(s.entity_id?.split(".")[0])&&(!["target","zone2_target"].includes(role)||["°C","°F","K"].includes(s.attributes.unit_of_measurement))).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
+      const choices=Object.values(this._hass.states).filter(s=>domains.includes(s.entity_id?.split(".")[0])&&(!["target","zone2_target","dhw_target"].includes(role)||["°C","°F","K"].includes(s.attributes.unit_of_measurement))).map(s=>[s.entity_id,(s.attributes.friendly_name||s.entity_id)+" · "+s.entity_id]);
       const old=meta.controls?.[role];if(old&&!choices.some(x=>x[0]===old))choices.push([old,old]);
       commandFields[role]=field("control_"+role,"Comandă · "+commandNames[role],"select",old||"",[["","Neasociat"],...choices]);
     }
@@ -941,6 +942,10 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     };
     controlEnabled.onchange=update;
     kind.onchange=()=>{if(kind.value!=="heat_pump")profile.value="generic";update();};profile.onchange=()=>{if(profile.value==="midea")kind.value="heat_pump";update();};fuelKind.onchange=()=>{factor.value="";tariff.value="";update();};bill.onchange=()=>{factor.value="";tariff.value="";update();};tariff.oninput=update;factor.oninput=update;currency.oninput=update;update();
+    const search=document.createElement("input");search.type="search";search.placeholder="Caută entități după nume sau ID";search.setAttribute("aria-label","Caută entități");form.insertBefore(search,form.firstChild);
+    const searchableFields=[...form.querySelectorAll("select")].filter(s=>Array.from(s.options).some(o=>/^(sensor|binary_sensor|climate|number|switch|select)\./.test(o.value)));
+    const allOptions=new Map(searchableFields.map(s=>[s,Array.from(s.options).map(o=>[o.value,o.textContent])]));
+    search.oninput=()=>{const q=search.value.trim().toLowerCase();for(const s of searchableFields){const current=s.value;s.replaceChildren();for(const [v,t] of allOptions.get(s))if(!v||v===current||t.toLowerCase().includes(q)||v.toLowerCase().includes(q))s.add(new Option(t,v));s.value=current;}};
     const save=document.createElement("button");save.type="submit";save.textContent="Salvează echipamentul";form.append(save);root.append(form);
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anulează";cancel.onclick=()=>root.replaceChildren();root.append(cancel);
     form.onsubmit=async e=>{

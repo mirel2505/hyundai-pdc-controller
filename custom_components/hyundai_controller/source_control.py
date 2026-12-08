@@ -21,6 +21,7 @@ NATIVE = {
     "zone2_target": ("number", "set_water_temperature_t1s_zone_2"),
     "zone2_curve": ("number", "weather_compensation_curve_zone_2"),
     "dhw": ("switch", "power_dhw_t5s"),
+    "dhw_target": ("number", "set_dhw_tank_temperature_t5s"),
 }
 GENERIC = {
     "mode": ("select","climate"), "heating": ("switch",),
@@ -28,9 +29,9 @@ GENERIC = {
     "curve": ("number","select"), "dhw": ("switch",),
     "zone2_heating": ("switch",), "zone2_weather": ("switch",),
     "zone2_target": ("number",), "zone2_curve": ("number","select"),
-    "room_target": ("climate",),
+    "room_target": ("climate",), "dhw_target": ("number",),
 }
-TEMP_ROLES = ("target","zone2_target","room_target")
+TEMP_ROLES = ("target","zone2_target","room_target","dhw_target")
 CURVE_ROLES = ("curve","zone2_curve")
 
 
@@ -46,7 +47,7 @@ def validate_mapping(hass, topology, source_id, mapping):
         if not hass.states.get(eid) and not er.async_get(hass).async_get(eid):
             raise ValueError("invalid_control_entity")
         state=hass.states.get(eid)
-        if role in ("target","zone2_target") and state and state.attributes.get("unit_of_measurement") not in ("°C","°F","K"):
+        if role in ("target","zone2_target","dhw_target") and state and state.attributes.get("unit_of_measurement") not in ("°C","°F","K"):
             raise ValueError("invalid_temperature_unit")
         if any(s["id"]!=source_id and eid in s.get("hub_source",{}).get("controls",{}).values() for s in topology["sources"]):
             raise ValueError("shared_control")
@@ -92,7 +93,7 @@ def describe(hass,source):
         if state is None: continue
         value=current_value(state,role)
         a=state.attributes
-        d={"entity_id":eid,"value":value,"kind":state.domain}
+        d={"entity_id":eid,"value":value,"kind":state.domain,"unit":a.get("unit_of_measurement")}
         if role=="room_target":
             if not (int(a.get("supported_features",0)) & 1): continue
             d.update(kind="number",minimum=finite(a.get("min_temp")),maximum=finite(a.get("max_temp")),step=finite(a.get("target_temp_step",.5)))
@@ -107,8 +108,9 @@ def describe(hass,source):
         else: continue
         if d["kind"]=="number":
             lo,hi,step=d["minimum"],d["maximum"],d["step"]
+            d["step_origin"]=lo
             if lo is None or hi is None or step is None or step<=0 or hi<lo: continue
-            if role in ("target","zone2_target"):
+            if role in ("target","zone2_target","dhw_target"):
                 if a.get("unit_of_measurement") not in ("°C","°F","K"): continue
         reason=None
         if value is None: reason="unavailable"
@@ -120,21 +122,25 @@ def describe(hass,source):
                 w=control_entities(source).get("zone2_weather" if role.startswith("zone2") else "weather")
                 ws=hass.states.get(w) if w else None
                 mode=hass.states.get(f"select.{prefix}_operational_mode")
-                if not mode or mode.state!="Heat": reason="heating_mode_required"
+                if not mode or mode.state not in ("Heat","Cool"): reason="explicit_heat_or_cool_mode_required"
                 elif not ws or ws.state!=("on" if role in CURVE_ROLES else "off"): reason="weather_mode_required"
-                elif role=="target":
-                    lo=hass.states.get(f"sensor.{prefix}_temperature_lower_limit_of_t1s_heating_zone_1")
-                    hi=hass.states.get(f"sensor.{prefix}_temperature_upper_limit_of_t1s_heating_zone_1")
+                elif role in ("target","zone2_target"):
+                    zone=2 if role=="zone2_target" else 1
+                    regime="heating" if mode.state=="Heat" else "cooling"
+                    lo=hass.states.get(f"sensor.{prefix}_temperature_lower_limit_of_t1s_{regime}_zone_{zone}")
+                    hi=hass.states.get(f"sensor.{prefix}_temperature_upper_limit_of_t1s_{regime}_zone_{zone}")
                     low=finite(lo.state) if lo else None
                     high=finite(hi.state) if hi else None
                     if low is None or high is None or a.get("unit_of_measurement")!="°C": reason="missing_water_limits"
                     else:
-                        d["minimum"]=max(d["minimum"],low);d["maximum"]=min(d["maximum"],high)
+                        from math import ceil, floor
+                        origin=d["step_origin"];step=d["step"]
+                        d["minimum"]=origin+ceil((max(d["minimum"],low)-origin)/step-1e-9)*step
+                        d["maximum"]=origin+floor((min(d["maximum"],high)-origin)/step+1e-9)*step
                         if d["maximum"]<d["minimum"]: reason="invalid_water_limits"
-                elif role=="zone2_target":
-                    # Zone 2 limits differ by bridge and firmware; never assume zone 1.
-                    reason="zone2_water_limits_unverified"
-        if meta.get("profile")=="generic" and role in TEMP_ROLES+CURVE_ROLES and role!="room_target":
+                elif role in CURVE_ROLES and mode.state!="Heat":
+                    reason="heating_curve_only"
+        if meta.get("profile")=="generic" and role in TEMP_ROLES+CURVE_ROLES and role not in ("room_target","dhw_target"):
             w=control_entities(source).get("zone2_weather" if role.startswith("zone2") else "weather")
             if w:
                 ws=hass.states.get(w)

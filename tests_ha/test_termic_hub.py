@@ -412,3 +412,22 @@ async def test_auxiliary_devices_and_mixed_emitters(hass,hass_ws_client,enable_c
     assert len(view.options["topology"]["hub_devices"])==2
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_midea_zone2_limits_and_dhw_targets(hass):
+    from custom_components.hyundai_controller.source_control import describe,validate_value
+    import pytest
+    prefix="test_midea"
+    source={"id":"p","hub_source":{"profile":"midea","prefix":prefix,"control_enabled":True}}
+    hass.states.async_set(f"select.{prefix}_operational_mode","Heat",{"options":["Heat","Cool","Auto"]})
+    hass.states.async_set(f"switch.{prefix}_weather_compensation_zone_2","off")
+    hass.states.async_set(f"number.{prefix}_set_water_temperature_t1s_zone_2","34",{"min":20,"max":60,"step":1,"unit_of_measurement":"°C"})
+    hass.states.async_set(f"number.{prefix}_set_dhw_tank_temperature_t5s","48",{"min":35,"max":60,"step":1,"unit_of_measurement":"°C"})
+    assert describe(hass,source)["zone2_target"]["reason"]=="missing_water_limits"
+    hass.states.async_set(f"sensor.{prefix}_temperature_lower_limit_of_t1s_heating_zone_2","25.5")
+    hass.states.async_set(f"sensor.{prefix}_temperature_upper_limit_of_t1s_heating_zone_2","44.5")
+    cap=describe(hass,source)["zone2_target"]
+    assert cap["minimum"]==26 and cap["maximum"]==44 and cap["reason"] is None
+    validate_value(cap,44)
+    with pytest.raises(ValueError):validate_value(cap,45)
+    assert describe(hass,source)["dhw_target"]["value"]==48

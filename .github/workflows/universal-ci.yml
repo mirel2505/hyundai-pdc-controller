@@ -35,6 +35,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/mobile.cjs
       - run: node tests/termic-hub-browser.cjs
+      - run: node tests/universal-browser.cjs
       - name: Package complete offline candidate
         run: |
           mkdir -p dist
