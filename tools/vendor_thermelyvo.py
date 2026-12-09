@@ -199,6 +199,14 @@ def build(upstream):
     details = old[begin:finish]
     details = details.replace("for(const source of t.sources){", "for(const source of t.sources.filter(s=>s.id===this.hubEquipmentSource)){",1)
     details = details.replace('        this.setupRemove(row,"sources",source.id,source.name);section.append(row);','        section.append(row);',1)
+    # Fluid declarations are edited in the separate hydraulic configuration.
+    details = replace(details,"fluid_type:fluid.value,density_kg_m3:num(density),cp_j_kgk:num(cp)","fluid_type:source.fluid_type||\"unknown\",density_kg_m3:source.density_kg_m3??null,cp_j_kgk:source.cp_j_kgk??null",count=1)
+    first = details.index("        const fluid=this.setupField(pf.form")
+    last = details.index("        const tariff=this.setupField(pf.form", first)
+    details = details[:first] + details[last:]
+    details = replace(details,"Introdu densitatea și căldura specifică împreună, din datele agentului termic. Confirmă limitele numai dacă măsurătorile sunt compatibile.","Agentul termic se configurează separat în Surse de căldură. Confirmă limitele numai dacă măsurătorile sunt compatibile.",count=1)
+    details = replace(details,"Enter density and specific heat together from the fluid data. Confirm boundaries only for compatible measurements.","Configure the heat transfer fluid separately in Heat sources. Confirm boundaries only for compatible measurements.",count=1)
+
     text = text[:start] + "    if(this.setupStep===4)this.renderSourceSelection(section,t);\n" + text[end:]
     text = replace(text, "  renderSetup(main) {", (ROOT / "tools/source_selection_ui.js").read_text() + "\n  renderEquipmentDetails(section,t,d) {\n    const num=field=>field.value===\"\"?null:Number(field.value);\n"+details+"  }\n  renderSetup(main) {",count=1)
     text = replace(text, "    main.append(box);\n    const head=this.node", """    main.append(box);
