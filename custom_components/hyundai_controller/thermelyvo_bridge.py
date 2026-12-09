@@ -119,6 +119,13 @@ def async_release_owner(hass, owner):
     runtime(hass)["owners"].pop(owner.entry_id, None)
 
 
+def catalog_ready(hass, owner):
+    """The equipment catalog is persisted independently of analysis runtime.
+    An existing standalone installation still requires explicit migration.
+    """
+    return owner is not None and available() and OPTION in owner.options and not old_active(hass) and all(stopped(e) for e in old_entries(hass))
+
+
 def status(hass, owner):
     info = owner.options.get(OPTION)
     data = hass.data.get(EMBEDDED, {})
@@ -189,6 +196,12 @@ async def initialize(hass, owner, action):
             info = owner.options[OPTION]
             return {"mode": "embedded", "transferred": info["transferred"], "missing": info["missing"]}
         if OPTION in owner.options:
+            if action == "fresh" and owner.options[OPTION].get("imported_from") is None:
+                # A fresh catalog may already have been provisioned at setup.
+                # This is idempotent and NEVER resets existing configuration.
+                await _start(hass, owner)
+                info = owner.options[OPTION]
+                return {"mode": "embedded", "transferred": info["transferred"], "missing": info["missing"]}
             raise ValueError("Embedded installation already configured")
         if not available():
             raise ValueError("Embedded engine package missing")
