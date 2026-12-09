@@ -9,8 +9,9 @@
     const labels={daily:["Zi","Day"],weekly:["Săptămână","Week"],monthly:["Lună","Month"],annual:["An","Year"]},fmt=v=>Number.isFinite(v)?v.toFixed(2)+" kWh":"—";
     const periodValue=v=>!v?"—":v.unallocated_boundary_kwh>0?"≥ "+fmt(v.kwh):fmt(v.kwh);
     for(const [sid,row] of Object.entries(rows)){
-      const d=this.node("details");d.append(this.node("summary",entry.topology.sources.find(s=>s.id===sid)?.name||sid));
+      const d=this.node("details");d.append(this.node("summary",(row.source_name||entry.topology.sources.find(s=>s.id===sid)?.name||sid)+(row.archived?this.t(" · Arhivat"," · Archived"):"")));
       d.append(this.node("small",row.entity_id,"muted"),this.node("p",this.t("Contorizare începută: ","Metering started: ")+(row.started_at?new Date(row.started_at*1000).toLocaleString():this.t("Așteptăm prima citire validă","Waiting for first valid reading"))));
+      if(row.archived)d.append(this.node("small",this.t("Contor înlocuit sau dezasociat; istoricul rămâne separat.","Meter replaced or detached; history is retained separately.")+(row.ended_at?" · "+new Date(row.ended_at*1000).toLocaleString():""),"muted"));
       const grid=this.node("div",undefined,"grid");
       for(const [p,label] of Object.entries(labels))grid.append(this.card(this.t(...label),periodValue(row.current[p])));
       d.append(grid);
