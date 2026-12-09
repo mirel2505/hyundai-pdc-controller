@@ -190,3 +190,5 @@ La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA 
 ## Checkpoint 0.7.5 — interactive native curve 9
 - Cursor drag and slider at integer outdoor temperatures, adaptive grid, calculated interpolated supply and optional stepped Hyundai R32 low-temperature curve 1 comparison. Exact firmware rounding remains unverified. No new hardware control or writable parameters.
 - Development run 48224072372: Core and candidate passed, including cursor dragging, factory thresholds and confirmed register writes on simulated entities. Versioned distribution must pass both CI jobs and exact committed tree comparison before publication. No live hardware writes.
+
+- Requested normal Marketplace distribution; publication conditional on both CI jobs and exact distribution verification.
