@@ -42,7 +42,7 @@ def test_hydraulic_calibration_reference_and_no_extrapolation():
     t=topology()
     rows=[reading(1,1.0,.6,.7,"before"),reading(2,1.5,1,1.1),reading(3,2,1.2,1.4)]
     assert current_reference(t,"m",rows)["id"]=="3"
-    assert len(intervention_events(rows))==0
+    assert [r["phase"] for r in intervention_events(rows)]==["before"]
     assert calibrated_estimates(t,"m",rows[:1],1.2)["status"]=="calibration_required"
     model=calibrated_estimates(t,"m",rows,1.25)
     assert model["status"]=="observational_interpolation"
