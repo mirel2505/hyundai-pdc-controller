@@ -1,0 +1,168 @@
+"""Regression coverage for new hydraulic, climate and calendar-meter workflows."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from copy import deepcopy
+import pytest
+
+from custom_components.hyundai_controller import climate_context, external_meter
+from custom_components.hyundai_controller.thermelyvo_engine.hydraulic_workflow import (
+    current_reference, window_quality, calibrated_estimates,
+)
+from custom_components.hyundai_controller.thermelyvo_engine.flow_observations import intervention_events
+from custom_components.hyundai_controller.thermelyvo_engine.topology import add_item, empty_topology
+from custom_components.hyundai_controller import thermelyvo_bridge as bridge
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
+
+
+def topology():
+    return {"circuits":[{"id":"a","manifold_id":"m"},{"id":"b","manifold_id":"m"}],
+            "manifolds":[{"id":"m","zone_id":"z"}],
+            "zones":[{"id":"z","circuit_control":"manual"}],
+            "sources":[{"id":"p","zone_ids":["z"]}],
+            "telemetry":[{"group":"sources","owner_id":"p","role":"flow","entity_id":"sensor.pump_flow"}]}
+
+
+def reading(i, flow, a, b, phase="observation", **kwargs):
+    return {"id":str(i),"timestamp":f"2026-02-{10+i:02d}T12:00:00+02:00","manifold_id":"m","phase":phase,
+            "flows_lmin":{"a":a,"b":b},"source_total_m3h":flow,
+            "context":{"source_flow":{"entity_id":"sensor.pump_flow","topology_signature":"same",
+                       "window":{"status":"stable"},"unchanged_valves":phase=="observation"}},**kwargs}
+
+
+def test_hydraulic_windows():
+    assert window_quality([(0,1.5),(10,1.49),(20,1.51)],0,20)["status"]=="stable"
+    assert window_quality([(0,1.5),(10,.9),(20,1.5)],0,20)["status"]=="unstable"
+    assert window_quality([(0,1.5),(10,None),(20,1.5)],0,20)["status"]=="missing_flow"
+    assert window_quality([(0,1.5),(10,1.5),(30,1.5)],0,30)["status"]=="missing_samples"
+    assert window_quality([(0,1.5),(5,1.5),(10,1.5)],0,10)["status"]=="insufficient_window"
+
+
+def test_hydraulic_calibration_reference_and_no_extrapolation():
+    t=topology()
+    rows=[reading(1,1.0,.6,.7,"before"),reading(2,1.5,1,1.1),reading(3,2,1.2,1.4)]
+    assert current_reference(t,"m",rows)["id"]=="3"
+    assert len(intervention_events(rows))==0
+    assert calibrated_estimates(t,"m",rows[:1],1.2)["status"]=="calibration_required"
+    model=calibrated_estimates(t,"m",rows,1.25)
+    assert model["status"]=="observational_interpolation"
+    assert model["estimated_lmin"]==pytest.approx({"a":.8,"b":.9})
+    assert calibrated_estimates(t,"m",rows,2.1)["status"]=="outside_observed_domain"
+    t["sources"].append({"id":"boiler","zone_ids":["z"]})
+    assert calibrated_estimates(t,"m",rows,1.25)["status"]=="hydraulic_boundary_unknown"
+    t["sources"].pop()
+    t["zones"][0]["circuit_control"]="automatic"
+    assert calibrated_estimates(t,"m",rows,1.25)["status"]=="variable_distribution"
+    t["zones"][0]["circuit_control"]="manual"
+    changed=reading(4,1.5,.9,1.2,"adjustment")
+    assert calibrated_estimates(t,"m",rows+[changed],1.25)["status"]=="calibration_required"
+    changed["flows_lmin"].pop("b")
+    assert current_reference(t,"m",rows+[changed]) is None
+
+
+def stamp(s):
+    return datetime.fromisoformat(s).timestamp()
+
+
+def test_meter_partial_calendar_periods_reset_and_boundaries():
+    tz=ZoneInfo("Europe/Bucharest")
+    row={}
+    rate={"price":1.2,"currency":"RON"}
+    def observe(when,index,unit="kWh"):
+        t=stamp(when)
+        external_meter.advance(row,{"entity_id":"sensor.meter","stamp":t,"value":index,"unit":unit},t,tz,rate)
+    observe("2026-02-12T12:00:00+02:00",100)
+    assert row["days"]=={} and row["initial_index_kwh"]==100
+    observe("2026-02-12T12:00:30+02:00",100.1)
+    assert row["days"]["2026-02-12"]["kwh"]==pytest.approx(.1)
+    observe("2026-02-12T23:59:50+02:00",111)
+    observe("2026-02-13T00:00:20+02:00",111.2)
+    assert row["discontinuities"]==1
+    assert row["boundary_intervals"]["2026-02-12|2026-02-13"]["kwh"]==pytest.approx(.2)
+    observe("2026-02-13T00:00:50+02:00",111.3)
+    observe("2026-02-13T00:01:20+02:00",0)
+    observe("2026-02-13T00:01:50+02:00",.1)
+    assert row["discontinuities"]==2
+    days=external_meter.group_days(row["days"],"daily",row["boundary_intervals"])
+    assert days[0]["kwh"]==pytest.approx(.1)
+    assert days[0]["unallocated_boundary_kwh"]==pytest.approx(.2)
+    assert days[1]["kwh"]==pytest.approx(.2)
+    month=external_meter.group_days(row["days"],"monthly",row["boundary_intervals"])[0]
+    assert month["period"]=="2026-02-01"
+    assert month["kwh"]==pytest.approx(.5)
+    assert month["costs"]["RON"]==pytest.approx(.6)
+    assert month["unallocated_boundary_kwh"]==0
+    # Replaying the same HA report must not count twice.
+    before=deepcopy(row)
+    observe("2026-02-13T00:01:50+02:00",.1)
+    assert row==before
+
+
+def test_meter_month_boundary_does_not_invent_split():
+    tz=ZoneInfo("Europe/Bucharest")
+    row={}
+    for s,k in [("2026-02-28T23:59:45+02:00",500),("2026-03-01T00:00:15+02:00",500.3)]:
+        t=stamp(s)
+        external_meter.advance(row,{"entity_id":"sensor.meter","stamp":t,"value":k,"unit":"kWh"},t,tz,None)
+    month=external_meter.group_days(row["days"],"monthly",row["boundary_intervals"])
+    assert [r["period"] for r in month]==["2026-02-01","2026-03-01"]
+    assert all(r["kwh"]==0 and r["unallocated_boundary_kwh"]==pytest.approx(.3) for r in month)
+    assert external_meter.group_days(row["days"],"annual",row["boundary_intervals"])[0]["kwh"]==pytest.approx(.3)
+
+
+def test_climate_parsing_and_no_future_leakage():
+    now=stamp("2026-02-12T12:30:00+00:00")
+    hour=int(now)//3600*3600
+    payload={"hourly":{"time":[hour,hour+3600],"temperature_2m":[2,4],"relative_humidity_2m":[85,101],"soil_temperature_6cm":[5,6],"wind_speed_10m":[7,8]},
+             "hourly_units":{"temperature_2m":"°C","relative_humidity_2m":"%","soil_temperature_6cm":"°C","wind_speed_10m":"km/h"}}
+    r=climate_context.parse(payload,now,"weather")
+    assert r["modeled"]=={"temperature_2m":2,"relative_humidity_2m":85,"soil_temperature_6cm":5}
+    assert r["forecast"]["points"]=={str(hour+3600):4}
+    assert r["valid_at"]==hour and r["received_at"]==now
+    assert r["model_run_at"] is None
+    assert climate_context.capture_hour([{"hub_climate":r}],hour)["modeled"]==r["modeled"]
+    assert climate_context.capture_hour([{"hub_climate":r}],hour-3600) is None
+
+
+async def test_real_embedded_journal_reference_and_calibration(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView, update_options
+    t,floor=add_item(empty_topology(),"floors","Floor")
+    t,zone=add_item(t,"zones","Zone")
+    t,room=add_item(t,"rooms","Room",floor_id=floor,heating_target_c=22)
+    t,mid=add_item(t,"manifolds","Manifold",floor_id=floor,zone_id=zone)
+    t,a=add_item(t,"circuits","Loop 1",manifold_id=mid,room_id=room,position=1)
+    t,b=add_item(t,"circuits","Loop 2",manifold_id=mid,room_id=room,position=2)
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"test"},options={"learning":False})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    view=EntryView(hass,owner.entry_id)
+    update_options(hass,view,options={**view.options,"topology":t})
+    client=await hass_ws_client(hass)
+    seq=0
+    async def call(typ,success=True,**kw):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":"hyundai_controller_thermelyvo/"+typ,**kw})
+        out=await client.receive_json()
+        assert out["success"] is success,out
+        return out.get("result")
+    async def save(phase,readings,success=True,**kw):
+        return await call("journal_append",success,entry_id=view.entry_id,manifold_id=mid,phase=phase,readings=readings,hub_workflow=True,**kw)
+    await save("observation",{a:1,b:1},False,unchanged_valves=True)
+    await save("before",{a:1},False)
+    first=await save("before",{a:1,b:1},source_total_m3h=1.5)
+    await save("before",{a:1,b:1},False)
+    await save("observation",{a:.8,b:.9},False)
+    obs=await save("observation",{a:.8,b:.9},source_total_m3h=1.2,unchanged_valves=True)
+    await save("adjustment",{a:.9,b:.8},False,previous_id=first["id"],adjusted_circuit_ids=[a])
+    new=await save("adjustment",{a:.9,b:.8},previous_id=obs["id"],adjusted_circuit_ids=[a],source_total_m3h=1.2)
+    overview=(await call("overview"))[0]
+    assert overview["hub_hydraulic"][mid]["reference"]["id"]==new["id"]
+    assert overview["hub_hydraulic"][mid]["model"]["status"]=="calibration_required"
+    assert await hass.config_entries.async_reload(owner.entry_id)
+    await hass.async_block_till_done()
+    overview=(await call("overview"))[0]
+    assert overview["hub_hydraulic"][mid]["reference"]["id"]==new["id"]
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()
