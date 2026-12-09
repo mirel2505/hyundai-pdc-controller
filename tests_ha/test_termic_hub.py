@@ -1271,6 +1271,19 @@ async def test_legacy_catalog_available_before_thermal_setup_and_deletions(hass,
     p=next(x for x in inv["sources"] if x["source_type"]=="heat_pump")["id"]
     b=next(x for x in inv["sources"] if x["source_type"]=="gas")["id"]
     assert inv["legacy_boiler_ids"]==[b]
+    # The actual upgrade can have a pump only and an already detected Ariston.
+    inv=await call("hyundai_controller/source_remove",revision=inv["revision"],source_id=b,confirmed=True)
+    assert not inv["legacy_boiler_ids"]
+    assert inv["legacy_boilers"][0]["root"]=="test_ariston"
+    inv=await call("hyundai_controller/source_save",revision=inv["revision"],payload={"detect":"ariston","identity":"test_ariston"})
+    b=next(s["id"] for s in inv["sources"] if s["source_type"]=="gas")
+    assert inv["legacy_boiler_ids"]==[b]
+    assert not next(s for s in inv["sources"] if s["id"]==b)["hub_source"]["control_enabled"]
+    inv=await call("hyundai_controller/source_save",revision=inv["revision"],payload={"detect":"ariston","identity":"test_ariston"})
+    assert len(inv["sources"])==2 and inv["legacy_boiler_ids"]==[b]
+    inv=await call("hyundai_controller/source_save",revision=inv["revision"],payload={"hydraulic_fluid":{"source_ids":[p,b],"fluid_type":"ethylene_glycol","density_kg_m3":1050,"cp_j_kgk":3700,"concentration":30}})
+    assert all(s["fluid_type"]=="ethylene_glycol" and s["hub_glycol_percent"]==30 for s in inv["sources"])
+    await call("hyundai_controller/source_save",False,revision=inv["revision"],payload={"hydraulic_fluid":{"source_ids":[p,b],"fluid_type":"water","concentration":30}})
     assert indoor_summary(hass,view.options["topology"])[0] is None
     # Equipment is independently editable even if the analysis engine reports
     # an inactive runtime (the saved topology remains the authority).
@@ -1298,6 +1311,7 @@ async def test_legacy_catalog_available_before_thermal_setup_and_deletions(hass,
     t=cfg["topology"]
     restored,_=prepare(hass,t,export(t),{},cfg["revision"])
     assert restored["zones"][0]["hub_primary_source_id"]==next(s["id"] for s in restored["sources"] if s["source_type"]=="heat_pump" and s["zone_ids"])
+    assert sum(s.get("hub_glycol_percent")==30 for s in restored["sources"])==2
     cfg=await action("add_floor",{"name":"Floor"},cfg["revision"])
     floor=cfg["topology"]["floors"][0]["id"]
     for i,area in [(1,10),(2,30)]:
