@@ -74,7 +74,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await root.locator("#boiler-editor").isVisible(),false);
     await page.waitForFunction(()=>document.querySelector("hyundai-pdc-panel-v0601").shadowRoot.querySelector("#boiler-goal").textContent==="44 °C");
     await page.evaluate(()=>{window.mockCalls=[];});
-    await root.locator('#source-settings').click();
+    await root.locator("#equipment-menu summary").click();await root.locator("#source-settings").click();
     assert.equal(await root.locator("#open-update").getAttribute("href"),"/marketplace/repository/1481695598");
     assert.equal(await root.locator("#open-update").isVisible(),true);
     assert.equal(await root.locator(".visual-tile").count(),6);
