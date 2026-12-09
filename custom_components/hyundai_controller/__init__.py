@@ -35,15 +35,16 @@ async def async_setup_entry(hass, entry):
     mean = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_indoor_mean")
     learning = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_learning")
     config = {**entry.data, **entry.options, "entry_id": entry.entry_id, "mean": mean, "learning_entity": learning}
-    # Never expose private imported topology/history in the non-admin panel config.
+    # Never expose private topology/history or duplicate sensor setup.
     config.pop(OPTION, None)
+    config.pop("temperatures", None)
     await panel_custom.async_register_panel(
         hass, PATH, "hyundai-pdc-panel-v0601", sidebar_title="Termic Hub",
         sidebar_icon="mdi:heat-pump", module_url=MODULE, config=config,
     )
     if config.get("prefix"):
         entry.async_on_unload(register(hass, config["prefix"]))
-    elif entry.data.get("source_mode") == "universal" and OPTION not in entry.options:
+    if OPTION not in entry.options:
         # Do not bypass an existing standalone installation or overwrite its history.
         from .thermelyvo_bridge import old_entries, available, initialize
         if available() and not old_entries(hass):
