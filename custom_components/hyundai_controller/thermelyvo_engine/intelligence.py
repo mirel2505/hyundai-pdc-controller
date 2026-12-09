@@ -4,7 +4,7 @@ from datetime import datetime
 from math import isfinite
 from statistics import mean
 from copy import deepcopy
-from .temperature import comfort_tolerance
+from .temperature import comfort_bounds, error_within
 from .thermal_response import observed_hour, response_summary
 from .room_model import analyze as analyze_room_model
 from .room_physics import hourly_context, summarize as summarize_physics
@@ -26,9 +26,11 @@ def stats(values, target=None, tolerance=None):
     numbers=[v for v in values if finite(v)]
     result={"count":len(numbers),"expected":12,"mean":mean(numbers) if numbers else None,
             "min":min(numbers) if numbers else None,"max":max(numbers) if numbers else None}
-    if finite(target) and finite(tolerance):
-        result.update(target_c=target,tolerance_c=tolerance,
-            within=sum(abs(v-target)<=tolerance+1e-9 for v in numbers))
+    if finite(target) and (finite(tolerance) or isinstance(tolerance, (tuple,list))):
+        lo,hi = tolerance if isinstance(tolerance,(tuple,list)) else (-tolerance,tolerance)
+        result.update(target_c=target,tolerance_c=hi if lo==-hi else None,
+            comfort_lower_c=lo,comfort_upper_c=hi,
+            within=sum(error_within(v-target,tolerance) for v in numbers))
     return result
 
 def stamp(row):
@@ -73,8 +75,8 @@ def make_report(topology,epoch,start,samples,journal,advice,*,configuration_chan
     for r in topology.get("rooms",[]):
         rid=r["id"]
         values=[x["rooms"].get(rid) for x in rows]
-        rooms[rid]={"name":r["name"],"heating":stats(values,r.get("heating_target_c"),comfort_tolerance(r)),
-                    "cooling":stats(values,r.get("cooling_target_c"),comfort_tolerance(r))}
+        rooms[rid]={"name":r["name"],"heating":stats(values,r.get("heating_target_c"),comfort_bounds(r)),
+                    "cooling":stats(values,r.get("cooling_target_c"),comfort_bounds(r))}
     owners={r["id"]:r["name"] for key in ("rooms","sources","manifolds") for r in topology.get(key,[])}
     telemetry=[]
     for b in topology.get("telemetry",[]):
@@ -170,7 +172,7 @@ def summary(reports,now):
                     m=v[mode]
                     k=(rid,mode,r["epoch"])
                     out=rooms.setdefault(k,{"id":rid,"name":v["name"],"mode":mode,
-                         "target_c":m.get("target_c"),"tolerance_c":m.get("tolerance_c"),
+                         "target_c":m.get("target_c"),"tolerance_c":m.get("tolerance_c"),"comfort_lower_c":m.get("comfort_lower_c"),"comfort_upper_c":m.get("comfort_upper_c"),
                          "count":0,"expected":0,"within":0,"sum":0.0,
                          "first":r["start"],"last":r["start"]})
                     out["last"]=r["start"]

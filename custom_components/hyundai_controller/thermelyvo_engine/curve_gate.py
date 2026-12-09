@@ -1,6 +1,7 @@
 """Shared source-level gate: balance first, then common temperature correction."""
 from datetime import datetime
 from .calculations import balancing_capability
+from .temperature import comfort_bounds, error_within
 from .topology import temperature_conflicts
 from .weather_history import daily_observations, valid, DAY, SLOT
 from statistics import mean
@@ -58,7 +59,7 @@ def group_inputs(topology, zone_id, journal):
     if any(valid(r.get("heating_target_c")) and not membership.get(r["id"])
            for r in topology["rooms"]):
         return None, None
-    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"))
+    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"), comfort_lower_c=comfort_bounds(r)[0], comfort_upper_c=comfort_bounds(r)[1])
              for r in topology["rooms"] if membership.get(r["id"], set()) & zones]
     ids = {r["id"] for r in rooms}
     bound = {b["room_id"] for b in topology["bindings"]}
@@ -140,6 +141,6 @@ def gate(topology, series, journal, zone_id, now, since):
         return "eligible", 1, rooms, last
     if all(h["common"]<-TOLERANCE-EPS for h in hours):
         return "eligible", -1, rooms, last
-    if all(all(abs(e)<=TOLERANCE+EPS for e in h["errors"]) for h in hours):
+    if all(all(error_within(e,comfort_bounds(r)) for e,r in zip(h["errors"],rooms)) for h in hours):
         return "near_targets", None, rooms, last
     return "common_not_persistent", None, rooms, last

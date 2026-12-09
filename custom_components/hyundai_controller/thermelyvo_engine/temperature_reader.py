@@ -1,7 +1,7 @@
 """Read selected HA states; never send device commands."""
 from homeassistant.util import dt as dt_util
 
-from .temperature import summarize_room, temperature_c, calibrated_temperature, comfort_tolerance
+from .temperature import summarize_room, temperature_c, calibrated_temperature, comfort_bounds
 
 # Provisional freshness limit for HA reports, not physical measurement age.
 MAX_REPORT_AGE_SECONDS = 7200
@@ -48,7 +48,7 @@ def read_rooms(hass, topology):
         samples = readings.get(room["id"], [])
         result[room["id"]] = {
             "readings": samples,
-            "heating": summarize_room(samples, room.get("heating_target_c"), comfort_tolerance(room)),
-            "cooling": summarize_room(samples, room.get("cooling_target_c"), comfort_tolerance(room)),
+            "heating": summarize_room(samples, room.get("heating_target_c"), comfort_bounds(room)),
+            "cooling": summarize_room(samples, room.get("cooling_target_c"), comfort_bounds(room)),
         }
     return result
