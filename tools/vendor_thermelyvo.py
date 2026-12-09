@@ -226,6 +226,8 @@ def build(upstream):
     apply_climate_energy(TARGET)
     from shared_sensor_patch import apply as apply_shared_sensors
     apply_shared_sensors(TARGET)
+    from shared_balance_patch import apply as apply_shared_balance
+    apply_shared_balance(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

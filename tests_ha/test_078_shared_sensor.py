@@ -52,6 +52,7 @@ async def test_shared_sensor_replace_and_restart(hass,hass_ws_client,enable_cust
     assert all(b["entity_id"]=="sensor.vest" for b in shared["bindings"])
     assert "offset_c" not in shared["bindings"][1]
     assert temperature_conflicts(shared)=={vest,dress}
+    # Only one independent reference: no independent balance comparison.
     assert group_inputs(shared,zone,[])==(None,None)
     readings=read_rooms(hass,shared)
     assert readings[vest]["heating"]["temperature_c"]==readings[dress]["heating"]["temperature_c"]==21.4
