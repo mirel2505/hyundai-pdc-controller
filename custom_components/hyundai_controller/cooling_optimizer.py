@@ -4,6 +4,7 @@ Magnus coefficients over liquid water: WMO Guide to Instruments and Methods
 of Observation, annex 4.B (17.62, 243.12 C). The 2 K margin is a conservative
 software screening default, not a manufacturer limit or physical interlock.
 """
+from .climate_context import forecast_identity
 from math import log
 from statistics import mean
 from itertools import product
@@ -139,7 +140,7 @@ def evaluate(t,reports,epoch,now):
         sid=s["id"];rooms=cooling_rooms(t,s)
         if not rooms:continue
         row=out[sid]={"status":"collecting","scenarios":[],"advisory_only":True}
-        forecast_id=t.get("advanced_context",{}).get("forecast_entity")
+        forecast_id=forecast_identity(t)
         if not forecast_id:row["status"]="configure_forecast";continue
         if any(not all(_room_bindings(t,r)[:2]) for r in rooms):row["status"]="configure_humidity_surface";continue
         if set(r["id"] for r in rooms)&temperature_conflicts(t):row["status"]="room_data_missing";continue
