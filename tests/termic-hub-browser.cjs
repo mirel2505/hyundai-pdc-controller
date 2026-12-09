@@ -20,6 +20,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
       const entry={entry_id:"legacy-id",name:"Casa test",integration_version:"0.1.0-rc.5",topology,revision:"one",room_temperatures:{r:{heating:{temperature_c:21.5,valid_count:1,configured_count:1,status:"cold",deviation_c:-.5},readings:[]}},journal:[],history:{},profiles:[],balance_advice:{}};
+      window.entry=entry;
       el.panel={config:{entry_id:"owner",prefix:"test",temperatures:{}}};
       el.hass={user:{is_admin:true},states:{},callWS:async req=>{
         window.calls.push(req.type);
@@ -31,6 +32,18 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
         if(req.type.endsWith("/thermelyvo_archives"))return [];
         if(req.type.endsWith("/overview"))return [entry];
         if(req.type.endsWith("/configuration"))return {revision:"one",topology,native_floors:{},native_areas:{},entities:[],room_temperatures:entry.room_temperatures};
+        if(req.type.endsWith("/measurement_start")){
+          window.measurementRequest=req;
+          return {token:"test-window",started_at:1,value_m3h:1.5};
+        }
+        if(req.type.endsWith("/journal_append")){
+          window.journalRequest=req;
+          const row={id:"reading-"+(entry.journal.length+1),timestamp:new Date().toISOString(),manifold_id:req.manifold_id,
+            flows_lmin:req.readings,phase:req.phase,manifold_total_lmin:Object.values(req.readings).reduce((a,b)=>a+b,0),
+            source_total_m3h:1.5,context:{source_flow:{entity_id:req.source_flow_entity_id,method:"sensor"}}};
+          entry.journal.push(row);entry.hub_hydraulic[req.manifold_id]={reference:row,source_live_m3h:1.5,model:{status:"calibration_required",estimated_lmin:{}}};
+          return row;
+        }
         if(req.type.endsWith("/configuration_action")&&req.action==="comfort_bounds"){
           window.savedBounds=req.payload;
           for(const r of topology.rooms)if(req.payload.room_ids.includes(r.id)){r.comfort_lower_c=req.payload.lower_c;r.comfort_upper_c=req.payload.upper_c;}
@@ -85,6 +98,48 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.waitForFunction(()=>!!window.savedBounds);
     assert.deepEqual(await page.evaluate(()=>window.savedBounds),{room_ids:["r"],lower_c:-1.2,upper_c:.5});
     await child.getByText("Limite salvate. Țintele rămân neschimbate.",{exact:true}).waitFor();
+    await page.evaluate(()=>{
+      const e=window.entry;
+      e.topology.manifolds=[{id:"m",name:"Distribuitor test",floor_id:"f",zone_id:"z"}];
+      e.topology.circuits=[{id:"a",name:"Bucla A",position:1,manifold_id:"m",room_id:"r"},{id:"b1",name:"Bucla B",position:2,manifold_id:"m",room_id:"r"}];
+      e.hub_hydraulic={m:{reference:null,model:{status:"calibration_required",estimated_lmin:{}}}};
+      e.balance_advice={z:{name:"Main heating",status:"initial_flow_reference_required",missing_manifolds:["m"],rooms:{}}};
+      e.hub_energy={external_meters:{p:{entity_id:"sensor.external",source_name:"Hyundai",started_at:Date.UTC(2026,1,12)/1000,discontinuities:0,current:{daily:{kwh:2},monthly:{kwh:12}},history:{daily:[{period:"2026-02-12",kwh:2,costs:{RON:2.4}}],monthly:[{period:"2026-02-01",kwh:12,costs:{RON:14.4}}]}}}};
+      const parent=document.querySelector("hyundai-pdc-panel-v0601");
+      parent._hass.states["sensor.test_flow"]={state:"1.5",attributes:{unit_of_measurement:"m³/h",friendly_name:"Test flow"}};
+      parent.thermelyvoChild.render();
+    });
+    const analysis=child.locator('button[data-page="analysis"]');
+    await analysis.click();
+    await child.getByText("Etapa 1 · Configurează debitele inițiale ale tuturor distribuitoarelor înainte de echilibrare.",{exact:true}).waitFor();
+    await child.getByRole("button",{name:"Expert",exact:true}).click();
+    await child.getByText("Etapa 1 · Configurează debitele inițiale ale tuturor distribuitoarelor înainte de echilibrare.",{exact:true}).waitFor();
+    await child.getByRole("button",{name:"Utilizator",exact:true}).click();
+    await child.getByRole("button",{name:"Configurează: Distribuitor test",exact:true}).click();
+    const flow=child.locator('[data-hub-manifold="m"]');
+    await flow.getByText("Configurează debitele inițiale",{exact:true}).waitFor();
+    await flow.getByLabel("Entitate debit sursă").selectOption("sensor.test_flow");
+    await flow.getByRole("button",{name:"Începe măsurarea debitmetrelor"}).click();
+    await page.waitForFunction(()=>!!window.measurementRequest);
+    const readings=flow.locator(".flow-fields input[type=number]");
+    await readings.nth(0).fill("1");await readings.nth(1).fill("0.9");
+    await flow.getByRole("button",{name:"Salvează referința inițială"}).click();
+    await page.waitForFunction(()=>window.journalRequest?.phase==="before");
+    assert.deepEqual(await page.evaluate(()=>window.journalRequest.readings),{a:1,b1:.9});
+    assert.equal(await page.evaluate(()=>window.journalRequest.measurement_token),"test-window");
+    await flow.locator("summary").filter({hasText:"Debite și intervenții"}).waitFor();
+    await flow.locator("summary").filter({hasText:"Debite și intervenții"}).click();
+    assert.equal(await flow.getByRole("button",{name:"Salvează referința inițială"}).count(),0);
+    await flow.getByRole("button",{name:"Modifică manual debitele / înregistrează reglajele"}).click();
+    assert.equal(await flow.getByText("Reglat fizic",{exact:true}).count(),2);
+    await flow.getByRole("button",{name:"Anulează",exact:true}).click();
+    await child.locator('button[data-page="energy"]').click();
+    const meter=child.locator("details").filter({has:child.locator("summary").filter({hasText:/^Hyundai$/})}).first();
+    await meter.locator("summary").click();
+    await meter.getByLabel("Perioadă consum").selectOption("monthly");
+    await meter.getByText("2026-02-01 · 12.00 kWh",{exact:true}).waitFor();
+    await analysis.click();
+    await child.getByRole("heading",{name:"Climă și prognoză",exact:true}).waitFor();
     const nav=child.locator(".dashboard-nav button");
     for(let i=0;i<await nav.count();i++){
       await nav.nth(i).click();
