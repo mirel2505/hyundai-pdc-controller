@@ -74,16 +74,25 @@ class DefrostMonitor:
                 fuel_ids = {s.get('fuel', {}).get('meter_entity') for s in topology['sources']}
                 fuel_ids.update(s.get('raw_fuel_meter', {}).get('entity_id') for s in topology['sources'])
                 confirmed = confirmed and signature[1] not in fuel_ids
-                thermal_confirmed = (source.get('power_boundary_confirmed') is True and signature[3] is not None
+                thermal_confirmed = (signature[3] is not None
                                      and source.get('defrost_signed_power_entity') == signature[3]
                                      and signature[3] not in fuel_ids
-                                     and sum(b['entity_id'] == signature[3] for b in bindings) == 1)
+                                     and sum(b['entity_id'] == signature[3] for b in bindings if b['role'] not in ('electrical_power','electrical_energy')) == 1)
                 signature = (*signature, confirmed, thermal_confirmed)
-                if self.signatures.get(sid) != signature:
-                    interrupt(sid, 'configuration_changed')
-                    self.states.pop(sid, None)
-                    self.binary_states.pop(sid, None)
-                    self.signatures[sid] = signature
+                previous_signature=self.signatures.get(sid)
+                if previous_signature!=signature:
+                    # Changes to electrical energy accounting invalidate only
+                    # the electrical delta, not the physical defrost/recovery.
+                    thermal_indices=(0,2,3,5)
+                    if previous_signature is None or any(previous_signature[i]!=signature[i] for i in thermal_indices):
+                        interrupt(sid, 'configuration_changed')
+                        self.states.pop(sid,None)
+                        self.binary_states.pop(sid,None)
+                    else:
+                        active=self.states.get(sid) or {}
+                        if active.get("start"):active["start"]["energy_valid"]=False
+                        if sid in self.recoveries:self.recoveries[sid]["energy_valid"]=False
+                    self.signatures[sid]=signature
                 def value(role):
                     reading = index.get((sid, role), {})
                     return (reading.get("value") if reading.get("status") == "reported"
