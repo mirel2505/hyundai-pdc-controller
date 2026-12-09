@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, release/termic-hub-0.7.13]
+    branches: [development/termic-hub-universal, release/termic-hub-0.7.14]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
 
   publish-marketplace:
     # Explicit release branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/release/termic-hub-0.7.13' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/termic-hub-0.7.14' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
@@ -93,15 +93,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.13
+          tag=v0.7.14
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.13.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.14.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.13"
+              assert m["version"]=="0.7.14"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
           # Marketplace can install repository source rather than release assets.
@@ -109,7 +109,7 @@ jobs:
           python - <<'PY'
           import ast, json, pathlib, shutil, zipfile
           root = pathlib.Path("custom_components/hyundai_controller")
-          archive = pathlib.Path("release/termic-hub-v0.7.13.zip")
+          archive = pathlib.Path("release/termic-hub-v0.7.14.zip")
           with zipfile.ZipFile(archive) as z:
               files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
               assert files and all(pathlib.PurePosixPath(n).is_relative_to(root.as_posix()) and ".." not in pathlib.PurePosixPath(n).parts for n in files)
@@ -136,27 +136,26 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A -- custom_components/hyundai_controller
           if ! git diff --cached --quiet; then
-            git commit -m "Materialize exact validated Termic Hub 0.7.13 distribution"
+            git commit -m "Materialize exact validated Termic Hub 0.7.14 distribution"
           fi
           published_commit="$(git rev-parse HEAD)"
           # Verify committed blobs, not just the working directory.
           python - <<'PY'
           import subprocess, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.13.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.14.zip") as z:
               files = {n for n in z.namelist() if not n.endswith("/")}
               committed = set(subprocess.check_output(["git","ls-tree","-r","--name-only","HEAD","custom_components/hyundai_controller"],text=True).splitlines())
               assert files == committed, (files-committed, committed-files)
               for n in files:
                   assert subprocess.check_output(["git","show","HEAD:"+n]) == z.read(n), n
           PY
-          git push origin HEAD:refs/heads/release/termic-hub-0.7.13
+          git push origin HEAD:refs/heads/release/termic-hub-0.7.14
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — 0.7.13
-          - Diagnostic nativ Home Assistant pentru referințe hidraulice, progresul învățării, acoperire, prospețime telemetrie și starea stocării.
-          - Migrare durabilă a referințelor vechi când identitatea exactă este demonstrată.
-          - Separarea monitorizării termice a degivrărilor de modificarea contorului electric.
-          - Cache predictiv legat de sursa meteorologică selectată; fără reutilizare între furnizori.
-          - Actualizează din Marketplace și repornește Home Assistant; nu sunt modificate comenzile echipamentelor.
+          ## Termic Hub Universal — 0.7.14
+          - Corectează termenul de reevaluare hidraulică după ultima configurație sau intervenție.
+          - Afișează progresul real din observații comune, acoperirea timpului scurs și intervalele lipsă.
+          - Diagnostic separat ΔT și tur/retur/debit, cu decalajul temporal explicit.
+          - Pragurile existente și identitățile istoricului rămân neschimbate.
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.13" --notes-file release-notes.md --latest
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.14" --notes-file release-notes.md --latest
