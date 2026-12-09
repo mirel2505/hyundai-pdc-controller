@@ -9,8 +9,6 @@ from math import isfinite
 from hashlib import sha256
 from json import dumps
 import asyncio
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.util import dt as dt_util
 
 ENDPOINT="https://api.open-meteo.com/v1/forecast"
 FIELDS={
@@ -91,6 +89,8 @@ def parse(payload,received_at,identity):
 
 
 async def fetch(hass,topology):
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    from homeassistant.util import dt as dt_util
     cfg=topology.get("hub_climate");identity=modeled_identity(topology)
     if not identity:return None
     params={"latitude":cfg["latitude"],"longitude":cfg["longitude"],
