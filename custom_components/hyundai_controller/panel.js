@@ -977,7 +977,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   refreshHomeHeat(){
     if(!this._hass||!this._panel?.config?.prefix)return;
     const root=this.boilerRoot(),b=(k,d)=>this.boilerState(k,d),n=k=>number(b(k)),set=(id,value)=>{this.$("#"+id).textContent=value;};
-    this.$("#boiler").hidden=!root;
+    this.$("#boiler").hidden=!root||!!(this.sourceInventory?.catalog_initialized&&!this.sourceInventory.legacy_boiler_ids?.length);
     const weather=b("automatic_thermoregulation","switch"), flame=b("is_flame_on","binary_sensor");
     const indicator=this.$("#boiler-state");indicator.dataset.state=["on","off"].includes(flame)?flame:"unknown";indicator.setAttribute("aria-label",flame==="on"?"Flacără activă":flame==="off"?"Flacără oprită":"Stare flacără indisponibilă");indicator.title=indicator.getAttribute("aria-label");
     set("boiler-ahs",this.state("ahs")==="on"?"AHS · cerere activă":"AHS · sursă auxiliară");
@@ -1368,12 +1368,12 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const inventory=await this._hass.callWS({type:"hyundai_controller/source_inventory",entry_id:owner});
       if(!this._hass?.user?.is_admin||this._panel?.config?.entry_id!==owner)return;
       this.sourceInventory=inventory;
-      this.renderInventoryCards();if(showEditor||this.page==="source-catalog")this.renderInventoryList();if(this.page==="costs"){this.extraKey=null;this.renderExtra();}
+      this.renderInventoryCards();if(this._panel.config.prefix){this.$("#primary-legacy .console").hidden=!!(inventory.catalog_initialized&&!inventory.sources.some(s=>s.hub_source?.prefix===this._panel.config.prefix));this.$("#boiler").hidden=!this.boilerRoot()||!!(inventory.catalog_initialized&&!inventory.legacy_boiler_ids?.length);}if(showEditor||this.page==="source-catalog")this.renderInventoryList();if(this.page==="costs"){this.extraKey=null;this.renderExtra();}
       note.textContent="";
     }catch(e){if(showEditor||this.page==="source-catalog"){
-      note.textContent="Inițializează sau migrează mai întâi motorul Termoreglare. "+(e.message||"");
+      note.textContent=this.uiText("Catalogul echipamentelor este indisponibil. Reîncarcă integrarea și verifică jurnalul.")+" "+(e.message||"");
       this.$("#source-catalog-list").replaceChildren();
-      this.$("#source-add").disabled=true;
+      for(const id of ["#source-add","#device-add","#catalog-export","#catalog-review"])this.$(id).disabled=true;
     }}finally{
       this.inventoryLoading=false;
       if(this.inventoryQueued){
@@ -1407,14 +1407,19 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   renderInventoryCards(){
     const area=this.$("#universal-sources"),root=this.$("#source-cards");
     const inv=this.sourceInventory;
-    const sources=(inv?.sources||[]).filter(s=>!this._panel?.config?.prefix||s.hub_source?.prefix!==this._panel.config.prefix);
-    area.hidden=Boolean(this._panel?.config?.prefix)&&!sources.length&&!inv?.devices?.length;
+    const prefix=this._panel?.config?.prefix;
+    const sources=(inv?.sources||[]).filter(s=>!prefix||(s.hub_source?.prefix!==prefix&&!inv?.legacy_boiler_ids?.includes(s.id)));
+    area.hidden=false;
     const reading=(id)=>this._hass.states[id];
     const bind=s=>Object.fromEntries((inv?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===s.id).map(b=>[b.role,b.entity_id]));
-    const key=JSON.stringify([this.uiLanguage,inv?.cascades,inv?.cascade_controls,inv?.activity,inv?.energy,inv?.interval_costs,inv?.devices,inv?.auxiliary_controls,inv?.auxiliary_history,inv?.heaters,inv?.installation_summary,inv?.economics,inv?.solar_advice,inv?.prediction,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
+    const key=JSON.stringify([this.uiLanguage,this._hass.states[this._panel?.config?.mean]?.state,inv?.cascades,inv?.cascade_controls,inv?.activity,inv?.energy,inv?.interval_costs,inv?.devices,inv?.auxiliary_controls,inv?.auxiliary_history,inv?.heaters,inv?.installation_summary,inv?.economics,inv?.solar_advice,inv?.prediction,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
     if(this.inventoryCardsKey===key)return;this.inventoryCardsKey=key;root.replaceChildren();
     const ext=inv?.prediction; if(Object.keys(ext?.joint_optimization||{}).length||Object.keys(ext?.cooling_optimization||{}).length){area.hidden=false;const section=document.createElement("section");section.className="surface";this.extendedPrediction(section,ext,id=>[...(inv?.rooms||[]),...(inv?.sources||[])].find(x=>x.id===id)?.name);root.append(section);}
-    if(!sources.length&&!this._panel?.config?.prefix){const p=document.createElement("p");p.textContent=this.uiText("Nicio sursă configurată. Adaugă echipamentele instalației.");root.append(p);}
+    if(!prefix){
+      const mean=this._hass.states[this._panel?.config?.mean],room=document.createElement("section");room.className="surface";
+      const label=document.createElement("span"),value=document.createElement("strong");label.textContent=this.uiText("Temperatură interioară");value.textContent=mean?.attributes?.source==="Termoreglare"?display(number(mean.state),mean.attributes?.unit_of_measurement||"°C"):"—";room.append(label,document.createTextNode(" · "),value);root.append(room);
+    }
+    if(!inv?.sources?.length&&!this._panel?.config?.prefix){const p=document.createElement("p");p.textContent=this.uiText("Nicio sursă configurată. Adaugă echipamentele instalației.");root.append(p);}
     for(const [name,group] of Object.entries(inv?.cascades||{})){
       const section=document.createElement("section");section.className="surface";section.style.marginBottom="10px";const h=document.createElement("h2");h.textContent=this.uiText("Cascadă · ")+name;section.append(h);
       const line=(label,value)=>{const r=document.createElement("div"),l=document.createElement("span"),v=document.createElement("strong");r.className="row";l.textContent=this.uiText(label);v.textContent=value;r.append(l,v);section.append(r);};
@@ -1502,7 +1507,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   }
   renderInventoryList(){
     const root=this.$("#source-catalog-list");root.replaceChildren();
-    this.$("#source-add").disabled=!this.sourceInventory;
+    for(const id of ["#source-add","#device-add","#catalog-export","#catalog-review"])this.$(id).disabled=!this.sourceInventory;
     for(const s of this.sourceInventory?.sources||[]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");name.textContent=s.name+" · "+s.source_type;edit.textContent=this.uiText("Configurează");edit.onclick=()=>this.editInventorySource(s);remove.textContent=this.uiText("Elimină");remove.onclick=async()=>{if(!window.confirm("Elimini "+s.name+" din configurație? Istoricul nu este șters."))return;remove.disabled=true;try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_remove",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,source_id:s.id,confirmed:true});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();}catch(e){this.$("#source-catalog-note").textContent=e.message||"Eliminare nereușită";}finally{remove.disabled=false;}};row.append(name,edit,remove);root.append(row);}
     this.renderInstallationDevices();
     this.renderLegacyBoilers();
@@ -1908,7 +1913,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.$("#hub").hidden=page!=="hub";
     this.$("#boiler-settings").hidden=!["boiler-settings","boiler-diagnostics"].includes(page);
     if(page.startsWith("boiler-"))this.buildBoilerSettings();
-    this.$("#house").hidden=page!=="settings";
+    this.$("#house").hidden=true;
     this.$(".catalog").hidden=!["settings","diagnostics"].includes(page);
     this.$(".insights").hidden=page!=="learning";
     if(page==="learning"){this.renderLearning(true);this.refreshHomeHeat();}
@@ -2167,33 +2172,10 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     meterButton.textContent=display(value,meter?.attributes?.unit_of_measurement || "");
     meterButton.disabled=!meter;
     meterButton.onclick=()=>this.moreInfo(meterId);
-    const sources=Object.entries(config.temperatures || {});
-
     const mean=states[config.mean];
-    this.$("#indoor").textContent = sources.length ? display(number(mean?.state),mean?.attributes?.unit_of_measurement || "°C") : "—";
-
-    this.$("#house-count").textContent=sources.length ? (mean?.attributes?.valid_sources ?? "—")+" din "+sources.length+" surse în medie" : "Niciun senzor adăugat.";
-    const list=this.$("#house-list");
-    for(let i=0;i<sources.length;i++){
-      const [id,name]=sources[i],state=states[id];
-      let row=list.children[i];
-      if(!row){
-        row=document.createElement("div");row.className="row";
-        row.append(document.createElement("span"), document.createElement("button"), document.createElement("button"));list.append(row);
-      }
-      const climate=id.startsWith("climate.");
-      const raw=usable(state?.state)?(climate?state.attributes.current_temperature:state.state):null;
-      const unit=climate?this._hass.config.unit_system.temperature:state?.attributes?.unit_of_measurement;
-      row.firstChild.textContent=name;
-      const reading=row.children[1], remove=row.lastChild;
-      reading.textContent=display(number(raw),unit||"");
-      reading.disabled=!state;
-      reading.onclick=()=>this.moreInfo(id);
-      remove.textContent="Elimină";
-      remove.setAttribute("aria-label","Elimină din medie: "+name);
-      remove.onclick=()=>this.openSetup("remove",id);
-    }
-    while(list.children.length>sources.length)list.lastChild.remove();
+    this.$("#indoor").textContent=mean?.attributes?.source==="Termoreglare"?display(number(mean.state),mean.attributes?.unit_of_measurement||"°C"):"—";
+    this.$("#house-count").textContent=this.uiText("Senzorii interiori se configurează exclusiv în Termoreglare.");
+    this.$("#house-list").replaceChildren();
   }
   renderExtra(){
     const tr=value=>this.uiText(value);
@@ -2243,6 +2225,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   refresh(){
     if(!this._hass || !this._panel?.config)return;
     this.$("#primary-legacy").hidden=!this._panel.config.prefix;
+    this.$("#primary-legacy .console").hidden=!!(this.sourceInventory?.catalog_initialized&&!this.sourceInventory.sources.some(s=>s.hub_source?.prefix===this._panel.config.prefix));
     if(this._hass.user?.is_admin&&this._panel.config.entry_id&&!this.inventoryRequested)this.loadInventory(false);
     this.renderInventoryCards();
     if(this.page==="home"&&this.sourceInventory&&!this.sourceCommandBusy&&Date.now()-(this.inventoryLastRefresh||0)>30000){this.inventoryLastRefresh=Date.now();this.loadInventory(false);}
