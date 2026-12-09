@@ -304,11 +304,13 @@ async def reset_configuration(hass, owner, mode, replacement_builder=None):
                                  "data": previous["data"], "options": previous["options"],
                                  "kinds": kinds, "visible": mode == "archive"})
                 options = fresh_options()
+                if previous["options"].get("hub_catalog_initialized"):
+                    options["hub_catalog_initialized"] = True
                 # Equipment catalog is shared with the source-control tab.
                 # Reset only the building/analysis topology, never drop source
                 # identities or their sensor mappings as an incidental effect.
                 old_topology = previous["options"].get("topology", {})
-                kept = [deepcopy(s) for s in old_topology.get("sources", []) if s.get("hub_source")]
+                kept = [deepcopy(s) for s in old_topology.get("sources", [])]
                 for source in kept:
                     source["zone_ids"] = []
                 retained = {s["id"] for s in kept}
