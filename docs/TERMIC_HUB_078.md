@@ -1,0 +1,2 @@
+# 0.7.8 — shared temperature sensor
+User explicitly requested sharing the Vestibul sensor with Dressing and replacing the previous sensor. Manual selection allows cross-room reuse, still forbids same-room duplicate and outdoor/telemetry overlap. Atomic replacement preserves room, circuits, binding ID and history; old sensor offset reset. Shared measurements are flagged as non-independent; existing temperature_conflicts guards remain active. No live HA changes. Release through validated Marketplace workflow.

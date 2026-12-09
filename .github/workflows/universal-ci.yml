@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, release/termic-hub-0.7.7]
+    branches: [development/termic-hub-universal, release/termic-hub-0.7.8]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
 
   publish-marketplace:
     # Explicit release branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/release/termic-hub-0.7.7' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/termic-hub-0.7.8' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
@@ -93,15 +93,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.7
+          tag=v0.7.8
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.7.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.8.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.7"
+              assert m["version"]=="0.7.8"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
           # Marketplace can install repository source rather than release assets.
@@ -109,7 +109,7 @@ jobs:
           python - <<'PY'
           import ast, json, pathlib, shutil, zipfile
           root = pathlib.Path("custom_components/hyundai_controller")
-          archive = pathlib.Path("release/termic-hub-v0.7.7.zip")
+          archive = pathlib.Path("release/termic-hub-v0.7.8.zip")
           with zipfile.ZipFile(archive) as z:
               files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
               assert files and all(pathlib.PurePosixPath(n).is_relative_to(root.as_posix()) and ".." not in pathlib.PurePosixPath(n).parts for n in files)
@@ -126,6 +126,7 @@ jobs:
               assert str(root / "external_meter.py") in files
               assert str(root / "climate_context.py") in files
               assert "measurement_start" in panel
+              assert "replace_sensor" in panel
               shutil.rmtree(root)
               z.extractall(".")
               actual = {p.as_posix():p.read_bytes() for p in root.rglob("*") if p.is_file()}
@@ -135,31 +136,28 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A -- custom_components/hyundai_controller
           if ! git diff --cached --quiet; then
-            git commit -m "Materialize exact validated Termic Hub 0.7.7 distribution"
+            git commit -m "Materialize exact validated Termic Hub 0.7.8 distribution"
           fi
           published_commit="$(git rev-parse HEAD)"
           # Verify committed blobs, not just the working directory.
           python - <<'PY'
           import subprocess, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.7.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.8.zip") as z:
               files = {n for n in z.namelist() if not n.endswith("/")}
               committed = set(subprocess.check_output(["git","ls-tree","-r","--name-only","HEAD","custom_components/hyundai_controller"],text=True).splitlines())
               assert files == committed, (files-committed, committed-files)
               for n in files:
                   assert subprocess.check_output(["git","show","HEAD:"+n]) == z.read(n), n
           PY
-          git push origin HEAD:refs/heads/release/termic-hub-0.7.7
+          git push origin HEAD:refs/heads/release/termic-hub-0.7.8
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — 0.7.7
-          - Configurare inițială a debitelor, intervenții manuale și calibrare cu debitul sursei monitorizat.
-          - Analiză etapizată: echilibrare relativă, validare 24 h, recomandări de tur și curbă meteo.
-          - Contoare externe de energie cu perioade calendaristice și arhivă la înlocuire.
-          - Date climatice automate Open-Meteo după configurarea locației și acord; factori predictivi validați statistic.
-          - Recomandări disponibile în Utilizator și Expert; analiza detaliată mutată în Termoreglare.
-          - Buton refresh în Surse de căldură. Păstrează protecțiile pentru curba 9.
-          - Estimările hidraulice și modelele predictive necesită date comparabile; nu comandă automat instalația.
+          ## Termic Hub Universal — 0.7.8
+          - Permite utilizarea aceluiași senzor de temperatură în mai multe camere.
+          - Înlocuire directă a senzorului, cu păstrarea camerei, circuitelor și istoricului.
+          - Referințele comune sunt etichetate; nu sunt dovezi independente de echilibru termic.
+          - Păstrează toate funcțiile 0.7.7.
           ### Actualizare Marketplace
-          Actualizează normal și repornește Home Assistant. Istoricul și configurația existente sunt păstrate.
+          Actualizează normal și repornește Home Assistant.
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.7" --notes-file release-notes.md --latest
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.8" --notes-file release-notes.md --latest
