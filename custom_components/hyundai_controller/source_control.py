@@ -5,7 +5,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from .thermelyvo_bridge import DOMAIN, EMBEDDED, owner_for, lock, status
+from .thermelyvo_bridge import DOMAIN, EMBEDDED, owner_for, lock, status, catalog_ready
 from .thermelyvo_engine.embedded_entry import EntryView
 from .thermelyvo_engine.dashboard_config import revision
 
@@ -206,9 +206,9 @@ async def ws_command(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded": raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner): raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
                 source=next((x for x in view.options["topology"]["sources"] if x["id"]==msg["source_id"]),None)
                 if source is None: raise ValueError("invalid_reference")
