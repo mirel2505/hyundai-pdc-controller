@@ -2421,7 +2421,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     chart.setAttribute("viewBox","0 0 340 226");chart.setAttribute("width","100%");chart.setAttribute("role","img");chart.setAttribute("aria-label",this.uiText("Previzualizare curbă meteo"));chart.style.touchAction="none";chart.style.cursor="crosshair";chart.style.display="block";
     const readout=document.createElement("div");readout.id="curve9-readout";readout.setAttribute("aria-live","polite");readout.className="curve9-readout";
     const outdoor=document.createElement("input");outdoor.type="range";outdoor.min="-25";outdoor.max="35";outdoor.step="1";outdoor.id="curve9-outdoor";outdoor.setAttribute("aria-label",this.uiText("Temperatură exterioară de verificat"));
-    const outside=number(this.state("outdoor"));outdoor.value=String(Number.isFinite(outside)?Math.max(-25,Math.min(35,Math.round(outside))):0);
+    const outside=number(this.state("outside"));outdoor.value=String(Number.isFinite(outside)?Math.max(-25,Math.min(35,Math.round(outside))):0);
     const refLabel=document.createElement("label"),reference=document.createElement("input");reference.type="checkbox";reference.checked=true;reference.id="curve9-reference";refLabel.className="curve9-reference";refLabel.append(reference,document.createTextNode(this.uiText("Compară cu curba 1 · încălzire joasă Hyundai R32")));
     const refNote=document.createElement("small");refNote.textContent=this.uiText("Referință: tabel Hyundai R32, temperatură joasă. Curba 9: interpolare calculată; rotunjirea controlerului nu este confirmată.");
     const note=document.createElement("p"),save=document.createElement("button");save.type="button";save.textContent=this.uiText("Salvează punctele curbei 9");
