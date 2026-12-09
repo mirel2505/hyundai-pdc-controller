@@ -4,6 +4,7 @@ Hydronic sources use measured thermal power; direct resistance uses measured
 electrical input, never inferred thermal output. Source groups follow connected
 zones. No equipment actuation or attribution from shared meters.
 """
+from .climate_context import forecast_identity
 from itertools import product
 from math import sqrt
 from statistics import mean
@@ -173,7 +174,7 @@ def evaluate(t,reports,epoch,now):
         ids=[s["id"] for s in ss];key="|".join(ids)
         row=out[key]={"source_ids":ids,"names":[s["name"] for s in ss],"types":[s["source_type"] for s in ss],"status":"collecting","scenarios":[],"advisory_only":True}
         if not check(t,ss,rs,zones):row["status"]="independent_meters_missing";continue
-        forecast=t.get("advanced_context",{}).get("forecast_entity")
+        forecast=forecast_identity(t)
         if not forecast:row["status"]="configure_forecast";continue
         raw=[]
         for report in reports:
