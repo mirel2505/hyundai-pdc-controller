@@ -164,3 +164,11 @@ La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA 
 - Versiunea, căile JS/icon și testele browser au fost actualizate la 0.7.1. Workflow universal-ci publică numai de pe release/termic-hub-0.7.1 și numai după succesul ambelor joburi, cu pachet offline și SHA256. Calibrarea reală continuă în fiecare instalație; nu declara un model validat fără date suficiente. Verificarea fizică și inițializarea independentă pe HA rămân de confirmat; utilizatorul a ales să nu păstreze integrarea ThermelYVO separată.
 
 - Candidatul de distribuție 0.7.1 este procesat prin gate-ul CI al acestei ramuri; publicarea este blocată automat la orice eșec.
+
+
+## Checkpoint 0.7.2 — 2026-12-09
+- Independent source catalog before thermal setup; legacy adoption once, explicit add/edit/remove, thermal assignments and unlink without physical commands. Existing source IDs preserved; dependent links are detached only with explicit confirmation.
+- Shared indoor temperature derived from eligible configured rooms; remove obsolete duplicate sensor configuration from source UI. Preserve existing sensor unique ID.
+- Thermal setup selects existing source identities, primary and auxiliary, single/alternate/parallel/cascade/manual strategy; no second equipment catalog. Source assignment survives reload and portable backup.
+- Native Midea curve 9 editor on primary controller, two points with bounds and graph, explicit confirmed writes/readback while curve 9 inactive. Curve selection remains separate. Live HA entities verified read-only; no actual pump settings changed.
+- Validation: Core and candidate successful in runs 48207212336 and 48207283505; final implementation run 48207521778 both successful, including curve 9 browser regression. Versioned release requires both jobs again. Physical installation verification remains after Marketplace update.
