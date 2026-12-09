@@ -28,6 +28,8 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  if(req.type.endsWith("/source_command")){window.commands.push(req);states["number.boiler_target"].state=String(req.value);inv.controls.gas.target.value=req.value;return {confirmed:true,value:req.value};}
  if(req.type.endsWith("/cascade_command")){window.cascadeCommands.push(req);inv.cascade_controls[req.leader_id].capabilities[req.role].value=req.value;return {confirmed:true,value:req.value};}
  if(req.type.endsWith("/configuration_restore")){window.restoreRequests.push(req);if(req.confirmed)return {inventory:inv,archive_id:"synthetic"};return {counts:{sources:1},changes:[{field:"entities",before:"sensor.old",after:"sensor.new"}],token:"test-review"};}
+ if(req.type.endsWith("/source_save")&&req.payload.detect==="ariston"){window.saved.push(req);const candidate=inv.legacy_boilers[0];inv.sources.push({id:"ariston",name:candidate.name,source_type:"gas",zone_ids:[],hub_source:{profile:"generic",activity_entity:candidate.bindings.burner}});candidate.existing_sources=[{id:"ariston",strong:true}];return inv;}
+ if(req.type.endsWith("/source_save")&&req.payload.hydraulic_fluid){window.saved.push(req);for(const s of inv.sources)if(req.payload.hydraulic_fluid.source_ids.includes(s.id))s.fluid_type=req.payload.hydraulic_fluid.fluid_type;return inv;}
  if(req.type.endsWith("/device_save")){window.saved.push(req);inv.devices.push({...req.payload,id:"pv",readings:{power:{value:1500,unit:"W",entity_id:"sensor.pv"}}});return inv;}
  throw Error(req.type);
  },callService:async()=>{throw Error("Unexpected direct service call");}};
@@ -47,7 +49,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await dialog.waitFor({state:"hidden"});
  assert.equal(await page.evaluate(()=>window.commands[0].value),36);
  await root.locator("#equipment-menu summary").click();await root.locator("#source-settings").click();
- await root.locator("#device-add").click();
+ await root.locator("#installation-components").evaluate(el=>el.open=true);await root.locator("#device-add").click();
  const editor=root.locator("#source-editor");
  await editor.getByLabel("Denumire componentă").fill("PV test");
  await editor.getByLabel("Tip componentă").selectOption("pv");
@@ -57,7 +59,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await root.locator("#source-catalog-back").click();
  await root.getByRole("heading",{name:"PV test"}).waitFor();
  await page.evaluate(()=>{window.inventory.device_types.dhw_tank=["temperature","priority_status"];window.inventory.device_units.temperature=["°C"];window.inventory.device_units.priority_status=[];window.inventory.auxiliary_control_roles={dhw_tank:{target:"number",priority:"select"}};});
- await root.locator("#equipment-menu summary").click();await root.locator("#source-settings").click();await root.locator("#device-add").click();await editor.getByLabel("Tip componentă").selectOption("dhw_tank");await editor.getByLabel("Țintă controler",{exact:true}).selectOption("number.boiler_target");assert.equal(await editor.getByLabel("Minim documentat · Țintă controler",{exact:true}).isVisible(),true);assert.equal(await editor.getByLabel("Autorizează comenzi explicite",{exact:true}).isChecked(),false);await editor.getByLabel("Minim documentat · Țintă controler",{exact:true}).fill("35");await editor.getByLabel("Maxim documentat · Țintă controler",{exact:true}).fill("50");await editor.getByLabel("Unitate · Țintă controler",{exact:true}).selectOption("°C");await editor.getByRole("button",{name:"Anulează"}).click();await root.locator("#source-catalog-back").click();
+ await root.locator("#equipment-menu summary").click();await root.locator("#source-settings").click();await root.locator("#installation-components").evaluate(el=>el.open=true);await root.locator("#device-add").click();await editor.getByLabel("Tip componentă").selectOption("dhw_tank");await editor.getByLabel("Țintă controler",{exact:true}).selectOption("number.boiler_target");assert.equal(await editor.getByLabel("Minim documentat · Țintă controler",{exact:true}).isVisible(),true);assert.equal(await editor.getByLabel("Autorizează comenzi explicite",{exact:true}).isChecked(),false);await editor.getByLabel("Minim documentat · Țintă controler",{exact:true}).fill("35");await editor.getByLabel("Maxim documentat · Țintă controler",{exact:true}).fill("50");await editor.getByLabel("Unitate · Țintă controler",{exact:true}).selectOption("°C");await editor.getByRole("button",{name:"Anulează"}).click();await root.locator("#source-catalog-back").click();
  await page.evaluate(()=>{for(let i=0;i<4;i++)window.inventory.sources.push({id:"p"+i,name:"PDC "+(i+1),source_type:"heat_pump",zone_ids:[],hub_source:{profile:"midea",prefix:"p"+i,cascade_group:"A"}});window.inventory.cascades={A:{members:["p0","p1","p2","p3"],active:2,unknown:1,electrical_w:2000,thermal_w:6000,instant_ratio:3}};const el=document.querySelector("hyundai-pdc-panel-v0601");el.inventoryCardsKey=null;el.renderInventoryCards();});
  await root.getByRole("heading",{name:"PDC 4",exact:true}).waitFor();
  await root.getByRole("heading",{name:"Cascadă · A"}).waitFor();
@@ -89,20 +91,25 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await editor.getByRole("button",{name:"Configurează sursa existentă"}).click();
  assert.equal(await editor.getByLabel("Denumire",{exact:true}).inputValue(),"PDC existentă");
  assert.equal(await editor.getByLabel("Modul 3DStar").inputValue(),"test_existing");
+ await editor.getByText("Senzori și mapări",{exact:true}).click();
  assert.equal(await editor.getByLabel("Tur",{exact:true}).inputValue(),"sensor.test_existing_water_outlet_temperature");
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
  assert.equal(await page.evaluate(()=>window.commands.length),1);
  await editor.getByRole("button",{name:"Anulează"}).click();
  await root.getByRole("button",{name:"Configurează centrala detectată"}).click();
  assert.equal(await editor.getByLabel("Tip sursă").inputValue(),"gas");
+ await editor.getByText("Senzori și mapări",{exact:true}).click();
  assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
  assert.equal(await editor.getByLabel("Arzător",{exact:true}).inputValue(),"binary_sensor.test_ariston_is_flame_on");
+ assert.equal(await editor.getByLabel("Compresor",{exact:true}).isVisible(),false);
+ assert.equal(await editor.getByLabel("Agent termic",{exact:true}).isVisible(),false);
  await editor.getByLabel("Filtrează după dispozitiv HA").selectOption("device_ariston");
  assert.equal(await editor.getByLabel("Tur",{exact:true}).locator("option").count(),2); // empty and Ariston return
  assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
  await editor.getByLabel("Asociază un dispozitiv HA (opțional)").selectOption("device_ariston");
  assert.equal(await editor.getByLabel("Filtrează după dispozitiv HA").inputValue(),"device_ariston");
+ await editor.getByText("Tarife și randament",{exact:true}).click();
  await editor.getByLabel("Tip tarif electric").selectOption("day_night");
  await editor.getByLabel("Început tarif zi").fill("07:00");
  await editor.getByLabel("Început tarif noapte").fill("23:00");
@@ -115,6 +122,15 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Tarif zi / kWh").isVisible(),false);
  assert.equal(await page.evaluate(()=>window.commands.length),1);
  await editor.getByRole("button",{name:"Anulează"}).click();
+ await root.locator("#legacy-catalog .equipment-row").filter({hasText:"Ariston test"}).getByRole("button",{name:"Adaugă",exact:true}).click();
+ await root.locator("#source-catalog-list").getByText("Ariston test",{exact:false}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>window.saved.find(x=>x.payload.detect)?.payload),{detect:"ariston",identity:"test_ariston"});
+ await root.locator("#hydraulic-fluid summary").click();
+ const fluid=root.locator("#fluid-editor");await fluid.getByLabel("Ariston test",{exact:false}).check();
+ await fluid.getByLabel("Agent termic",{exact:true}).selectOption("ethylene_glycol");
+ await fluid.getByLabel("Concentrație declarată (%)").fill("30");
+ await fluid.getByLabel("Densitate (kg/m³)").fill("1050");await fluid.getByLabel("Căldură specifică (J/kgK)").fill("3700");
+ await fluid.getByRole("button",{name:"Salvează agentul termic"}).click();await page.waitForFunction(()=>window.saved.some(x=>x.payload.hydraulic_fluid));
  await root.getByText("Backup integral și restaurare portabilă",{exact:true}).click();
  await root.getByLabel("Fișier configurație integrală").setInputFiles({name:"backup.json",mimeType:"application/json",buffer:Buffer.from("{}")});
  await root.getByLabel("Remapare JSON").fill(JSON.stringify({entities:{"sensor.old":"sensor.new"}}));
@@ -133,6 +149,9 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Name",{exact:true}).inputValue(),"Tur");
  await editor.getByRole("button",{name:"Cancel",exact:true}).click();await root.locator("#source-catalog-back").click();
  await page.setViewportSize({width:320,height:850});
+ await root.locator("#equipment-menu summary").click();
+ assert.equal(await root.locator("#equipment-menu-actions").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=window.innerWidth&&r.top>=0&&r.bottom<=window.innerHeight;}),true);
+ await root.locator("h1").click();assert.equal(await root.locator("#equipment-menu-actions").isVisible(),false);
  assert.equal(await root.locator("#source-cards").evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  await root.locator("#hub-language").selectOption("ro");
  await root.getByRole("button",{name:"Surse de căldură",exact:true}).waitFor();
