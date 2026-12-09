@@ -37,7 +37,7 @@ EXTRA={
 }
 META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id","cascade_controller"}
 REF_FIELDS={"floor_id","zone_id","room_id","manifold_id"}
-TOP=set(COLLECTIONS)|{"schema_version","telemetry","hub_devices","building_details","advanced_context","outdoor_entity_id"}
+TOP=set(COLLECTIONS)|{"schema_version","telemetry","hub_devices","building_details","advanced_context","outdoor_entity_id","hub_climate"}
 
 def export(topology):
     result=canonical({"format":FORMAT,"version":1,"topology":topology})
@@ -137,6 +137,7 @@ def prepare(hass,current,content,mapping,revision):
         t["outdoor_entity_id"]=eid
     if "building_details" in desired:t=configure_building(t,desired["building_details"])
     if "advanced_context" in desired:t=context(t,"site",remap_context(desired["advanced_context"]))
+    if "hub_climate" in desired:notes.append({"field":"external_weather_consent","before":"enabled","after":"reconfirmation_required"})
     from .thermelyvo_engine.universal_emitters import configure as configure_terminal,SENSORS
     for old in desired["rooms"]:
         if old.get("hub_terminal"):
