@@ -30,6 +30,8 @@ from .report_inputs import prepare_capture
 from .profile_review import review_profile
 from .thermal_review import review_curve, review_inertia
 from .balance_advice import recommendations
+from .universal_emitters import overview as emitter_overview
+from ..shared_energy import snapshot as shared_energy_snapshot
 from .adjustment_memory import DECISIONS
 from .flow_trial import trial_candidate
 from .hybrid_evidence import read_modes
@@ -147,7 +149,8 @@ def ws_overview(hass, connection, msg):
                          "profiles": profiles.list_profiles() if profiles else [],
                          "defrost": monitor.overview(topology) if monitor else {},
                          "journal": journal.recent() if journal else [],
-                         "room_temperatures": rooms,
+                         "room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms, journal.entries if journal else []),
+                         "hub_energy": shared_energy_snapshot(hass, entry, topology),
                          "telemetry": telemetry,
                          "reported_modes": modes,
                          "mode_history": mode_monitor.overview(topology) if mode_monitor else {},
