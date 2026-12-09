@@ -5,6 +5,7 @@ Train on hourly measured exposures; validate chronological three-hour rollouts
 using archived forecasts, measured future supply as the hypothetical input, and
 no future measured room temperatures as features. Reject extrapolation.
 """
+from .climate_context import forecast_identity
 from itertools import product
 from math import isfinite,sqrt
 from statistics import mean
@@ -191,7 +192,7 @@ def evaluate(topology,reports,epoch,now):
         row=result[sid]={"status":"collecting","advisory_only":True,"scenarios":[]}
         rooms=source_rooms(topology,source)
         if not rooms:row["status"]="unsupported_topology";continue
-        if not topology.get("advanced_context",{}).get("forecast_entity"):row["status"]="configure_forecast";continue
+        if not forecast_identity(topology):row["status"]="configure_forecast";continue
         # No model from unresolved auxiliary electric stages on this source.
         if any(s.get("hub_source",{}).get("parent_id")==sid for s in topology["sources"]):row["status"]="unsupported_topology";continue
         competing=competing_sources(topology,source)
@@ -202,7 +203,7 @@ def evaluate(topology,reports,epoch,now):
         latest=raw[-1]
         rows=[r for r in raw if abs(r["flow"]-latest["flow"])<=.1*latest["flow"]]
         f=latest.get("forecast")
-        if not isinstance(f,dict) or f.get("entity_id")!=topology["advanced_context"]["forecast_entity"] or not finite(f.get("issued_at")) or not latest["start"]<=f["issued_at"]<end:row["status"]="forecast_missing";continue
+        if not isinstance(f,dict) or f.get("entity_id")!=forecast_identity(topology) or not finite(f.get("issued_at")) or not latest["start"]<=f["issued_at"]<end:row["status"]="forecast_missing";continue
         weather=[f.get("points",{}).get(str(end+i*HOUR)) for i in range(3)]
         if not all(finite(x) for x in weather):row["status"]="forecast_missing";continue
         models={r["id"]:fit_room(rows,r["id"],r["heating_target_c"]) for r in rooms}
