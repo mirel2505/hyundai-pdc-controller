@@ -186,3 +186,7 @@ La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA 
 - Popup is viewport-clamped; closes on outside click/Escape. CI Core 48213990902 passed quick-add/readd, fluid persistence and restore. Browser regression updated to open collapsed sections; final CI required before normal release. Full source-tree publication verification retained from 0.7.3. No live HA writes.
 
 - Distribution requested on dedicated branch; both jobs and exact source tree verification are mandatory before tag publication.
+
+## Checkpoint 0.7.5 — interactive native curve 9
+- Cursor drag and slider at integer outdoor temperatures, adaptive grid, calculated interpolated supply and optional stepped Hyundai R32 low-temperature curve 1 comparison. Exact firmware rounding remains unverified. No new hardware control or writable parameters.
+- Development run 48224072372: Core and candidate passed, including cursor dragging, factory thresholds and confirmed register writes on simulated entities. Versioned distribution must pass both CI jobs and exact committed tree comparison before publication. No live hardware writes.
