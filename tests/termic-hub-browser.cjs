@@ -18,7 +18,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       await import("/hyundai_controller/panel-0.7.1.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
-      const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[],sources:[],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
+      const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
       const entry={entry_id:"legacy-id",name:"Casa test",integration_version:"0.1.0-rc.5",topology,revision:"one",room_temperatures:{r:{heating:{temperature_c:21.5,valid_count:1,configured_count:1,status:"cold",deviation_c:-.5},readings:[]}},journal:[],history:{},profiles:[],balance_advice:{}};
       el.panel={config:{entry_id:"owner",prefix:"test",temperatures:{}}};
       el.hass={user:{is_admin:true},states:{},callWS:async req=>{
@@ -35,6 +35,12 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
           window.savedBounds=req.payload;
           for(const r of topology.rooms)if(req.payload.room_ids.includes(r.id)){r.comfort_lower_c=req.payload.lower_c;r.comfort_upper_c=req.payload.upper_c;}
           return {revision:"two",topology};
+        }
+        if(req.type.endsWith("/configuration_action")&&req.action==="hub_assignment"){
+          window.assignment=req.payload;
+          topology.zones[0].source_strategy=req.payload.strategy;topology.zones[0].hub_primary_source_id=req.payload.primary;
+          for(const s of topology.sources)s.zone_ids=[req.payload.primary,...req.payload.auxiliaries].includes(s.id)?[req.payload.id]:[];
+          return {revision:"three",topology,native_floors:{},native_areas:{},entities:[],room_temperatures:entry.room_temperatures};
         }
         throw Error("Unexpected "+req.type);
       },callService:async()=>{window.writes++;throw Error("Equipment write not allowed");}};
@@ -97,6 +103,15 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await root.locator("#thermal-configure").click();
     await child.locator(".setup-nav").waitFor();
     assert.equal(await child.locator(".setup-nav button").first().evaluate(el=>getComputedStyle(el).borderRadius),"14px");
+    await child.locator(".setup-nav button").nth(4).click();
+    assert.equal(await child.getByRole("button",{name:"Adaugă sursă",exact:true}).count(),0);
+    await child.getByLabel("Cum funcționează sistemul?").selectOption("alternate");
+    await child.getByLabel("Sursă principală").selectOption("p");
+    await child.getByLabel("Ariston",{exact:true}).check();
+    await child.getByRole("button",{name:"Salvează asocierea surselor"}).click();
+    await page.waitForFunction(()=>!!window.assignment);
+    assert.deepEqual(await page.evaluate(()=>window.assignment),{id:"z",strategy:"alternate",primary:"p",auxiliaries:["b"]});
+    await child.getByText("✓ Modificare salvată",{exact:true}).waitFor();
     await page.screenshot({path:"termic-hub-configuration.png",fullPage:true});
     // Test smaller Android viewport and desktop, including repeated renders.
     for(const width of [320,1024]){
