@@ -229,6 +229,52 @@ async def bootstrap_legacy_catalog(hass, owner):
             update_options(hass,view,options={**view.options,"topology":t,"hub_catalog_initialized":True})
 
 
+def add_detected(hass, topology, detector, identity):
+    """Server-side mapping of a detected physical device; no inferred controls."""
+    if detector == "ariston":
+        candidate = next((b for b in legacy_boilers(hass,topology) if b["root"]==identity),None)
+        if not candidate: raise ValueError("device_not_detected")
+        matches = [m for m in candidate["existing_sources"] if m["strong"]]
+        kind,profile = "gas","generic"
+    elif detector == "midea":
+        candidate = next((b for b in midea_candidates(hass) if b["prefix"]==identity),None)
+        if not candidate: raise ValueError("device_not_detected")
+        matches = [m for m in matching_sources(topology,identity) if m["strong"]]
+        kind,profile = "heat_pump","midea"
+    else: raise ValueError("invalid_detector")
+    if len(matches)>1: raise ValueError("ambiguous_source")
+    if matches: return deepcopy(topology)
+    if not candidate["bindings"]: raise ValueError("device_not_detected")
+    payload={"name":candidate.get("name") or identity,"source_type":kind,"profile":profile,
+             "manufacturer":candidate.get("manufacturer") or "","model":candidate.get("model") or "",
+             "bindings":candidate["bindings"],"control_enabled":False}
+    if detector=="midea": payload["prefix"]=identity
+    else: payload["activity_entity"]=candidate["bindings"].get("burner")
+    return apply(hass,topology,payload)
+
+
+def configure_hydraulic_fluid(topology, ids, fluid, density, cp, concentration=None):
+    """One explicit fluid declaration for a selected hydraulic circuit's sources.
+    Preserve tariffs, measurements, and every other source attribute.
+    No property estimates or assumed glycol concentration.
+    """
+    if not isinstance(ids,list) or not ids or not all(isinstance(i,str) for i in ids) or len(set(ids))!=len(ids):
+        raise ValueError("invalid_reference")
+    if not set(ids)<={s["id"] for s in topology["sources"]}: raise ValueError("invalid_reference")
+    if concentration is not None and (fluid not in ("ethylene_glycol","propylene_glycol") or type(concentration) not in (int,float) or not isfinite(concentration) or not 0<=concentration<=100):
+        raise ValueError("invalid_concentration")
+    t=deepcopy(topology)
+    for sid in ids:
+        source=next(s for s in t["sources"] if s["id"]==sid)
+        # Reuse the engine validator, but do not modify tariffs or mode settings.
+        checked=set_source_settings(t,sid,fluid_type=fluid,density_kg_m3=density,cp_j_kgk=cp)
+        validated=next(s for s in checked["sources"] if s["id"]==sid)
+        for k in ("fluid_type","density_kg_m3","cp_j_kgk"): source[k]=validated[k]
+        if concentration is None: source.pop("hub_glycol_percent",None)
+        else: source["hub_glycol_percent"]=concentration
+    return t
+
+
 def snapshot(hass, entry):
     from . import cascade_control, auxiliary_control
     from .shared_energy import snapshot as shared_snapshot
@@ -435,7 +481,17 @@ async def ws_save(hass,connection,msg):
                 connection.send_error(msg["id"],"configuration_changed","Reload configuration")
                 return
             try:
-                t=apply(hass,view.options.get("topology",empty_topology()),msg["payload"])
+                payload=msg["payload"]
+                current=view.options.get("topology",empty_topology())
+                if "detect" in payload:
+                    if set(payload)!={"detect","identity"}: raise ValueError("invalid_detector")
+                    t=add_detected(hass,current,payload["detect"],payload["identity"])
+                elif "hydraulic_fluid" in payload:
+                    if set(payload)!={"hydraulic_fluid"}: raise ValueError("invalid_configuration")
+                    f=payload["hydraulic_fluid"]
+                    t=configure_hydraulic_fluid(current,f["source_ids"],f["fluid_type"],f.get("density_kg_m3"),f.get("cp_j_kgk"),f.get("concentration"))
+                else:
+                    t=apply(hass,current,payload)
                 update_options(hass,view,options={**view.options,"topology":t})
                 connection.send_result(msg["id"],snapshot(hass,view))
             except (ValueError,TypeError,KeyError) as exc:
