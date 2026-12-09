@@ -6,7 +6,7 @@ import pytest
 
 from custom_components.hyundai_controller import climate_context, external_meter
 from custom_components.hyundai_controller.thermelyvo_engine.hydraulic_workflow import (
-    current_reference, window_quality, calibrated_estimates,
+    current_reference, window_quality, calibrated_estimates, missing_references,
 )
 from custom_components.hyundai_controller.thermelyvo_engine.flow_observations import intervention_events
 from custom_components.hyundai_controller.thermelyvo_engine.topology import add_item, empty_topology
@@ -41,6 +41,8 @@ def test_hydraulic_windows():
 def test_hydraulic_calibration_reference_and_no_extrapolation():
     t=topology()
     rows=[reading(1,1.0,.6,.7,"before"),reading(2,1.5,1,1.1),reading(3,2,1.2,1.4)]
+    assert missing_references(t,{"z"},[])==["m"]
+    assert missing_references(t,{"z"},rows)==[]
     assert current_reference(t,"m",rows)["id"]=="3"
     assert [r["phase"] for r in intervention_events(rows)]==["before"]
     assert calibrated_estimates(t,"m",rows[:1],1.2)["status"]=="calibration_required"
@@ -166,3 +168,29 @@ async def test_real_embedded_journal_reference_and_calibration(hass,hass_ws_clie
     assert overview["hub_hydraulic"][mid]["reference"]["id"]==new["id"]
     await hass.config_entries.async_unload(owner.entry_id)
     await hass.async_block_till_done()
+
+
+def test_climate_features_selected_on_validation_not_test():
+    from custom_components.hyundai_controller.thermelyvo_engine.climate_features import context, select
+    from custom_components.hyundai_controller.thermelyvo_engine.forecast_model import _fit, predict
+    rows=[]; reports={}
+    for i in range(181):
+        t=i*3600
+        radiation=100+(i%10)*80
+        y=(radiation-460)/800
+        x=[0.,0.,0.]
+        rows.append((t,x,y,0.))
+        reports[t]={"start":t,"hub_climate":{"status":"modeled","identity":"weather-a",
+            "received_at":t+300,"valid_at":t,"modeled":{"shortwave_radiation":radiation,"cloud_cover":50}}}
+    train,validation,test=rows[:100],rows[100:140],rows[140:180]
+    base=_fit(train)
+    chosen=select(reports,train,validation,test,rows[-1][0],rows[-1][1],base,_fit,predict)
+    assert chosen and chosen["group"]=="solar_cloud"
+    assert chosen["test"]["mae_c"]<chosen["test"]["baseline_mae_c"]*.95
+    # Holdout shift must reject the selected model, not search for another one.
+    opposite=[(t,x,-y,trend) for t,x,y,trend in test]
+    assert select(reports,train,validation,opposite,rows[-1][0],rows[-1][1],base,_fit,predict) is None
+    latest=reports[rows[-1][0]]
+    latest["hub_climate"]["received_at"]=latest["start"]+3601
+    assert context(latest,"solar_cloud") is None
+    assert select(reports,train,validation,test,rows[-1][0],rows[-1][1],base,_fit,predict) is None
