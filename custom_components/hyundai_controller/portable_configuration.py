@@ -32,7 +32,7 @@ MEAS=("fluid_type","density_kg_m3","cp_j_kgk","tariff","currency","power_boundar
 EXTRA={
     "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c","hub_primary_source_id"},
     "rooms":{"ha_area_id","comfort_tolerance_c","comfort_lower_c","comfort_upper_c","condensation_margin_c","room_physics","advanced_context","hub_emitters","hub_terminal","hub_terminal_intervention_at"},
-    "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_glycol_percent","hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
+    "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_glycol_percent","hub_external_meter","hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
     "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
 }
 META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id","cascade_controller"}
@@ -187,6 +187,19 @@ def prepare(hass,current,content,mapping,revision):
             fields.update(power_boundary_confirmed=False,energy_boundary_confirmed=False)
             t=set_source_settings(t,sid,**fields)
             if old.get("power_boundary_confirmed") or old.get("energy_boundary_confirmed"):notes.append({"field":"measurement_boundary","before":old["name"],"after":"reconfirmation_required"})
+        if "hub_external_meter" in old:
+            from uuid import uuid4
+            cfg=old["hub_external_meter"]
+            keys(cfg,{"entity_id","internal_entity","activation"})
+            eid=entity(cfg["entity_id"]);internal=entity(cfg.get("internal_entity"))
+            state=hass.states.get(eid)
+            if state is None or state.attributes.get("state_class") not in ("total","total_increasing") or state.attributes.get("unit_of_measurement") not in ("Wh","kWh","MWh"):
+                raise ValueError("invalid_meter")
+            if not any(b["owner_id"]==sid and b["role"]=="electrical_energy" and b["entity_id"]==eid for b in t.get("telemetry",[])):
+                raise ValueError("invalid_meter_binding")
+            if internal and not eligible(hass,"electrical_energy",internal):raise ValueError("invalid_internal_meter")
+            row("sources",sid)["hub_external_meter"]={"entity_id":eid,"internal_entity":internal,"activation":uuid4().hex}
+            notes.append({"field":"external_meter","before":old["name"],"after":"reconfirmation_required"})
         if "hub_glycol_percent" in old:
             from .source_inventory import configure_hydraulic_fluid
             t=configure_hydraulic_fluid(t,[sid],old.get("fluid_type","unknown"),old.get("density_kg_m3"),old.get("cp_j_kgk"),old["hub_glycol_percent"])
