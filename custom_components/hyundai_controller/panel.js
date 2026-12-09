@@ -789,6 +789,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.$("#hub-language").value=this.uiLanguage;
     this.$("#hub-language").onchange=e=>this.changeUiLanguage(e.target.value);
     this.addEventListener("termic-hub-language",e=>this.changeUiLanguage(e.detail?.language));
+    this.addEventListener("termic-hub-open-source-catalog",()=>this.navigate("source-catalog"));
     this.page="home";
     this.values=new Map();
     for(const button of this.shadowRoot.querySelectorAll("nav button")){
@@ -1512,7 +1513,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   renderInventoryList(){
     const root=this.$("#source-catalog-list");root.replaceChildren();
     for(const id of ["#source-add","#device-add","#catalog-export","#catalog-review"])this.$(id).disabled=!this.sourceInventory;
-    for(const s of this.sourceInventory?.sources||[]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");name.textContent=s.name+" · "+s.source_type;edit.textContent=this.uiText("Configurează");edit.onclick=()=>this.editInventorySource(s);remove.textContent=this.uiText("Elimină");remove.onclick=async()=>{if(!window.confirm("Elimini "+s.name+" din configurație? Istoricul nu este șters."))return;remove.disabled=true;try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_remove",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,source_id:s.id,confirmed:true});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();}catch(e){this.$("#source-catalog-note").textContent=e.message||"Eliminare nereușită";}finally{remove.disabled=false;}};row.append(name,edit,remove);root.append(row);}
+    for(const s of this.sourceInventory?.sources||[]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),edit=document.createElement("button"),remove=document.createElement("button");name.textContent=s.name+" · "+s.source_type;edit.textContent=this.uiText("Configurează");edit.onclick=()=>this.editInventorySource(s);remove.textContent=this.uiText("Elimină");remove.onclick=async()=>{if(!window.confirm(this.uiText("Elimini sursa din catalog și din Termoreglare? Istoricul nu este șters și echipamentul fizic nu este oprit.")+" "+s.name))return;const linked=(this.sourceInventory.sources||[]).filter(x=>x.hub_source?.parent_id===s.id).map(x=>x.name).concat((this.sourceInventory.devices||[]).filter(x=>x.source_id===s.id).map(x=>x.name));const detach=linked.length>0;if(detach&&!window.confirm(this.uiText("Dezasociezi și componentele dependente, fără să le ștergi?")+" "+linked.join(", ")))return;remove.disabled=true;try{this.sourceInventory=await this._hass.callWS({type:"hyundai_controller/source_remove",entry_id:this._panel.config.entry_id,revision:this.sourceInventory.revision,source_id:s.id,confirmed:true,detach_related:detach});this.$("#source-editor").replaceChildren();this.renderInventoryList();this.renderInventoryCards();}catch(e){this.$("#source-catalog-note").textContent=e.message||"Eliminare nereușită";}finally{remove.disabled=false;}};row.append(name,edit,remove);root.append(row);}
     this.renderInstallationDevices();
     this.renderLegacyBoilers();
     if(this.sourceInventory){
@@ -1628,6 +1629,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   editInventorySource(source=null,legacy=null){
     if(!this.sourceInventory)return;
     const revision=this.sourceInventory.revision;
+    if(!this.closeEquipmentDetails())return;
     const root=this.$("#source-editor");root.replaceChildren();
     const form=document.createElement("form");form.className="tariff-form";const fields={},meta=source?.hub_source||{};
     const field=(key,label,type,value,opts=[])=>{
@@ -1714,8 +1716,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       const old=meta.controls?.[role];if(old&&!choices.some(x=>x[0]===old))choices.push([old,old]);
       commandFields[role]=field("control_"+role,"Comandă · "+commandNames[role],"select",old||"",[["","Neasociat"],...choices]);
     }
-    const zoneBox=document.createElement("fieldset"),zoneLegend=document.createElement("legend");zoneLegend.textContent="Zone alimentate";zoneBox.append(zoneLegend);const zones=[];
-    for(const z of this.sourceInventory.zones||[]){const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=z.id;c.checked=(source?.zone_ids||[]).includes(z.id);l.textContent=z.name;l.append(c);zoneBox.append(l);zones.push(c);}form.append(zoneBox);
+    const zoneNote=document.createElement("small");zoneNote.textContent=this.uiText("Asocierea zonelor, sursa principală și strategia se configurează în Termoreglare.");form.append(zoneNote);
     field("fluid","Agent termic","select",source?.fluid_type||"unknown",[["unknown","Necunoscut"],["water","Apă"],["ethylene_glycol","Etilenglicol"],["propylene_glycol","Propilenglicol"],["other","Alt agent"]]);
     const density=field("density","Densitate măsurată/declarată (kg/m³)","number",source?.density_kg_m3);density.step="any";density.min="1";
     const cp=field("cp","Căldură specifică (J/kgK)","number",source?.cp_j_kgk);cp.step="any";cp.min="1";
@@ -1785,13 +1786,14 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const profileChange=profile.onchange;profile.onchange=()=>{if(profile.value!==lastProfile)controlEnabled.checked=false;lastProfile=profile.value;profileChange();showAssociation();showDevice();};
     const kindChange=kind.onchange;kind.onchange=()=>{kindChange();if(profile.value!==lastProfile){controlEnabled.checked=false;lastProfile=profile.value;update();}showAssociation();showDevice();};
     const cancel=document.createElement("button");cancel.type="button";cancel.textContent=this.uiText("Anulează");cancel.onclick=()=>root.replaceChildren();root.append(cancel);
+    if(source){const advanced=document.createElement("button");advanced.type="button";advanced.textContent=this.uiText("Referințe și parametri avansați");advanced.onclick=()=>{if(window.confirm(this.uiText("Deschizi formularul avansat? Modificările nesalvate din formularul curent se pierd.")))this.openEquipmentDetails(source.id);};root.append(advanced);}
     form.onsubmit=async e=>{
       e.preventDefault();if(!form.reportValidity()||save.disabled)return;
       const payload={id:source?.id??null,name:fields.name.value,source_type:kind.value,profile:profile.value,prefix:prefix.value,manufacturer:fields.manufacturer.value,model:fields.model.value,capacity_kw:capacity.value===""?null:Number(capacity.value),activity_entity:fields.activity_entity.value||null,cascade_group:kind.value==="heat_pump"?fields.cascade_group.value:"",cascade_role:fields.cascade_role.value,cascade_strategy:fields.cascade_strategy.value,subtype:kind.value==="electric"?fields.subtype.value:"",parent_id:kind.value==="electric"?fields.parent_id.value||null:null,bindings:Object.fromEntries(Object.entries(mapping).map(([k,v])=>[k,v.value||null]))};
       payload.reported_mode={entity_id:reported.value||null,states:Object.fromEntries(Object.entries(actualModes).map(([k,v])=>[k,v.value||null]))};
       const masterMap=Object.fromEntries(Object.entries(masterBindings).filter(([r,e])=>e.value).map(([r,e])=>[r,e.value]));payload.cascade_controller=!masterFieldset.hidden&&Object.keys(masterMap).length?{reference:masterRef.value,enabled:masterEnabled.checked,bindings:masterMap,strategy_options:Object.fromEntries(Object.entries(strategyOptions).filter(([r,e])=>e.value).map(([r,e])=>[r,e.value]))}:null;
       payload.device_id=profile.value==="generic"&&kind.value!=="unintegrated"?deviceIdentity.value||null:null;
-      payload.control_enabled=controlEnabled.checked;payload.controls=profile.value==="generic"&&kind.value!=="unintegrated"?Object.fromEntries(Object.entries(commandFields).map(([k,v])=>[k,v.value||null])):{};payload.zone_ids=zones.filter(c=>c.checked).map(c=>c.value);
+      payload.control_enabled=controlEnabled.checked;payload.controls=profile.value==="generic"&&kind.value!=="unintegrated"?Object.fromEntries(Object.entries(commandFields).map(([k,v])=>[k,v.value||null])):{};payload.zone_ids=source?.zone_ids||[];
       payload.measurement={fluid_type:fields.fluid.value,density_kg_m3:density.value===""?null:Number(density.value),cp_j_kgk:cp.value===""?null:Number(cp.value),tariff:tariffMode.value!=="fixed"||electricTariff.value===""?null:Number(electricTariff.value),currency:electricCurrency.value,power_boundary_confirmed:flags.power_boundary_confirmed.checked,energy_boundary_confirmed:flags.energy_boundary_confirmed.checked};
       payload.tariff_plan=tariffMode.value==="day_night"?{mode:"day_night",currency:electricCurrency.value,day_start:dayStart.value,night_start:nightStart.value,day_price:Number(dayPrice.value),night_price:Number(nightPrice.value)}:tariffMode.value==="dynamic"?{mode:"dynamic",currency:electricCurrency.value,entity_id:priceEntity.value}:{mode:"fixed"};
       if(["heat_pump","electric"].includes(kind.value)){payload.scenario_cop=scenarioCop.value===""?null:Number(scenarioCop.value);payload.export_price={price:exportPrice.value===""?null:Number(exportPrice.value),currency:electricCurrency.value};payload.solar_plan=solarWatts.value===""?null:{additional_w:Number(solarWatts.value),reserve_w:Number(solarReserve.value),min_soc:Number(solarSoc.value)};}
@@ -1801,6 +1803,33 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     };
   }
 
+  closeEquipmentDetails(force=false){
+    const c=this.equipmentChild;if(!force&&c&&(c.setupBusy||!c.confirmDiscard()))return false;
+    this.equipmentToken=(this.equipmentToken||0)+1;
+    this.equipmentThemeCleanup?.();this.equipmentThemeCleanup=null;
+    this.equipmentChild=null;this.equipmentProvider=null;
+    c?.remove();return true;
+  }
+  async openEquipmentDetails(sourceId){
+    if(!this.closeEquipmentDetails())return;
+    const token=this.equipmentToken,root=this.$("#source-editor"),owner=this._panel.config.entry_id;
+    root.replaceChildren();
+    const back=document.createElement("button");back.type="button";back.textContent=this.uiText("Înapoi la configurator");back.onclick=async()=>{if(!this.closeEquipmentDetails())return;root.replaceChildren();await this.loadInventory(true);};root.append(back);
+    const note=document.createElement("p");note.textContent=this.uiText("Se încarcă referințele echipamentului…");root.append(note);
+    try{
+      const info=await this._hass.callWS({type:"hyundai_controller/thermelyvo_status",entry_id:owner}),provider=thermelyvoProvider(info);
+      if(!provider||provider.prefix!=="hyundai_controller_thermelyvo")throw Error(this.uiText("Motorul de analiză nu este disponibil pentru referințele avansate. Configurarea principală rămâne disponibilă."));
+      await import(provider.asset);
+      if(this.equipmentToken!==token||this.page!=="source-catalog"||!this.isConnected)return;
+      const proxy=thermelyvoHass(this._hass,provider,this.uiLanguage),entries=await proxy.callWS({type:provider.prefix+"/overview"});
+      const entry=entries.find(e=>e.topology?.sources?.some(s=>s.id===sourceId));
+      if(!entry)throw Error("Sursa nu mai există în catalog.");
+      const cfg=await proxy.callWS({type:provider.prefix+"/configuration",entry_id:entry.entry_id});
+      if(this.equipmentToken!==token||this.page!=="source-catalog"||!this.isConnected)return;
+      const child=document.createElement(provider.tag);child.hubEquipmentSource=sourceId;child.panelLanguage=this.uiLanguage;child.entries=entries;child.loaded=true;child.setup=cfg;child.setupEntry=entry.entry_id;child.hass=proxy;
+      this.equipmentChild=child;this.equipmentProvider=provider;note.remove();root.append(child);this.equipmentThemeCleanup=applyTermicHubTheme(child);
+    }catch(e){if(this.equipmentToken===token)note.textContent=this.uiText("Referințe indisponibile: ")+(e.message||"");}
+  }
   async loadThermalArchives(){
     const area=this.$("#thermal-archives"),note=this.$("#thermal-tools-note");
     area.replaceChildren();note.textContent="";
@@ -1899,8 +1928,9 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     this.$("#thermelyvo-mount").replaceChildren();
     return true;
   }
-  disconnectedCallback(){this.closeThermelyvo(true);}
+  disconnectedCallback(){this.closeEquipmentDetails(true);this.closeThermelyvo(true);}
   navigate(page){
+    if(this.page==="source-catalog"&&page!=="source-catalog"&&!this.closeEquipmentDetails())return;
     if(this.page==="thermelyvo"&&page!=="thermelyvo"&&!this.closeThermelyvo())return;
     if(this.page==="thermelyvo"&&page==="thermelyvo")return;
     this.page=page;
@@ -2003,7 +2033,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     return !entityStep || aligned(v,number(attrs.min)??lo,entityStep);
   }
   set panel(value){const changed=this._panel?.config?.prefix!==value?.config?.prefix;this._panel=value;if(changed && this.page!=="home")this.buildCatalog();this.refresh();}
-  set hass(value){const first=!this._hass;this._hass=value;if(this.thermelyvoChild&&this.thermelyvoCurrent){if(value?.user?.is_admin)this.thermelyvoChild.hass=thermelyvoHass(value,this.thermelyvoCurrent,this.uiLanguage);else{this.closeThermelyvo(true);this.openThermelyvo();}}if(first && this.page!=="home")this.buildCatalog();this.refresh();}
+  set hass(value){const first=!this._hass;this._hass=value;if(this.equipmentChild&&this.equipmentProvider){if(value?.user?.is_admin)this.equipmentChild.hass=thermelyvoHass(value,this.equipmentProvider,this.uiLanguage);else this.closeEquipmentDetails(true);}if(this.thermelyvoChild&&this.thermelyvoCurrent){if(value?.user?.is_admin)this.thermelyvoChild.hass=thermelyvoHass(value,this.thermelyvoCurrent,this.uiLanguage);else{this.closeThermelyvo(true);this.openThermelyvo();}}if(first && this.page!=="home")this.buildCatalog();this.refresh();}
   id(key){const [domain,suffix]=fields[key];return domain+"."+this._panel.config.prefix+"_"+suffix;}
   entity(key){return this._hass.states[this.id(key)];}
   state(key){return this.entity(key)?.state;}
@@ -2306,7 +2336,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const note=document.createElement("p"),save=document.createElement("button");save.type="button";save.textContent=this.uiText("Salvează punctele curbei 9");
     for(let i=0;i<keys.length;i++){
       const k=keys[i],label=document.createElement("label"),input=document.createElement("input"),[lo,hi,step]=this.bounds(k);
-      label.textContent=this.uiText(labels9[i]);input.type="number";input.required=true;input.min=lo??"";input.max=hi??"";input.step=step;originals[k]=this.state(k);input.value=number(originals[k])??"";input.disabled=lo===null||hi===null;input.oninput=()=>preview();inputs[k]=input;label.append(input);box.append(label);
+      label.textContent=this.uiText(labels9[i]);input.type="number";input.required=false;input.min=lo??"";input.max=hi??"";input.step=step;originals[k]=this.state(k);input.value=number(originals[k])??"";input.disabled=lo===null||hi===null;input.oninput=()=>preview();inputs[k]=input;label.append(input);box.append(label);
     }
     const values=()=>Object.fromEntries(keys.map(k=>[k,number(inputs[k].value)]));
     const valid=v=>keys.every(k=>this.validNumber(k,inputs[k].value))&&v.t4h1<v.t4h2&&v.t1seth1>=v.t1seth2;
