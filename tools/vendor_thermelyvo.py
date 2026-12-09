@@ -222,6 +222,8 @@ def build(upstream):
 
     from hydraulic_patch import apply as apply_hydraulic_workflow
     apply_hydraulic_workflow(TARGET)
+    from climate_energy_patch import apply as apply_climate_energy
+    apply_climate_energy(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.
