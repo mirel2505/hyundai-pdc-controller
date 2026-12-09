@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, release/termic-hub-0.7.2]
+    branches: [development/termic-hub-universal, release/termic-hub-0.7.3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,12 +74,15 @@ jobs:
 
   publish-marketplace:
     # Explicit release branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/release/termic-hub-0.7.2' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/termic-hub-0.7.3' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: termic-hub-candidate
@@ -90,26 +93,66 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.2
+          tag=v0.7.3
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.2.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.3.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.2"
+              assert m["version"]=="0.7.3"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
+          # Marketplace can install repository source rather than release assets.
+          # Make the tagged repository contain EXACTLY the candidate that passed CI.
+          python - <<'PY'
+          import ast, json, pathlib, shutil, zipfile
+          root = pathlib.Path("custom_components/hyundai_controller")
+          archive = pathlib.Path("release/termic-hub-v0.7.3.zip")
+          with zipfile.ZipFile(archive) as z:
+              files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+              assert files and all(pathlib.PurePosixPath(n).is_relative_to(root.as_posix()) and ".." not in pathlib.PurePosixPath(n).parts for n in files)
+              engine = root / "thermelyvo_engine"
+              names = {node.name for node in ast.parse(files[str(engine / "temperature.py")]).body if isinstance(node, ast.FunctionDef)}
+              assert {"comfort_bounds", "error_within"} <= names
+              panel = files[str(engine / "frontend/panel.js")].decode()
+              assert "renderSourceSelection(section,t)" in panel
+              assert "    if(this.setupStep===4)this.renderSourceSelection(section,t);" in panel
+              assert str(engine / "source_assignment.py") in files
+              assert str(root / "services.yaml") in files
+              shutil.rmtree(root)
+              z.extractall(".")
+              actual = {p.as_posix():p.read_bytes() for p in root.rglob("*") if p.is_file()}
+              assert actual == files, "Extracted distribution differs from candidate"
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- custom_components/hyundai_controller
+          if ! git diff --cached --quiet; then
+            git commit -m "Materialize exact validated Termic Hub 0.7.3 distribution"
+          fi
+          published_commit="$(git rev-parse HEAD)"
+          # Verify committed blobs, not just the working directory.
+          python - <<'PY'
+          import subprocess, zipfile
+          with zipfile.ZipFile("release/termic-hub-v0.7.3.zip") as z:
+              files = {n for n in z.namelist() if not n.endswith("/")}
+              committed = set(subprocess.check_output(["git","ls-tree","-r","--name-only","HEAD","custom_components/hyundai_controller"],text=True).splitlines())
+              assert files == committed, (files-committed, committed-files)
+              for n in files:
+                  assert subprocess.check_output(["git","show","HEAD:"+n]) == z.read(n), n
+          PY
+          git push origin HEAD:refs/heads/release/termic-hub-0.7.3
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — 0.7.2
-          - Catalog independent de Termoreglare, disponibil înainte de configurarea camerelor. Preluare controlată a echipamentelor legacy existente, adăugare, editare și eliminare cu confirmare.
-          - Termoreglarea asociază surse existente din catalog, cu sursă principală și auxiliare, funcționare unică, alternativă, simultană sau cascadă. Dezasocierea păstrează echipamentele în catalog.
-          - Temperatura interioară provine din camerele Termoreglare, fără configurare duplicată; media ponderată cu suprafața dacă toate camerele au suprafață validă, altfel media simplă a camerelor cu citiri valide.
-          - Configurator nativ pentru curba 9 a echipamentelor Midea compatibile: două puncte, grafic orientativ, verificarea limitelor și confirmarea citirii după scriere. Punctele se modifică numai când curba 9 nu este activă; selectarea ei rămâne separată.
-          - Ștergerea configurației nu comandă oprirea echipamentelor și nu șterge istoricul. Configurația este păstrată la reîncărcare.
+          ## Termic Hub Universal — 0.7.3
+          - Remediere distribuție: sursa din tag conține exact motorul intern și fișierele testate în CI. Elimină incompatibilitatea dintre modulele noi și motorul vechi.
+          - Catalogul rămâne accesibil dacă analiza predictivă opțională eșuează; eroarea este jurnalizată.
+          - Metadate services.yaml pentru serviciul AHS existent.
+          - Configuratorul și setările echipamentelor sunt accesibile din meniul compact din antet, fără a înlocui meniul Home Assistant.
+          - Păstrează camerele, circuitele, istoricul și sursele configurate; dezasocierea din Termoreglare nu șterge echipamentul.
           ### Actualizare Marketplace
-          Backup HA înainte de instalare. Actualizează integrarea și repornește HA. Verifică sursele, asocierile și camerele pe instalația reală. Testarea CI folosește entități simulate; nu sunt executate comenzi asupra instalației utilizatorului.
+          Actualizează normal și repornește Home Assistant pentru a încărca modulele Python noi. Nu reseta configurația. Validarea pe instalația fizică rămâne necesară.
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.2" --notes-file release-notes.md --latest
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.3" --notes-file release-notes.md --latest
