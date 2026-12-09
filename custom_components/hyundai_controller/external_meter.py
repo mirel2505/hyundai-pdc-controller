@@ -63,24 +63,44 @@ def advance(record, sample, now, timezone, rate):
     delta=sample["value"]-old["value"]
     day=datetime.fromtimestamp(old["stamp"],timezone).date().isoformat()
     endday=datetime.fromtimestamp(stamp,timezone).date().isoformat()
-    if not 0<gap<=90 or not finite(delta) or delta<0 or sample["unit"]!=old["unit"] or day!=endday:
+    if not 0<gap<=90 or not finite(delta) or delta<0 or sample["unit"]!=old["unit"] or sample.get("entity_id")!=old.get("entity_id"):
         record["discontinuities"]=record.get("discontinuities",0)+1
         return
-    row=record["days"].setdefault(day,{"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0})
+    # A verified counter delta across midnight is real consumption, but the
+    # split between the two dates is unknown. Retain the exact interval total
+    # and allocate it only to calendar periods containing both endpoints.
+    if day!=endday:
+        row=record.setdefault("boundary_intervals",{}).setdefault(day+"|"+endday,{"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0})
+    else:
+        row=record["days"].setdefault(day,{"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0})
     row["kwh"]+=delta;row["seconds"]+=gap
     if rate and old.get("rate")==rate and finite(rate.get("price")) and rate.get("currency"):
         cur=rate["currency"];row["costs"][cur]=row["costs"].get(cur,0)+delta*rate["price"];row["priced_kwh"]+=delta
 
 
-def group_days(days, period):
+def period_key(key, period):
+    d=date.fromisoformat(key)
+    return (d if period=="daily" else d-timedelta(days=d.weekday()) if period=="weekly" else d.replace(day=1) if period=="monthly" else d.replace(month=1,day=1)).isoformat()
+
+
+def group_days(days, period, boundaries=None):
     result={}
-    for key,value in sorted(days.items()):
-        d=date.fromisoformat(key)
-        k=(d if period=="daily" else d-timedelta(days=d.weekday()) if period=="weekly" else d.replace(day=1) if period=="monthly" else d.replace(month=1,day=1)).isoformat()
-        row=result.setdefault(k,{"period":k,"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0})
+    def add(k,value):
+        row=result.setdefault(k,{"period":k,"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0,"unallocated_boundary_kwh":0.0})
         for field in ("kwh","seconds","priced_kwh"):row[field]+=value[field]
         for c,v in value["costs"].items():row["costs"][c]=row["costs"].get(c,0)+v
-    return list(result.values())
+    for key,value in sorted(days.items()):
+        add(period_key(key,period),value)
+    for key,value in (boundaries or {}).items():
+        a,b=(period_key(d,period) for d in key.split("|"))
+        if a==b:add(a,value)
+        else:
+            # Expose possible attribution to each endpoint, not as measured
+            # period consumption. Do not sum these uncertainty markers.
+            for k in (a,b):
+                row=result.setdefault(k,{"period":k,"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0,"unallocated_boundary_kwh":0.0})
+                row["unallocated_boundary_kwh"]+=value["kwh"]
+    return [result[k] for k in sorted(result)]
 
 
 def overview(records, topology, timezone, now):
@@ -91,11 +111,12 @@ def overview(records, topology, timezone, now):
         if not cfg:continue
         row=records.get(cfg["activation"],{})
         days=row.get("days",{})
-        histories={p:group_days(days,p) for p in ("daily","weekly","monthly","annual")}
+        histories={p:group_days(days,p,row.get("boundary_intervals",{})) for p in ("daily","weekly","monthly","annual")}
         current={}
         for p,start in (("daily",today),("weekly",today-timedelta(days=today.weekday())),("monthly",today.replace(day=1)),("annual",today.replace(month=1,day=1))):
             current[p]=next((v for v in reversed(histories[p]) if v["period"]==start.isoformat()),None)
         result[source["id"]]={"entity_id":cfg["entity_id"],"started_at":row.get("started_at"),"initial_index_kwh":row.get("initial_index_kwh"),
                               "initial_report_at":row.get("initial_report_at"),"discontinuities":row.get("discontinuities",0),
-                              "current":current,"history":histories,"basis":"observed_deltas_only","timezone":str(timezone)}
+                              "current":current,"history":histories,"basis":"observed_deltas_only","timezone":str(timezone),
+                              "boundary_kwh":sum(v["kwh"] for v in row.get("boundary_intervals",{}).values())}
     return result
