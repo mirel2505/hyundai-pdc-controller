@@ -32,11 +32,11 @@ def apply(target):
         ('        self.forecast_cache=None\n\n    async def async_load', '        self.forecast_cache=None\n        self.hub_climate_cache=None\n\n    async def async_load'),
         ('            self.forecast_cache=None\n            if eid and', '''            self.forecast_cache=None
             self.hub_climate_cache=await climate_context.fetch(self.hass,topology)
-            if not eid and self.hub_climate_cache and self.hub_climate_cache.get("status")=="modeled":
+            if self.hub_climate_cache and self.hub_climate_cache.get("status")=="modeled":
                 forecast=self.hub_climate_cache["forecast"]
                 if forecast["issued_at"]<hour+HOUR and forecast["points"]:
                     self.forecast_cache=forecast
-            if eid and'''),
+            if eid and not climate_context.modeled_identity(topology) and'''),
         ('        if self.forecast_cache is not None:\n            self.pending[str(int(stamp)//SLOT*SLOT)]["weather_forecast"]=self.forecast_cache',
          '''        if self.hub_climate_cache is not None:
             self.pending[str(int(stamp)//SLOT*SLOT)]["hub_climate"]=self.hub_climate_cache
@@ -49,8 +49,8 @@ def apply(target):
         ('"expected":12,"hub_extended":extended,','"expected":12,"hub_extended":extended,"hub_climate":climate,')
     ])
     edit("panel.py",[
-        ('        reports = hass.data[DOMAIN]["report_stores"].get(entry.entry_id)\n        rooms = read_rooms', '        reports = hass.data[DOMAIN]["report_stores"].get(entry.entry_id)\n        intelligence=hass.data[DOMAIN].get("intelligence_monitors",{}).get(entry.entry_id)\n        from ..climate_context import modeled_identity\n        climate=getattr(intelligence,"hub_climate_cache",None)\n        if climate and climate.get("identity")!=modeled_identity(topology):climate=None\n        rooms = read_rooms'),
-        ('"hub_energy": shared_energy_snapshot(hass, entry, topology),','"hub_energy": shared_energy_snapshot(hass, entry, topology),\n                         "hub_climate": climate,')
+        ('        reports = hass.data[DOMAIN]["report_stores"].get(entry.entry_id)\n        rooms = read_rooms', '        reports = hass.data[DOMAIN]["report_stores"].get(entry.entry_id)\n        intelligence=hass.data[DOMAIN].get("intelligence_monitors",{}).get(entry.entry_id)\n        from ..climate_context import current, weather_options\n        from homeassistant.util import dt as climate_dt\n        climate=current(hass,topology,climate_dt.utcnow().timestamp())\n        rooms = read_rooms'),
+        ('"hub_energy": shared_energy_snapshot(hass, entry, topology),','"hub_energy": shared_energy_snapshot(hass, entry, topology),\n                         "hub_climate": climate,\n                         "hub_weather_options": weather_options(hass),')
     ])
     p=target/"frontend/panel.js"
     s=p.read_text()
@@ -61,5 +61,5 @@ def apply(target):
     edit("frontend/panel.js",[
         ('        main.append(this.sharedEnergyPanel(entry),this.weeklyReport(entry),','        main.append(this.externalMeterPanel(entry),this.sharedEnergyPanel(entry),this.weeklyReport(entry),'),
         ('        main.append(this.balanceHeader(entry),this.balancePanel(entry));','        main.append(this.balanceHeader(entry),this.balancePanel(entry),this.climatePanel(entry));'),
-        ('      for(const r of data.reports){\n        const d=this.node("details",undefined,"journal-record");','      for(const r of data.reports){\n        const d=this.node("details",undefined,"journal-record");\n        if(this.viewMode==="expert"&&r.hub_climate)d.append(this.node("small",this.t("Context climatic modelat · ","Modeled climate context · ")+Object.entries(r.hub_climate.modeled||{}).map(([k,v])=>k+": "+v+" "+(r.hub_climate.units[k]||"")).join(" · "),"muted"));')
+        ('      for(const r of data.reports){\n        const d=this.node("details",undefined,"journal-record");','      for(const r of data.reports){\n        const d=this.node("details",undefined,"journal-record");\n        if(this.viewMode==="expert"&&r.hub_climate)d.append(this.node("small",this.t("Context climatic · ","Climate context · ")+Object.entries(r.hub_climate.modeled||{}).map(([k,v])=>k+": "+v+" "+(r.hub_climate.units[k]||"")).join(" · "),"muted"));')
     ])

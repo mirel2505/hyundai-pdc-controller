@@ -239,12 +239,44 @@ async def test_external_meter_mapping_replacement_and_persistence(hass,hass_ws_c
     await hass.async_block_till_done()
 
 
-def test_climate_location_consent_is_explicit(hass):
+async def test_meteo_romania_requires_explicit_entity(hass):
+    from homeassistant.helpers import entity_registry as er
+    registry=er.async_get(hass)
+    a=registry.async_get_or_create("weather","meteo_romania","city-a",suggested_object_id="city_a")
+    b=registry.async_get_or_create("weather","meteo_romania","city-b",suggested_object_id="city_b")
+    other=registry.async_get_or_create("weather","other_provider","city-c",suggested_object_id="city_c")
     t={"rooms":[]}
-    cfg=climate_context.configure(hass,t,{"enabled":True,"use_home":False,"latitude":45.1234,"longitude":26.9876})
+    cfg=climate_context.configure(hass,t,{"enabled":True,"entity_id":b.entity_id})
     assert t=={"rooms":[]}
-    assert cfg["hub_climate"]=={"provider":"open_meteo","latitude":45.12,"longitude":26.99}
-    assert climate_context.forecast_identity(cfg).startswith("open_meteo:")
+    assert cfg["hub_climate"]=={"provider":"meteo_romania","entity_id":b.entity_id}
+    assert climate_context.forecast_identity(cfg).startswith("meteo_romania:")
+    assert {r["entity_id"] for r in climate_context.weather_options(hass)}=={a.entity_id,b.entity_id}
     assert climate_context.configure(hass,cfg,{"enabled":False})==t
     with pytest.raises(ValueError):
-        climate_context.configure(hass,t,{"enabled":True,"use_home":False,"latitude":91,"longitude":0})
+        climate_context.configure(hass,t,{"enabled":True,"entity_id":other.entity_id})
+    with pytest.raises(ValueError):
+        climate_context.configure(hass,t,{"enabled":True})
+    legacy={"hub_climate":{"provider":"open_meteo","latitude":45,"longitude":26}}
+    assert await climate_context.fetch(hass,legacy) is None
+    hass.states.async_set(b.entity_id,"sunny",{"temperature":0.8,"temperature_unit":"°C","humidity":45,
+        "wind_speed":21.9,"wind_speed_unit":"km/h","wind_bearing":311,"supported_features":1,
+        "friendly_name":"Meteo România - City B"})
+    from homeassistant.util import dt as dt_util
+    now=dt_util.utcnow().timestamp()
+    row=climate_context.current(hass,cfg,now)
+    assert row["location_name"]=="Meteo România - City B"
+    assert row["entity_id"]==b.entity_id and row["status"]=="modeled"
+    assert row["modeled"]["wind_speed_10m"]==pytest.approx(21.9/3.6)
+    assert row["modeled"]["dew_point_2m"]<0
+    assert row["hourly_supported"] is False
+    assert (await climate_context.fetch(hass,cfg))["forecast"]["points"]=={}
+    assert climate_context.current(hass,cfg,now+7201)["status"]=="unavailable"
+
+def test_anm_optional_fields_do_not_invent_depth_or_units():
+    row=climate_context.parse_anm({"temperature":32,"temperature_unit":"°F","humidity":100,
+        "wind_speed":2,"wind_speed_unit":"unknown"},
+        {"soil_temperature":("5","°C"),"soil_moisture":("0.472","m³/m³"),"shortwave_radiation":("0","W/m²")})
+    assert row["temperature_2m"]==pytest.approx(0)
+    assert row["dew_point_2m"]==pytest.approx(0)
+    assert row["soil_temperature"]==5 and row["soil_moisture"]==pytest.approx(.472)
+    assert row["shortwave_radiation"]==0 and "soil_temperature_6cm" not in row and "wind_speed_10m" not in row

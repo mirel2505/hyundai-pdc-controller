@@ -31,25 +31,30 @@
   climatePanel(entry){
     const box=this.node("section",undefined,"card"),cfg=entry.topology.hub_climate,data=entry.hub_climate;
     box.append(this.node("h2",this.t("Climă și prognoză","Climate and forecast")));
-    box.append(this.node("p",cfg?(data?.status==="modeled"?this.t("Date meteorologice modelate disponibile.","Modeled weather available."):this.t("Preluarea automată este configurată. Așteptăm date valide.","Automatic collection is configured. Waiting for valid data.")):this.t("Activează preluarea automată folosind locația Home Assistant.","Enable automatic collection using the Home Assistant location.")));
-    const fields=[["temperature_2m","Temperatură exterioară","Outdoor temperature"],["relative_humidity_2m","Umiditate exterioară","Outdoor humidity"],["dew_point_2m","Punct de rouă exterior","Outdoor dew point"],["shortwave_radiation","Radiație solară","Solar radiation"],["wind_speed_10m","Vânt","Wind"],["wind_direction_10m","Direcție vânt","Wind direction"],["cloud_cover","Nebulozitate","Cloud cover"],["precipitation","Precipitații","Precipitation"],["soil_temperature_0cm","Sol 0 cm","Soil 0 cm"],["soil_temperature_6cm","Sol 6 cm","Soil 6 cm"],["soil_temperature_18cm","Sol 18 cm","Soil 18 cm"],["soil_temperature_54cm","Sol 54 cm","Soil 54 cm"],["soil_moisture_0_to_1cm","Umiditate sol 0–1 cm","Soil moisture 0–1 cm"],["soil_moisture_1_to_3cm","Umiditate sol 1–3 cm","Soil moisture 1–3 cm"],["soil_moisture_3_to_9cm","Umiditate sol 3–9 cm","Soil moisture 3–9 cm"],["soil_moisture_9_to_27cm","Umiditate sol 9–27 cm","Soil moisture 9–27 cm"],["soil_moisture_27_to_81cm","Umiditate sol 27–81 cm","Soil moisture 27–81 cm"]];
+    const options=entry.hub_weather_options||[],active=cfg?.provider==="meteo_romania"?cfg.entity_id:"";
+    const selected=options.find(o=>o.entity_id===active),name=data?.location_name||selected?.name;
+    if(name)box.append(this.node("h3",name.replace(/^Meteo România\s*[-–·:]\s*/i,"")));
+    if(active)box.append(this.node("p",data?.status==="modeled"?this.t("Sursă: Meteo România (ANM) · Home Assistant","Source: Meteo Romania (ANM) · Home Assistant"):this.t("Sursa meteo selectată nu are încă date valide.","Selected weather source has no valid data yet.")));
+    else box.append(this.node("p",this.t("Alege entitatea Meteo România pentru localitatea ta.","Choose the Meteo Romania entity for your locality.")));
+    const fields=[["temperature_2m","Temperatură exterioară","Outdoor temperature"],["relative_humidity_2m","Umiditate exterioară","Outdoor humidity"],["dew_point_2m","Punct de rouă exterior (calculat)","Outdoor dew point (calculated)"],["shortwave_radiation","Radiație solară","Solar radiation"],["wind_speed_10m","Vânt","Wind"],["wind_direction_10m","Direcție vânt","Wind direction"],["cloud_cover","Nebulozitate","Cloud cover"],["precipitation","Precipitații","Precipitation"],["soil_temperature","Temperatură sol","Soil temperature"],["soil_moisture","Umiditate sol","Soil moisture"]];
     if(data?.status==="modeled"){
       const grid=this.node("div",undefined,"grid");
-      for(const [id,ro,en] of fields.slice(0,this.viewMode==="expert"?fields.length:5))grid.append(this.card(this.t(ro,en),Number.isFinite(data.modeled[id])?data.modeled[id].toFixed(1)+" "+data.units[id]:"—"));
-      box.append(grid,this.node("small",this.t("Model meteo, nu senzori locali. Valabil la: ","Weather model, not local sensors. Valid at: ")+new Date(data.valid_at*1000).toLocaleString(),"muted"));
+      for(const [id,ro,en] of fields)if(Number.isFinite(data.modeled[id]))grid.append(this.card(this.t(ro,en),data.modeled[id].toFixed(id==="soil_moisture"?3:1)+" "+data.units[id]));
+      box.append(grid,this.node("p",this.t("Raportat în Home Assistant: ","Reported in Home Assistant: ")+new Date(data.valid_at*1000).toLocaleString(),"muted"));
+      if(this.viewMode==="expert"&&data.hourly_supported===false)box.append(this.node("p",this.t("Entitatea nu furnizează prognoză orară; nu completăm orele din prognoza zilnică.","The entity does not expose hourly forecasts; daily forecasts are not interpolated."),"muted"));
     }
-    const link=this.node("a","Open-Meteo · CC BY 4.0");link.href="https://open-meteo.com/";link.target="_blank";link.rel="noopener noreferrer";box.append(link);
-    const settings=this.node("details");settings.append(this.node("summary",this.t("Locație și preluare automată","Location and automatic collection")));
-    const form=this.node("form",undefined,"setup-form"),mode=this.node("select");mode.setAttribute("aria-label",this.t("Locație climatică","Climate location"));
-    mode.append(new Option(this.t("Locația Home Assistant","Home Assistant location"),"home"),new Option(this.t("Alte coordonate","Other coordinates"),"custom"),new Option(this.t("Dezactivat","Disabled"),"off"));mode.value=cfg?"home":"home";
-    const lat=this.setupField(form,this.t("Latitudine","Latitude"),"number",cfg?.latitude??"");lat.min=-90;lat.max=90;lat.step="any";
-    const lon=this.setupField(form,this.t("Longitudine","Longitude"),"number",cfg?.longitude??"");lon.min=-180;lon.max=180;lon.step="any";
-    if(cfg&&Number.isFinite(cfg.latitude)&&Number.isFinite(cfg.longitude))mode.value="custom";
-    form.prepend(mode);
-    const update=()=>{lat.parentElement.hidden=lon.parentElement.hidden=mode.value!=="custom";lat.required=lon.required=mode.value==="custom";};mode.onchange=update;update();
-    const consent=this.node("input");consent.type="checkbox";const cl=this.node("label",this.t("Accept transmiterea coordonatelor aproximative către Open-Meteo pentru date meteo (utilizare necomercială).","I consent to sharing approximate coordinates with Open-Meteo for weather data (non-commercial use)."));cl.prepend(consent);form.append(cl);
-    const save=this.node("button",this.t("Salvează locația","Save location"));save.type="submit";const status=this.node("p","","muted");form.append(save,status);
-    form.onsubmit=async e=>{e.preventDefault();if(mode.value!=="off"&&!consent.checked){status.textContent=this.t("Confirmă acordul pentru serviciul meteo.","Confirm consent to the weather service.");return;}save.disabled=true;try{const payload={enabled:mode.value!=="off",use_home:mode.value==="home"};if(mode.value==="custom"){payload.latitude=Number(lat.value);payload.longitude=Number(lon.value);}await this._hass.callWS({type:"hyundai_controller_thermelyvo/configuration_action",entry_id:entry.entry_id,revision:entry.revision,action:"hub_climate",payload});await this.refresh();}catch(e){status.textContent=e.message||"—";}finally{save.disabled=false;}};
-    settings.append(form);box.append(settings,this.node("small",this.t("Senzorii locali rămân referința măsurată. Umiditatea exterioară nu înlocuiește senzorii interiori pentru condens. Temperatura solului modelată nu este cea de sub fundație.","Local sensors remain the measured reference. Outdoor humidity cannot replace indoor condensation sensors. Modeled soil temperature is not the temperature beneath the foundation."),"muted"));
+    const settings=this.node("details");settings.open=!active;settings.append(this.node("summary",this.t("Locație și sursă meteo","Location and weather source")));
+    const form=this.node("form",undefined,"setup-form"),select=this.node("select");select.setAttribute("aria-label",this.t("Entitate Meteo România","Meteo Romania entity"));
+    select.append(new Option(this.t("Alege localitatea…","Choose locality…"),""),new Option(this.t("Dezactivat","Disabled"),"off"));
+    for(const o of options)select.append(new Option(o.name+(o.available?"":this.t(" · indisponibil"," · unavailable")),o.entity_id));
+    if(active&&!selected)select.append(new Option(active+this.t(" · indisponibil"," · unavailable"),active));
+    select.value=active||"";
+    if(!options.length)form.append(this.node("p",this.t("Instalează și configurează integrarea Meteo România în Home Assistant.","Install and configure Meteo Romania in Home Assistant.")));
+    const save=this.node("button",this.t("Salvează sursa meteo","Save weather source"));save.type="submit";save.disabled=!select.value;
+    select.onchange=()=>{save.disabled=!select.value;};
+    const status=this.node("p","","muted");form.append(select,save,status);
+    form.onsubmit=async e=>{e.preventDefault();if(!select.value)return;save.disabled=true;try{const payload=select.value==="off"?{enabled:false}:{enabled:true,entity_id:select.value};await this._hass.callWS({type:"hyundai_controller_thermelyvo/configuration_action",entry_id:entry.entry_id,revision:entry.revision,action:"hub_climate",payload});await this.refresh();}catch(e){status.textContent=e.message||"—";}finally{save.disabled=!select.value;}};
+    settings.append(form);box.append(settings);
+    if(this.viewMode==="expert"&&data?.status==="modeled")box.append(this.node("p",this.t("Datele meteo externe sunt context pentru învățare; pentru condens se folosesc măsurători interioare reale. Adâncimea solului nu este presupusă.","External weather is learning context; condensation requires real indoor measurements. Soil depth is not assumed."),"muted"));
     return box;
   }

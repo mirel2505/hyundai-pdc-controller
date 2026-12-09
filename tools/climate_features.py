@@ -12,6 +12,7 @@ GROUPS={
     "wind":("wind_speed_10m","wind_direction_10m"),
     "humidity_dew_point":("relative_humidity_2m","dew_point_2m"),
     "ground":("soil_temperature_6cm","soil_temperature_54cm","soil_moisture_9_to_27cm"),
+    "ground_reported":("soil_temperature","soil_moisture"),
 }
 
 

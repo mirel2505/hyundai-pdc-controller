@@ -137,7 +137,7 @@ def prepare(hass,current,content,mapping,revision):
         t["outdoor_entity_id"]=eid
     if "building_details" in desired:t=configure_building(t,desired["building_details"])
     if "advanced_context" in desired:t=context(t,"site",remap_context(desired["advanced_context"]))
-    if "hub_climate" in desired:notes.append({"field":"external_weather_consent","before":"enabled","after":"reconfirmation_required"})
+    if "hub_climate" in desired:notes.append({"field":"weather_source","before":"configured","after":"manual_selection_required"})
     from .thermelyvo_engine.universal_emitters import configure as configure_terminal,SENSORS
     for old in desired["rooms"]:
         if old.get("hub_terminal"):
