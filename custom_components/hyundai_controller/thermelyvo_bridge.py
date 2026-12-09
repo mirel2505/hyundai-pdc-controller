@@ -18,6 +18,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 DOMAIN = "hyundai_controller"
 LEGACY = "irpat_efficiency"
@@ -26,6 +27,10 @@ OPTION = "thermelyvo_embedded"
 BRIDGE = "hyundai_controller_thermelyvo_bridge"
 UPSTREAM = "0.1.0-rc.5"
 _LOGGER = logging.getLogger(__name__)
+
+
+def audit_signal(owner):
+    return f"hyundai_controller_thermal_audit_{owner.entry_id}"
 
 
 def available():
@@ -88,6 +93,7 @@ async def _start(hass, owner):
             views.pop(sid, None)
         raise
     runtime(hass)["owners"][owner.entry_id] = sid
+    async_dispatcher_send(hass,audit_signal(owner))
     return True
 
 

@@ -66,6 +66,9 @@ async def async_setup_entry(hass, entry):
     observations=SourceObservations(hass,entry)
     hass.data.setdefault(RUNTIME,{})[entry.entry_id]=observations
     await observations.start()
+    from .thermelyvo_bridge import audit_signal
+    from homeassistant.helpers.dispatcher import async_dispatcher_send
+    async_dispatcher_send(hass,audit_signal(entry))
     return True
 
 
