@@ -136,7 +136,7 @@ test("inventory reload during an in-flight request is queued and returns the new
   const panel=Object.create(HyundaiPanel.prototype),pending=[],notes={textContent:""};
   panel._panel={config:{entry_id:"synthetic-entry"}};
   panel._hass={user:{is_admin:true},callWS:request=>new Promise(resolve=>pending.push({request,resolve}))};
-  panel.$=()=>notes;panel.page="source-catalog";
+  panel.$=selector=>selector==="#dial-power"?null:notes;panel.page="source-catalog";
   const rendered=[];panel.renderInventoryCards=()=>rendered.push(panel.sourceInventory.revision);
   panel.renderInventoryList=()=>{};
   const initial=panel.loadInventory(false);
