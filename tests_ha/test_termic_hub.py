@@ -16,7 +16,8 @@ async def test_fresh_embedded_without_legacy(hass, hass_ws_client, enable_custom
     assert await async_setup_component(hass,"hyundai_controller",{})
     await hass.async_block_till_done()
     assert owner.state is ConfigEntryState.LOADED
-    assert bridge.status(hass,owner)["mode"] == "fresh_ready"
+    assert bridge.status(hass,owner)["mode"] == "embedded"
+    assert bridge.catalog_ready(hass,owner)
     result = await bridge.initialize(hass, owner, "fresh")
     assert result["mode"] == "embedded"
     assert bridge.status(hass,owner)["mode"] == "embedded"
@@ -1234,3 +1235,85 @@ def test_wide_comfort_limits_do_not_reward_target_deviation():
     result=compare(row,[{"amount":1,"currency":"RON"}]*3)
     assert result["comfort_candidate"]=="higher"
     assert result.get("economic_candidate") is None
+
+
+async def test_legacy_catalog_available_before_thermal_setup_and_deletions(hass,hass_ws_client,enable_custom_integrations):
+    from custom_components.hyundai_controller.thermelyvo_engine.embedded_entry import EntryView
+    from custom_components.hyundai_controller.sensor import indoor_summary
+    from custom_components.hyundai_controller.thermelyvo_engine.source_assignment import configure_assignment,unlink_source
+    from custom_components.hyundai_controller.portable_configuration import export,prepare
+    import pytest
+    prefix="test_pump"
+    hass.states.async_set(f"sensor.{prefix}_water_outlet_temperature", "34", {"unit_of_measurement":"°C"})
+    hass.states.async_set(f"sensor.{prefix}_water_inlet_temperature", "30", {"unit_of_measurement":"°C"})
+    hass.states.async_set(f"select.{prefix}_operational_mode","Heat",{"options":["Heat","Cool","Auto"]})
+    hass.states.async_set("sensor.test_ariston_ch_flow_temp","40",{"unit_of_measurement":"°C"})
+    hass.states.async_set("sensor.test_ariston_ch_return_temp","35",{"unit_of_measurement":"°C"})
+    hass.states.async_set("binary_sensor.test_ariston_is_flame_on","off")
+    hass.states.async_set("sensor.room_one","20",{"unit_of_measurement":"°C"})
+    hass.states.async_set("sensor.room_two","22",{"unit_of_measurement":"°C"})
+    hass.states.async_set("sensor.obsolete","35",{"unit_of_measurement":"°C"})
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":prefix},
+                          options={"learning":False,"temperatures":{"sensor.obsolete":"Obsolete"}})
+    owner.add_to_hass(hass)
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass);view=EntryView(hass,owner.entry_id);seq=0
+    async def call(typ,success=True,**kw):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":typ,"entry_id":view.entry_id if typ.startswith("hyundai_controller_thermelyvo/") else owner.entry_id,**kw})
+        out=await client.receive_json()
+        assert out["success"] is success,out
+        return out.get("result")
+    inv=await call("hyundai_controller/source_inventory")
+    assert inv["catalog_initialized"] and len(inv["sources"])==2 and not inv["rooms"] and not inv["zones"]
+    p=next(x for x in inv["sources"] if x["source_type"]=="heat_pump")["id"]
+    b=next(x for x in inv["sources"] if x["source_type"]=="gas")["id"]
+    assert inv["legacy_boiler_ids"]==[b]
+    assert indoor_summary(hass,view.options["topology"])[0] is None
+    # Equipment is independently editable even if the analysis engine reports
+    # an inactive runtime (the saved topology remains the authority).
+    active=hass.data[bridge.EMBEDDED]["active_entries"]
+    active.remove(view.entry_id)
+    try:
+        assert bridge.catalog_ready(hass,owner)
+        assert len((await call("hyundai_controller/source_inventory"))["sources"])==2
+        inv=await call("hyundai_controller/source_save",revision=inv["revision"],payload={"name":"Spare","source_type":"heat_pump","profile":"generic"})
+    finally:active.add(view.entry_id)
+    spare=next(x["id"] for x in inv["sources"] if x["name"]=="Spare")
+    async def action(kind,payload,revision=None,success=True):
+        return await call("hyundai_controller_thermelyvo/configuration_action",success,action=kind,payload=payload,revision=revision or inv["revision"])
+    cfg=await action("add_zone",{"name":"Main"})
+    zid=cfg["topology"]["zones"][0]["id"]
+    cfg=await action("hub_assignment",{"id":zid,"strategy":"alternate","primary":p,"auxiliaries":[b]},cfg["revision"])
+    assert cfg["topology"]["zones"][0]["hub_primary_source_id"]==p
+    assert {s["id"] for s in cfg["topology"]["sources"] if zid in s["zone_ids"]}=={p,b}
+    cfg=await action("hub_assignment",{"id":zid,"strategy":"cascade","primary":p,"auxiliaries":[spare]},cfg["revision"])
+    assert cfg["topology"]["zones"][0]["source_strategy"]=="cascade"
+    await action("hub_assignment",{"id":zid,"strategy":"cascade","primary":p,"auxiliaries":[b]},cfg["revision"],False)
+    cfg=await action("hub_unlink_source",{"id":spare,"confirmed":True},cfg["revision"])
+    assert len(cfg["topology"]["sources"])==3 and cfg["topology"]["zones"][0]["source_strategy"]=="unknown"
+    cfg=await action("hub_assignment",{"id":zid,"strategy":"single","primary":p,"auxiliaries":[]},cfg["revision"])
+    t=cfg["topology"]
+    restored,_=prepare(hass,t,export(t),{},cfg["revision"])
+    assert restored["zones"][0]["hub_primary_source_id"]==next(s["id"] for s in restored["sources"] if s["source_type"]=="heat_pump" and s["zone_ids"])
+    cfg=await action("add_floor",{"name":"Floor"},cfg["revision"])
+    floor=cfg["topology"]["floors"][0]["id"]
+    for i,area in [(1,10),(2,30)]:
+        cfg=await action("add_room",{"name":f"Room {i}","floor_id":floor,"area_m2":area,"heating_target_c":22},cfg["revision"])
+    t=cfg["topology"]
+    t,_=add_item(t,"bindings","One",room_id=t["rooms"][0]["id"],entity_id="sensor.room_one")
+    t,_=add_item(t,"bindings","Two",room_id=t["rooms"][1]["id"],entity_id="sensor.room_two")
+    assert indoor_summary(hass,t)[0]==21.5
+    assert indoor_summary(hass,t)[1]["basis"]=="area_weighted"
+    inv=await call("hyundai_controller/source_inventory")
+    inv=await call("hyundai_controller/source_remove",revision=inv["revision"],source_id=p,confirmed=True)
+    assert p not in {s["id"] for s in inv["sources"]}
+    assert "hub_primary_source_id" not in view.options["topology"]["zones"][0]
+    assert await hass.config_entries.async_reload(owner.entry_id)
+    await hass.async_block_till_done()
+    inv=await call("hyundai_controller/source_inventory")
+    assert len(inv["sources"])==2 and not any(s.get("hub_source",{}).get("prefix")==prefix for s in inv["sources"])
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()
