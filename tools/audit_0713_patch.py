@@ -2,6 +2,9 @@
 
 def apply(target):
     edits={
+        "dashboard_config.py":[
+            ("        if p[\"confirmed\"] and (not meter or source.get(\"power_boundary_confirmed\") is not True):", "        if p[\"confirmed\"] and not meter:"),
+        ],
         "journal_store.py":[
             ("    def recent(self, limit=100):", "    async def async_migrate_hydraulic_identity(self, topology):\n        \"\"\"Persist only provably compatible legacy rows; never guess topology.\"\"\"\n        from .thermal_scope import legacy_fingerprint, hydraulic_fingerprint\n        async with self.lock:\n            old=legacy_fingerprint(topology)\n            new=hydraulic_fingerprint(topology)\n            rows=deepcopy(self.entries)\n            count=0\n            for row in rows:\n                info=row.get(\"context\",{}).get(\"source_flow\",{})\n                if info.get(\"topology_signature\")==old:\n                    info[\"legacy_topology_signature\"]=old\n                    info[\"topology_signature\"]=new\n                    count+=1\n            if count:\n                await self.store.async_save({\"entries\":rows,\"reviews\":self.reviews})\n                self.entries=rows\n            return count\n\n    def recent(self, limit=100):"),
         ],

@@ -48,13 +48,18 @@ def audit_snapshot(hass,owner):
             "saved":bool(ref),"reference_timestamp":ref.get("timestamp") if ref else None,
             "total_lmin":round(sum(flows.values()),3) if ref else None,
             "calibration_status":row.get("model",{}).get("status")})
+    attrs["saved_references"]=sum(r["saved"] for r in attrs["hydraulic_references"])
+    attrs["references_required"]=sum(bool(r["circuits"]) for r in attrs["hydraulic_references"])
     advice=history.advice(topology,journal.entries,journal.reviews,now=now)
     attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours")}
         for v in list(advice.values())[:24]]
     attrs["room_history"]=[{"name":r["name"],"samples_48h":window_stats(history.data.get(r["id"],{}),max(now-172800,since or now),now)["count"]}
         for r in topology["rooms"][:40]]
+    attrs["minimum_room_samples_48h"]=min((r["samples_48h"] for r in attrs["room_history"]),default=None)
     attrs["hydraulic_telemetry"]=[{k:v.get(k) for k in ("name","role","value","unit","status","age_seconds")}
         for v in read_telemetry(hass,topology) if v["role"] in ("supply_temperature","return_temperature","flow")][:48]
+    attrs["hydraulic_stale_count"]=sum(r["status"]=="stale" for r in attrs["hydraulic_telemetry"])
+    attrs["hydraulic_unavailable_count"]=sum(r["status"]!="reported" for r in attrs["hydraulic_telemetry"])
     climate=climate_current(hass,topology,now)
     attrs["weather_status"]=climate.get("status") if climate else "unconfigured"
     attrs["hourly_forecast_supported"]=climate.get("hourly_supported") if climate else None
