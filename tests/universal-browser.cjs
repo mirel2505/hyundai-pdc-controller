@@ -8,12 +8,12 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await page.route("http://universal.test/**",async route=>{
  const p=new URL(route.request().url()).pathname;
  if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
- const file=p.endsWith("/panel-0.7.6.js")?"panel.js":p.endsWith("/catalog-0.7.6.js")?"catalog.js":null;
+ const file=p.endsWith("/panel-0.7.7.js")?"panel.js":p.endsWith("/catalog-0.7.7.js")?"catalog.js":null;
  return file?route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,file),"utf8")}):route.fulfill({status:404});
  });
  await page.goto("http://universal.test/");
  await page.evaluate(async()=>{
- await import("/hyundai_controller/panel-0.7.6.js");
+ await import("/hyundai_controller/panel-0.7.7.js");
  const el=document.createElement("hyundai-pdc-panel-v0601");
  window.commands=[];window.saved=[];window.cascadeCommands=[];window.restoreRequests=[];
  const states={"binary_sensor.burner":{entity_id:"binary_sensor.burner",state:"off",attributes:{friendly_name:"Arzător"}},
