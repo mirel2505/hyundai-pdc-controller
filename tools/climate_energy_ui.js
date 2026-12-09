@@ -7,22 +7,23 @@
       this.setupButton(box,this.t("Configurează contoarele","Configure meters"),()=>this.dispatchEvent(new CustomEvent("termic-hub-open-source-catalog",{bubbles:true,composed:true})),true);
     }
     const labels={daily:["Zi","Day"],weekly:["Săptămână","Week"],monthly:["Lună","Month"],annual:["An","Year"]},fmt=v=>Number.isFinite(v)?v.toFixed(2)+" kWh":"—";
+    const periodValue=v=>!v?"—":v.unallocated_boundary_kwh>0?"≥ "+fmt(v.kwh):fmt(v.kwh);
     for(const [sid,row] of Object.entries(rows)){
       const d=this.node("details");d.append(this.node("summary",entry.topology.sources.find(s=>s.id===sid)?.name||sid));
       d.append(this.node("small",row.entity_id,"muted"),this.node("p",this.t("Contorizare începută: ","Metering started: ")+(row.started_at?new Date(row.started_at*1000).toLocaleString():this.t("Așteptăm prima citire validă","Waiting for first valid reading"))));
       const grid=this.node("div",undefined,"grid");
-      for(const [p,label] of Object.entries(labels))grid.append(this.card(this.t(...label),fmt(row.current[p]?.kwh)));
+      for(const [p,label] of Object.entries(labels))grid.append(this.card(this.t(...label),periodValue(row.current[p])));
       d.append(grid);
       const select=this.node("select");select.setAttribute("aria-label",this.t("Perioadă consum","Consumption period"));
       for(const [p,label] of Object.entries(labels))select.append(new Option(this.t(...label),p));
       const history=this.node("div",undefined,"energy-chart-rows");
       const draw=()=>{
         history.replaceChildren();const all=row.history[select.value]||[],values=all.slice(-60).reverse(),max=Math.max(0,...values.map(v=>v.kwh));
-        for(const v of values){const r=this.node("div",undefined,"journal-record"),track=this.node("div",undefined,"energy-chart-track"),bar=this.node("div",undefined,"energy-chart-bar");bar.style.width=(max>0?v.kwh/max*100:0)+"%";track.append(bar);r.append(this.node("strong",v.period+" · "+fmt(v.kwh)),track,this.node("small",Object.entries(v.costs||{}).map(([c,n])=>n.toFixed(2)+" "+c).join(" · ")||this.t("Cost neconfirmat","Cost unconfirmed"),"muted"));history.append(r);}
+        for(const v of values){const r=this.node("div",undefined,"journal-record"),track=this.node("div",undefined,"energy-chart-track"),bar=this.node("div",undefined,"energy-chart-bar");bar.style.width=(max>0?v.kwh/max*100:0)+"%";track.append(bar);r.append(this.node("strong",v.period+" · "+periodValue(v)),track,this.node("small",Object.entries(v.costs||{}).map(([c,n])=>n.toFixed(2)+" "+c).join(" · ")||this.t("Cost neconfirmat","Cost unconfirmed"),"muted"));if(v.unallocated_boundary_kwh>0)r.append(this.node("small",this.t("Consum la granița perioadei, nealocat exact: până la ","Boundary consumption, exact allocation unknown: up to ")+fmt(v.unallocated_boundary_kwh),"muted"));history.append(r);}
         if(!values.length)history.append(this.node("p",this.t("Nu există încă intervale contorizate.","No recorded intervals yet.")));
         if(all.length>values.length)history.append(this.node("small",this.t("Se afișează ultimele 60 perioade.","Showing the latest 60 periods.")));
       };select.onchange=draw;draw();
-      d.append(select,history,this.node("small",this.t("Consum observat după configurare, nu index total. Golurile și resetările nu sunt completate artificial. ","Observed consumption after setup, not total meter index. Gaps and resets are not filled. ")+this.t("Discontinuități: ","Discontinuities: ")+row.discontinuities,"muted"));box.append(d);
+      d.append(select,history,this.node("small",this.t("Consum observat după configurare, nu index total. Golurile și resetările nu sunt completate artificial. Intervalul de la miezul nopții este inclus doar în perioadele care îl cuprind integral. ","Observed consumption after setup, not total meter index. Gaps and resets are not filled. Midnight intervals are included only in periods containing the entire interval. ")+this.t("Discontinuități: ","Discontinuities: ")+row.discontinuities,"muted"));box.append(d);
     }
     return box;
   }
