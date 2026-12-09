@@ -111,6 +111,10 @@ class SourceObservations:
             if tz and topo.get("sources") is not None:
                 counts=auxiliary_history.meter_counts(topo)
                 sources={s["id"]:s for s in topo["sources"]}
+                active_meters={s["hub_external_meter"]["activation"] for s in topo["sources"] if s.get("hub_external_meter")}
+                for activation,row in self.external_meters.items():
+                    if activation not in active_meters:
+                        row.setdefault("ended_at",now);row["previous"]=None
                 for source in topo["sources"]:
                     sid=source["id"]
                     meter=next((b["entity_id"] for b in topo.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==sid and b["role"]=="electrical_energy"),None)
@@ -124,6 +128,7 @@ class SourceObservations:
                     if cfg:
                         from .external_meter import advance
                         row=self.external_meters.setdefault(cfg["activation"],{})
+                        row.update(source_id=sid,source_name=source["name"],entity_id=cfg["entity_id"])
                         ext_sample=sample if meter==cfg["entity_id"] else None
                         rate=tariff_scenarios.interval_rate(self.hass,source,ext_sample["stamp"]) if ext_sample else None
                         advance(row,ext_sample,now,tz,rate)
