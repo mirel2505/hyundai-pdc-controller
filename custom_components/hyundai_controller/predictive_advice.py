@@ -113,7 +113,9 @@ def snapshot(hass,entry,topology,solar=None):
         epoch=f"{history.configuration_hash}:{history.configuration_since}"
     cached=getattr(monitor,"hub_forecast_cache",None) if monitor and not monitor.save_failed else None
     current_hour=int(now.timestamp())//HOUR*HOUR
-    forecasts=cached["forecasts"] if epoch and cached and cached.get("epoch")==epoch and cached.get("hour")==current_hour else []
+    from .climate_context import forecast_identity
+    weather_identity=forecast_identity(topology)
+    forecasts=cached["forecasts"] if epoch and cached and cached.get("epoch")==epoch and cached.get("hour")==current_hour and cached.get("weather_identity")==weather_identity else []
     rooms=assess(topology,read_rooms(hass,topology),forecasts,epoch,now.timestamp())
     members=membership(topology)
     sources={}
@@ -134,7 +136,7 @@ def snapshot(hass,entry,topology,solar=None):
     from .thermelyvo_engine.hybrid_evidence import read_modes
     supply_cache=getattr(monitor,"hub_supply_cache",None) if monitor and not monitor.save_failed else None
     optimization={}
-    if supply_cache and epoch and supply_cache.get("epoch")==epoch and supply_cache.get("hour")==current_hour:
+    if supply_cache and epoch and supply_cache.get("epoch")==epoch and supply_cache.get("hour")==current_hour and supply_cache.get("weather_identity")==weather_identity:
         telemetry=read_telemetry(hass,topology,max_age=300);modes=read_modes(hass,topology,now.timestamp())
         for s in topology["sources"]:
             sid=s["id"];raw=supply_cache["sources"].get(sid)
@@ -157,7 +159,7 @@ def snapshot(hass,entry,topology,solar=None):
             optimization[sid]=row
     from . import cooling_optimizer,joint_optimizer
     cache=getattr(monitor,"hub_extended_cache",None) if monitor and not monitor.save_failed else None
-    if not epoch or not cache or cache.get("epoch")!=epoch or cache.get("hour")!=current_hour:cache={}
+    if not epoch or not cache or cache.get("epoch")!=epoch or cache.get("hour")!=current_hour or cache.get("weather_identity")!=weather_identity:cache={}
     cooling=cooling_optimizer.live(hass,topology,deepcopy(cache.get("cooling",{})),now.timestamp())
     joint=joint_optimizer.live(hass,topology,deepcopy(cache.get("joint",{})),now.timestamp(),thermal_only=True)
     for sid,row in cooling.items():

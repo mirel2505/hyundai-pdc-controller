@@ -1,0 +1,64 @@
+"""Read-only, bounded runtime diagnostics. No services or device writes."""
+from math import isfinite
+from homeassistant.util import dt as dt_util
+from .thermelyvo_bridge import OPTION
+from .thermelyvo_engine.const import DOMAIN
+from .thermelyvo_engine.topology import empty_topology
+from .thermelyvo_engine.hydraulic_workflow import current_reference,circuit_ids
+from .thermelyvo_engine.hydraulic_runtime import overview
+from .thermelyvo_engine.telemetry_reader import read_telemetry
+from .thermelyvo_engine.history import window_stats
+from .climate_context import current as climate_current
+
+def audit_snapshot(hass,owner):
+    info=owner.options.get(OPTION,{})
+    topology=info.get("options",{}).get("topology",empty_topology())
+    eid=info.get("source_entry_id")
+    runtime=hass.data.get(DOMAIN,{})
+    history=runtime.get("histories",{}).get(eid)
+    journal=runtime.get("journals",{}).get(eid)
+    monitor=runtime.get("intelligence_monitors",{}).get(eid)
+    now=dt_util.utcnow().timestamp()
+    attrs={"advisory_only":True,"sampled_at":int(now),"rooms":len(topology["rooms"]),
+           "circuits":len(topology["circuits"]),"manifolds":len(topology["manifolds"]),
+           "history_available":history is not None,"journal_available":journal is not None,
+           "intelligence_available":monitor is not None}
+    if not all(x is not None for x in (history,journal,monitor)):
+        return "runtime_unavailable",attrs
+    attrs["history_save_failed"]=history.save_failed
+    attrs["intelligence_save_failed"]=monitor.save_failed
+    same=history.configuration_hash==history.fingerprint(topology) and not history.save_failed
+    since=history.configuration_since if same else None
+    attrs["configuration_since"]=since
+    attrs["configuration_current"]=same
+    attrs["elapsed_configuration_hours"]=round(max(0,now-since)/3600,2) if isinstance(since,(int,float)) and isfinite(since) else None
+    attrs["journal_entries"]=len(journal.entries)
+    attrs["journal_reviews"]=len(journal.reviews)
+    attrs["hourly_reports"]=len(monitor.reports)
+    attrs["last_report_end"]=monitor.reports[-1].get("end") if monitor.reports else None
+    attrs["pending_samples"]=len(monitor.pending)
+    diagnostics=overview(hass,topology,journal)
+    attrs["hydraulic_references"]=[]
+    for m in topology["manifolds"][:24]:
+        row=diagnostics.get(m["id"],{})
+        ref=row.get("reference")
+        ids=circuit_ids(topology,m["id"])
+        flows=ref.get("flows_lmin",{}) if ref else {}
+        attrs["hydraulic_references"].append({"name":m["name"],"circuits":len(ids),"recorded_circuits":len(flows),
+            "saved":bool(ref),"reference_timestamp":ref.get("timestamp") if ref else None,
+            "total_lmin":round(sum(flows.values()),3) if ref else None,
+            "calibration_status":row.get("model",{}).get("status")})
+    advice=history.advice(topology,journal.entries,journal.reviews,now=now)
+    attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours")}
+        for v in list(advice.values())[:24]]
+    attrs["room_history"]=[{"name":r["name"],"samples_48h":window_stats(history.data.get(r["id"],{}),max(now-172800,since or now),now)["count"]}
+        for r in topology["rooms"][:40]]
+    attrs["hydraulic_telemetry"]=[{k:v.get(k) for k in ("name","role","value","unit","status","age_seconds")}
+        for v in read_telemetry(hass,topology) if v["role"] in ("supply_temperature","return_temperature","flow")][:48]
+    climate=climate_current(hass,topology,now)
+    attrs["weather_status"]=climate.get("status") if climate else "unconfigured"
+    attrs["hourly_forecast_supported"]=climate.get("hourly_supported") if climate else None
+    if history.save_failed or monitor.save_failed:return "storage_error",attrs
+    if not same:return "collecting",attrs
+    if any(not r["saved"] and r["circuits"] for r in attrs["hydraulic_references"]):return "reference_required",attrs
+    return "monitoring",attrs
