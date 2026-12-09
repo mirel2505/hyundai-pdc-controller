@@ -389,6 +389,8 @@ def apply(hass, topology, payload):
     if active_control_ids and any(x["id"]!=sid and x.get(KEY,{}).get("control_enabled") is True and active_control_ids.intersection(control_entities(x).values()) for x in t["sources"]):
         raise ValueError("shared_control")
     for r,eid in bindings.items():
+        if r=="electrical_energy" and old and old.get("hub_external_meter") and eid!=old["hub_external_meter"]["entity_id"]:
+            raise ValueError("external_meter_configured")
         previous=next((x for x in t.get("telemetry",[]) if x["group"]=="sources" and x["owner_id"]==sid and x["role"]==r),{})
         if eid==previous.get("entity_id"):
             continue
@@ -486,6 +488,11 @@ async def ws_save(hass,connection,msg):
                 if "detect" in payload:
                     if set(payload)!={"detect","identity"}: raise ValueError("invalid_detector")
                     t=add_detected(hass,current,payload["detect"],payload["identity"])
+                elif "external_meter" in payload:
+                    if set(payload)!={"external_meter"}: raise ValueError("invalid_configuration")
+                    from .external_meter import configure
+                    raw=payload["external_meter"]
+                    t=configure(hass,current,raw["source_id"],raw.get("entity_id"))
                 elif "hydraulic_fluid" in payload:
                     if set(payload)!={"hydraulic_fluid"}: raise ValueError("invalid_configuration")
                     f=payload["hydraulic_fluid"]
@@ -493,6 +500,10 @@ async def ws_save(hass,connection,msg):
                 else:
                     t=apply(hass,current,payload)
                 update_options(hass,view,options={**view.options,"topology":t})
+                if "external_meter" in payload:
+                    from .source_observations import RUNTIME
+                    monitor=hass.data.get(RUNTIME,{}).get(owner.entry_id)
+                    if monitor:await monitor.sample(None)
                 connection.send_result(msg["id"],snapshot(hass,view))
             except (ValueError,TypeError,KeyError) as exc:
                 connection.send_error(msg["id"],"invalid_configuration",str(exc))
