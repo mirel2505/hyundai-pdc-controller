@@ -1,0 +1,7 @@
+# Termic Hub 0.7.12 — audit on live installation, 2026-12-09
+- User decision: electrical meters are informational, not inputs to thermal/hydraulic regulation. Preserve power/energy monitoring and independent energy ledger; heating/cooling supply advice uses comfort and hydraulic/thermal evidence, not electric models or cost ranking. Joint hydronic scenarios use independently mapped flow/supply/return and declared fluid properties. No direct electric input substituted for thermal delivery.
+- Deduplicate identical room sensor signatures in house aggregate and published HA indoor sensor; sum physical areas when fully known. Never merge room/loop ownership or authorize individual flow changes from shared sensors.
+- Separate thermal and physical hydraulic fingerprints from names, electrical meter mappings and forecast provider. Migrate old thermal fingerprint only when exact old configuration is proven; retain all stored readings and records. Historic comparisons that cannot be verified require new observations. Forecast histories remain provider-specific.
+- Meteo Romania selected manually; read validated weather attributes when same-device sensors do not supply them. Daily-only provider does not fabricate hourly forecast. Balance remains operational.
+- Room sensor age and failure reasons; power dial distinguishes missing/invalid/stale data, explicit narrow manual mapping action.
+- CI gates publication; no live Home Assistant settings changed during development. Verify installed version and runtime after user updates.

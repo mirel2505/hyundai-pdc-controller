@@ -187,3 +187,18 @@ test("primary dial reads only mapped fresh electrical input power, in W",()=>{
   assert.equal(panel.primaryElectricalPower(now),1000);
   panel.sourceInventory.bindings.shift();assert.equal(panel.primaryElectricalPower(now),null);
 });
+
+test("power dial explains missing, stale and invalid mappings",()=>{
+  const panel=Object.create(HyundaiPanel.prototype),now=Date.now();
+  panel._panel={config:{prefix:"unit"}};
+  panel.sourceInventory={sources:[{id:"p",hub_source:{prefix:"unit"}}],bindings:[]};
+  panel._hass={states:{}};
+  assert.equal(panel.primaryPowerReading(now).status,"unmapped");
+  panel.sourceInventory.bindings.push({group:"sources",owner_id:"p",role:"electrical_power",entity_id:"sensor.input"});
+  assert.equal(panel.primaryPowerReading(now).status,"unavailable");
+  panel._hass.states["sensor.input"]={state:"0",attributes:{unit_of_measurement:"kWh"},last_reported:new Date(now).toISOString()};
+  assert.equal(panel.primaryPowerReading(now).status,"invalid_unit");
+  panel._hass.states["sensor.input"].attributes.unit_of_measurement="W";
+  assert.equal(panel.primaryPowerReading(now+180001).status,"stale");
+  assert.equal(panel.primaryPowerReading(now).watts,0);
+});

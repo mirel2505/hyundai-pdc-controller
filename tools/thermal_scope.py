@@ -7,7 +7,7 @@ from .temperature import comfort_bounds
 
 ELECTRIC_ROLES={"electrical_power","electrical_energy"}
 SOURCE_INFORMATION={"tariff","currency","fuel","raw_fuel_meter","hub_tariff",
-                    "hub_external_meter","hub_export_price","energy_boundary_confirmed",
+                    "hub_external_meter","hub_export_price","hub_solar","hub_solar_plan","hub_scenario_cop","scenario_cop","energy_boundary_confirmed",
                     "power_boundary_confirmed","defrost_signed_power_entity"}
 
 def finite(x):

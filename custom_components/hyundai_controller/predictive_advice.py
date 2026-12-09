@@ -152,12 +152,6 @@ def snapshot(hass,entry,topology,solar=None):
                 if (not live_ok or mode.get("status")!="reported" or mode.get("mode")!="heating" or not finite(actual) or abs(actual-row["baseline_supply_c"])>1 or not finite(flow) or abs(flow-row["baseline_flow_m3h"])>.1*row["baseline_flow_m3h"] or obs.get("defrost",{}).get("value") is True or (s["source_type"]=="heat_pump" and "defrost" not in obs and "defrost" not in s.get("mode_binding",{}).get("mapping",{}).values())):
                     row.update(status="current_regime_changed",scenarios=[],alternatives=[])
                 else:
-                    # Forecast exposure begins at the current hour, not next hour.
-                    # Use exact local minute pricing, reject dynamic future prices.
-                    rates=None
-                    if s["source_type"]=="heat_pump" and s.get("hub_tariff",{}).get("mode")!="dynamic":
-                        scheduled=tariff_hours(hass,s,datetime.fromtimestamp(current_hour-HOUR,timezone.utc))
-                        if scheduled["status"]=="scheduled_scenario":rates=scheduled["hours"][:3]
                     row=compare(row,None)  # thermal comfort ranking only
             row.pop("alternatives",None)
             optimization[sid]=row
