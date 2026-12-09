@@ -443,7 +443,7 @@ async def ws_save(hass,connection,msg):
 
 
 @websocket_api.websocket_command({vol.Required("type"):f"{DOMAIN}/source_remove",vol.Required("entry_id"):str,
-    vol.Required("revision"):str,vol.Required("source_id"):str,vol.Required("confirmed"):vol.In((True,))})
+    vol.Required("revision"):str,vol.Required("source_id"):str,vol.Required("confirmed"):vol.In((True,)),vol.Optional("detach_related",default=False):bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_remove(hass,connection,msg):
@@ -460,9 +460,23 @@ async def ws_remove(hass,connection,msg):
                 if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
                 t=view.options.get("topology",empty_topology())
                 sid=msg["source_id"]
-                if any(s.get(KEY,{}).get("parent_id")==sid for s in t["sources"]) or any(d.get("source_id")==sid for d in t.get("hub_devices",[])): raise ValueError("object_in_use")
+                dependents=[s["name"] for s in t["sources"] if s.get(KEY,{}).get("parent_id")==sid]
+                dependents += [d["name"] for d in t.get("hub_devices",[]) if d.get("source_id")==sid]
+                if dependents and not msg["detach_related"]:
+                    raise ValueError("object_in_use: "+", ".join(dependents))
+                from .thermelyvo_engine.source_assignment import unlink_source
+                t=unlink_source(t,sid)
+                if dependents:
+                    for s in t["sources"]:
+                        if s.get(KEY,{}).get("parent_id")==sid:s[KEY]["parent_id"]=None
+                    # Reissue component identity on attribution change: historical
+                    # intervals must never become attributed to another source.
+                    from uuid import uuid4
+                    for d in t.get("hub_devices",[]):
+                        if d.get("source_id")==sid:
+                            d["source_id"]=None;d["id"]=uuid4().hex;d.pop("controller",None)
                 t=remove_item(t,"sources",sid,confirmed=True)
-                update_options(hass,view,options={**view.options,"topology":t})
+                update_options(hass,view,options={**view.options,"topology":t,"hub_catalog_initialized":True})
                 connection.send_result(msg["id"],snapshot(hass,view))
         except (ValueError,TypeError,KeyError) as exc:
             connection.send_error(msg["id"],"remove_failed",str(exc))
