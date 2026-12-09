@@ -116,6 +116,13 @@ function thermelyvoHass(hass,provider,language){
 }
 
 const UI_EN=Object.freeze({
+  "Temperatură exterioară de verificat":"Outdoor temperature to inspect",
+  "Compară cu curba 1 · încălzire joasă Hyundai R32":"Compare with curve 1 · Hyundai R32 low-temperature heating",
+  "Referință: tabel Hyundai R32, temperatură joasă. Curba 9: interpolare calculată; rotunjirea controlerului nu este confirmată.":"Reference: Hyundai R32 low-temperature table. Curve 9: calculated interpolation; controller rounding is not confirmed.",
+  "Tur cerut °C":"Requested supply °C",
+  "Curba 9 · calculat":"Curve 9 · calculated",
+  "Curba 1 · tabel":"Curve 1 · table",
+  "Diferență":"Difference",
   "Detectat automat":"Automatically detected",
   "Agent termic · circuite hidraulice":"Heat transfer fluid · hydraulic circuits",
   "Concentrație declarată (%)":"Declared concentration (%)",
@@ -761,7 +768,7 @@ class HyundaiPanel extends HTMLElement {
     h1{font-size:24px;margin:0}h2{font-size:17px;margin:24px 0 10px}.surface,dialog{background:var(--card-background-color,white);border:1px solid var(--divider-color,#bbb);border-radius:16px}
     .surface{padding:16px}.source{font-size:19px;font-weight:650;margin-bottom:7px}.muted,small{color:var(--secondary-text-color)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.tile{padding:14px}.tile strong{display:block;margin-top:7px;font-size:23px}
     .row{justify-content:space-between;min-height:54px}.row+.row{border-top:1px solid var(--divider-color,#ddd)}button,select,input{font:inherit;color:inherit}button{border:0;border-radius:10px;padding:10px 12px;color:var(--primary-color,#05769a);background:var(--secondary-background-color,#eee);cursor:pointer}button:disabled{opacity:.55;cursor:default}
-    dialog{color:inherit;max-width:min(360px,85vw);width:100%;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:#0007}input,select{box-sizing:border-box;width:100%;padding:10px;background:var(--card-background-color,white);border:1px solid var(--divider-color,#888);border-radius:7px}.foot{justify-content:flex-end;margin-top:16px}#status{min-height:1.4em} @media(max-width:500px){.grid{grid-template-columns:repeat(2,1fr)}}
+    #curve9-config{padding:10px;min-width:0}#curve9-config label{display:block;margin:7px 0}#curve9-config .curve9-reference{display:flex;align-items:center;gap:8px;font-size:.86rem}#curve9-config input[type=checkbox]{width:18px;height:18px;min-height:18px;accent-color:#85c9db;flex:none}#curve9-config input[type=range]{width:100%;padding:0;accent-color:#fac381;min-height:26px}.curve9-readout{display:grid;gap:5px;padding:8px 10px;border:1px solid #42636d;border-radius:10px}.curve9-readout>div{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem}.curve9-readout strong{font-variant-numeric:tabular-nums;font-size:1.04rem}#editor:has(#curve9-config){max-width:min(500px,calc(100vw - 24px));padding:14px;max-height:calc(100dvh - 30px);margin:auto}dialog{color:inherit;max-width:min(360px,85vw);width:100%;padding:20px}dialog h2{margin-top:0}dialog::backdrop{background:#0007}input,select{box-sizing:border-box;width:100%;padding:10px;background:var(--card-background-color,white);border:1px solid var(--divider-color,#888);border-radius:7px}.foot{justify-content:flex-end;margin-top:16px}#status{min-height:1.4em} @media(max-width:500px){.grid{grid-template-columns:repeat(2,1fr)}}
     nav{display:flex;gap:4px;margin:18px 0;background:var(--secondary-background-color,#eee);border-radius:12px;padding:4px}nav button{flex:1;background:transparent;color:inherit}nav button[aria-pressed=true]{background:var(--card-background-color,white);font-weight:650}summary{cursor:pointer;padding:14px 0;font-weight:650}details{margin:8px 0}details.surface{padding:0 12px}.item-text{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}.item-text small{display:block}.row button{flex-shrink:0}.reading{max-width:45%;overflow-wrap:anywhere;text-align:right}.catalog input{margin:6px 0 12px}.curve-line{font-variant-numeric:tabular-nums;padding-bottom:12px}#status:empty{display:none}.tile button{font:inherit;color:inherit;background:transparent;padding:0;text-align:left;width:100%}.tile button:focus-visible{outline:2px solid var(--primary-color)}[hidden]{display:none!important}
     .controls .row{padding-block:5px}.controls small{display:block;font-size:.81rem;line-height:1.35;margin-top:3px}.filter{display:flex;align-items:center;gap:8px;margin:6px 0 12px}.filter input{width:auto;margin:0}#preview{font-weight:600}dialog p{line-height:1.4}dialog{max-height:85vh;overflow:auto;box-sizing:border-box}
     .console{--accent:#fac381;background:radial-gradient(ellipse at top,#344247,#15232a 75%);color:#eff7f4;padding:18px;border-radius:22px;margin-top:16px}.console small{color:#c0cfd1}.console[data-phase="defrost"]{--accent:#90d3fa}.console[data-phase="ahs"]{--accent:#d9b6ff}.console header{justify-content:space-between}.dial{width:152px;height:152px;border-radius:50%;border:4px solid #51636a;border-top-color:var(--accent);border-right-color:var(--accent);margin:14px auto;display:grid;align-content:center;justify-items:center;gap:4px}.dial strong{font-size:35px;font-variant-numeric:tabular-nums}.console .source{display:block;color:var(--accent);background:transparent;padding:0;text-align:left}.console .grid{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #506066;padding-top:10px;gap:4px}.console .tile{border:0;background:transparent;padding:4px;box-shadow:none}.console .tile strong{font-size:19px}.console .tile button{color:inherit}.console .tile:first-child{display:none}.console[data-secondary="true"] .tile:first-child{display:block}.console[data-secondary="true"] .tile:nth-child(2){display:none}.graph{display:block;width:100%;height:145px}.periods{display:flex;gap:6px;flex-wrap:wrap}.periods button[aria-pressed=true]{font-weight:bold;outline:1px solid currentColor}.key{display:inline-block;margin:4px 14px 0 0}.key::before{content:"";display:inline-block;width:16px;height:3px;margin:0 6px 3px 0;background:var(--ink)}.insights p{line-height:1.55}.insights h3{margin-bottom:3px;font-size:1rem}.insights section{margin:12px 0}nav{flex-wrap:wrap}nav button{padding-inline:6px}.console button:focus-visible{outline:2px solid white}
@@ -2411,7 +2418,12 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const title=document.createElement("summary");title.textContent=this.uiText("Configurează curba 9");box.append(title);
     const instruction=document.createElement("p");instruction.textContent=this.uiText("Curba personalizată folosește două puncte native. Salvează punctele cât timp curba 1–8 este activă, apoi selectează 9 separat.");box.append(instruction);
     const inputs={},originals={},chart=document.createElementNS("http://www.w3.org/2000/svg","svg");
-    chart.setAttribute("viewBox","0 0 300 160");chart.setAttribute("width","100%");chart.setAttribute("role","img");chart.setAttribute("aria-label",this.uiText("Previzualizare curbă meteo"));
+    chart.setAttribute("viewBox","0 0 340 226");chart.setAttribute("width","100%");chart.setAttribute("role","img");chart.setAttribute("aria-label",this.uiText("Previzualizare curbă meteo"));chart.style.touchAction="none";chart.style.cursor="crosshair";chart.style.display="block";
+    const readout=document.createElement("div");readout.id="curve9-readout";readout.setAttribute("aria-live","polite");readout.className="curve9-readout";
+    const outdoor=document.createElement("input");outdoor.type="range";outdoor.min="-25";outdoor.max="35";outdoor.step="1";outdoor.id="curve9-outdoor";outdoor.setAttribute("aria-label",this.uiText("Temperatură exterioară de verificat"));
+    const outside=number(this.state("outdoor"));outdoor.value=String(Number.isFinite(outside)?Math.max(-25,Math.min(35,Math.round(outside))):0);
+    const refLabel=document.createElement("label"),reference=document.createElement("input");reference.type="checkbox";reference.checked=true;reference.id="curve9-reference";refLabel.className="curve9-reference";refLabel.append(reference,document.createTextNode(this.uiText("Compară cu curba 1 · încălzire joasă Hyundai R32")));
+    const refNote=document.createElement("small");refNote.textContent=this.uiText("Referință: tabel Hyundai R32, temperatură joasă. Curba 9: interpolare calculată; rotunjirea controlerului nu este confirmată.");
     const note=document.createElement("p"),save=document.createElement("button");save.type="button";save.textContent=this.uiText("Salvează punctele curbei 9");
     for(let i=0;i<keys.length;i++){
       const k=keys[i],label=document.createElement("label"),input=document.createElement("input"),[lo,hi,step]=this.bounds(k);
@@ -2420,14 +2432,40 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const values=()=>Object.fromEntries(keys.map(k=>[k,number(inputs[k].value)]));
     const valid=v=>keys.every(k=>this.validNumber(k,inputs[k].value))&&v.t4h1<v.t4h2&&v.t1seth1>=v.t1seth2;
     const active=()=>Number(this.state("curve"))===9;
+    // Hyundai R32 low-temperature factory curve 1: documented integer table,
+    // manual wired controller Table 1, corroborated by Sibotherm (2026-03-24).
+    // Only the four native curve-9 endpoints are written. No extra software control.
+    const factory=t=>t<=-16?38:t<=-10?37:t<=-4?36:t<=2?35:t<=8?34:t<=14?33:32;
+    const estimate=(v,t)=>v.t1seth1+(v.t1seth2-v.t1seth1)*Math.max(0,Math.min(1,(t-v.t4h1)/(v.t4h2-v.t4h1)));
+    const fmt=n=>n.toLocaleString(this.uiLanguage==="en"?"en-US":"ro-RO",{maximumFractionDigits:1,minimumFractionDigits:0});
+    const x=t=>38+(t+25)*288/60;
     const draw=v=>{
-      chart.replaceChildren();const make=(tag,attrs,text)=>{const e=document.createElementNS(chart.namespaceURI,tag);for(const [k,val] of Object.entries(attrs))e.setAttribute(k,String(val));if(text)e.textContent=text;chart.append(e);};
-      const x=t=>30+(t+25)*250/60,y=t=>125-(t-20)*110/45;
-      for(const t of [25,35,45,55,60]){make("line",{x1:30,x2:280,y1:y(t),y2:y(t),stroke:"#42636d","stroke-width":.6});make("text",{x:2,y:y(t)+3,fill:"currentColor","font-size":9},String(t));}
-      for(const t of [-25,-10,0,10,20,35])make("text",{x:x(t),y:143,fill:"currentColor","font-size":9,"text-anchor":"middle"},String(t));
-      if(valid(v)){make("polyline",{points:[[-25,v.t1seth1],[v.t4h1,v.t1seth1],[v.t4h2,v.t1seth2],[35,v.t1seth2]].map(([a,b])=>x(a)+","+y(b)).join(" "),fill:"none",stroke:"#fac381","stroke-width":3});for(const [a,b] of [[v.t4h1,v.t1seth1],[v.t4h2,v.t1seth2]])make("circle",{cx:x(a),cy:y(b),r:4,fill:"#fac381"});}
-      make("text",{x:280,y:157,fill:"currentColor","font-size":9,"text-anchor":"end"},this.uiText("Exterior °C"));
+      chart.replaceChildren();const make=(tag,attrs,text)=>{const e=document.createElementNS(chart.namespaceURI,tag);for(const [k,val] of Object.entries(attrs))e.setAttribute(k,String(val));if(text)e.textContent=text;chart.append(e);return e;};
+      const good=valid(v),t=Number(outdoor.value),calc=good?estimate(v,t):null,base=factory(t);
+      const ys=good?[v.t1seth1,v.t1seth2]:[30,40];if(reference.checked)ys.push(32,38);
+      const low=Math.floor(Math.min(...ys))-1,high=Math.ceil(Math.max(...ys))+1,step=high-low<=16?1:high-low<=30?2:5;
+      const ymin=Math.floor(low/step)*step,ymax=Math.ceil(high/step)*step;
+      const y=n=>194-(n-ymin)*164/(ymax-ymin);
+      for(let n=ymin;n<=ymax;n+=step){make("line",{x1:38,x2:326,y1:y(n),y2:y(n),stroke:"#42636d","stroke-width":.6});make("text",{x:31,y:y(n)+3,fill:"currentColor","font-size":10,"text-anchor":"end"},String(n));}
+      for(let n=-25;n<=35;n+=5){make("line",{x1:x(n),x2:x(n),y1:30,y2:194,stroke:n===0?"#859ba3":"#42636d","stroke-width":n===0?1.2:.5,"stroke-dasharray":n===0?"3 3":"none"});make("text",{x:x(n),y:209,fill:"currentColor","font-size":9,"text-anchor":"middle"},String(n));}
+      make("text",{x:38,y:15,fill:"currentColor","font-size":11},this.uiText("Tur cerut °C"));
+      make("text",{x:326,y:223,fill:"currentColor","font-size":10,"text-anchor":"end"},this.uiText("Exterior °C"));
+      if(reference.checked){let d="M "+x(-25)+" "+y(factory(-25));for(let n=-24;n<=35;n++){if(factory(n)!==factory(n-1))d+=" H "+x(n)+" V "+y(factory(n));}d+=" H "+x(35);make("path",{d,fill:"none",stroke:"#85c9db","stroke-width":2,"stroke-dasharray":"5 3"});}
+      if(good){make("polyline",{points:[[-25,v.t1seth1],[v.t4h1,v.t1seth1],[v.t4h2,v.t1seth2],[35,v.t1seth2]].map(([a,b])=>x(a)+","+y(b)).join(" "),fill:"none",stroke:"#fac381","stroke-width":3});for(const [a,b] of [[v.t4h1,v.t1seth1],[v.t4h2,v.t1seth2]])make("circle",{cx:x(a),cy:y(b),r:3.5,fill:"#fac381"});}
+      make("line",{x1:x(t),x2:x(t),y1:30,y2:194,stroke:"#e9eef0","stroke-width":1,"stroke-dasharray":"3 3"});
+      if(good){make("line",{x1:38,x2:x(t),y1:y(calc),y2:y(calc),stroke:"#fac381","stroke-width":.8,"stroke-dasharray":"3 3"});make("circle",{cx:x(t),cy:y(calc),r:5,fill:"#fac381",stroke:"#102f39","stroke-width":1.5});}
+      if(reference.checked)make("circle",{cx:x(t),cy:y(base),r:3.8,fill:"#85c9db",stroke:"#102f39","stroke-width":1});
+      readout.replaceChildren();
+      const line=(label,value,color)=>{const row=document.createElement("div"),name=document.createElement("span"),strong=document.createElement("strong");name.textContent=this.uiText(label);strong.textContent=value;strong.style.color=color||"inherit";row.append(name,strong);readout.append(row);};
+      line("Exterior",fmt(t)+" °C");line("Curba 9 · calculat",good?fmt(calc)+" °C":"—","#fac381");
+      if(reference.checked){line("Curba 1 · tabel",fmt(base)+" °C","#85c9db");if(good)line("Diferență", (calc>base?"+":"")+fmt(calc-base)+" °C");}
+      refNote.hidden=!reference.checked;
     };
+    outdoor.oninput=()=>draw(values());reference.onchange=()=>draw(values());
+    const selectAt=e=>{const r=chart.getBoundingClientRect();if(!r.width)return;const local=(e.clientX-r.left)*340/r.width;outdoor.value=String(Math.max(-25,Math.min(35,Math.round((local-38)*60/288-25))));draw(values());};
+    chart.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();chart.setPointerCapture?.(e.pointerId);selectAt(e);});
+    chart.addEventListener("pointermove",e=>{if(chart.hasPointerCapture?.(e.pointerId))selectAt(e);});
+    chart.addEventListener("pointerup",e=>{if(chart.hasPointerCapture?.(e.pointerId))chart.releasePointerCapture(e.pointerId);});
     const preview=()=>{const v=values();draw(v);save.disabled=this.busy||this.transitionBusy()||this.state("defrost")!=="off"||active()||!valid(v)||!keys.some(k=>Number(originals[k])!==v[k]);note.textContent=active()?this.uiText("Selectează întâi o curbă 1–8. Modificarea punctelor active nu este atomică."):valid(v)?this.uiText("Grafic orientativ între punctele configurate; turul real este calculat de pompă."):this.uiText("Verifică limitele și ordinea punctelor: exterior rece < exterior cald, tur rece ≥ tur cald.");};
     save.onclick=async()=>{
       const v=values();if(save.disabled||!valid(v)||active()||this.busy||this.transitionBusy()||this.state("defrost")!=="off")return;
@@ -2450,7 +2488,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       }catch(e){note.textContent=this.uiText("Salvare neconfirmată sau parțială. Redeschide configuratorul înainte de activare.")+" "+done.join(", ")+" · "+e.message;}
       finally{this.busy=false;save.disabled=true;this.refresh();}
     };
-    box.append(chart,note,save);this.$("#editor label").after(box);preview();
+    box.append(refLabel,readout,chart,outdoor,refNote,note,save);this.$("#editor label").after(box);preview();
   }
   async apply(){
     const key=this.key,el=this.$("#editor label").firstChild,value=el.value;
