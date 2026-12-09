@@ -172,3 +172,5 @@ La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA 
 - Thermal setup selects existing source identities, primary and auxiliary, single/alternate/parallel/cascade/manual strategy; no second equipment catalog. Source assignment survives reload and portable backup.
 - Native Midea curve 9 editor on primary controller, two points with bounds and graph, explicit confirmed writes/readback while curve 9 inactive. Curve selection remains separate. Live HA entities verified read-only; no actual pump settings changed.
 - Validation: Core and candidate successful in runs 48207212336 and 48207283505; final implementation run 48207521778 both successful, including curve 9 browser regression. Versioned release requires both jobs again. Physical installation verification remains after Marketplace update.
+
+- Normal Marketplace release initiated on the dedicated release branch, publication conditional on both CI jobs succeeding.
