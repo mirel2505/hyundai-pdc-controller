@@ -30,13 +30,24 @@ async def test_runtime_signal_updates_diagnostic_without_five_minute_delay(hass)
     owner=SimpleNamespace(entry_id="test",options={})
     entity=ThermalAudit(owner)
     entity.hass=hass
-    with patch.object(entity,"async_write_ha_state") as write, patch("custom_components.hyundai_controller.thermal_audit.audit_snapshot",return_value=("runtime_unavailable",{})) as snapshot:
-        await entity.async_added_to_hass()
-        assert entity.native_value=="runtime_unavailable"
-        snapshot.return_value=("monitoring",{"journal_available":True})
+    cleanup=[]
+    with patch.object(entity,"async_on_remove",side_effect=cleanup.append), patch.object(entity,"async_write_ha_state") as write, patch("custom_components.hyundai_controller.thermal_audit.audit_snapshot",return_value=("runtime_unavailable",{})) as snapshot:
+        try:
+            await entity.async_added_to_hass()
+            assert entity.native_value=="runtime_unavailable"
+            snapshot.return_value=("monitoring",{"journal_available":True})
+            async_dispatcher_send(hass,audit_signal(owner))
+            await hass.async_block_till_done()
+            assert entity.native_value=="monitoring"
+            assert entity.extra_state_attributes["journal_available"]
+            write.assert_called_once()
+            assert len(cleanup)==2
+        finally:
+            # This standalone entity was not mounted on an EntityPlatform.
+            # Execute the real registered removal callbacks, as the platform
+            # would do; both the dispatcher and periodic timer must be removed.
+            for remove in reversed(cleanup):
+                remove()
         async_dispatcher_send(hass,audit_signal(owner))
         await hass.async_block_till_done()
-        assert entity.native_value=="monitoring"
-        assert entity.extra_state_attributes["journal_available"]
         write.assert_called_once()
-        await entity.async_internal_will_remove_from_hass()
