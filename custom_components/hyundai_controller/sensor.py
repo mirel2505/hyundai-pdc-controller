@@ -1,21 +1,36 @@
-"""Arithmetic mean of configured indoor temperature sources."""
-from math import isfinite
-
+"""Single source of indoor comfort: the shared Termoreglare room topology."""
+from datetime import timedelta
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.util.unit_conversion import TemperatureConverter
-
-
+from homeassistant.helpers.event import async_track_time_interval
 from .learning import LearningSensor
+from .thermelyvo_bridge import OPTION
+from .thermelyvo_engine.temperature_reader import read_rooms
+
+
+def indoor_summary(hass, topology):
+    """Match the Termoreglare Home card: one reading per complete room.
+    Use areas only if every configured room has a valid reading and area.
+    """
+    rooms = topology.get("rooms", [])
+    values = read_rooms(hass, topology) if rooms else {}
+    known = [(room, values[room["id"]]["heating"]) for room in rooms
+             if values[room["id"]]["heating"]["temperature_c"] is not None
+             and values[room["id"]]["heating"]["valid_count"] == values[room["id"]]["heating"]["configured_count"]]
+    weighted = bool(rooms) and len(known) == len(rooms) and all(
+        type(r.get("area_m2")) in (int, float) and r["area_m2"] > 0 for r, _ in known)
+    weights = [r["area_m2"] if weighted else 1 for r, _ in known]
+    value = sum(v["temperature_c"] * w for (_, v), w in zip(known, weights)) / sum(weights) if weights else None
+    return value, {"valid_sources": len(known), "configured_sources": len(rooms),
+                   "basis": "area_weighted" if weighted else "equal_rooms",
+                   "source": "Termoreglare"}
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    sources = entry.options.get("temperatures", {})
     entities = [LearningSensor(entry)] if entry.data.get("prefix") else []
-    if sources:
-        entities.append(HouseTemperature(entry.entry_id, sources))
+    # Keep the existing unique ID, even when there are no configured rooms.
+    entities.append(HouseTemperature(entry))
     async_add_entities(entities)
 
 
@@ -27,38 +42,23 @@ class HouseTemperature(SensorEntity):
     _attr_suggested_display_precision = 1
     _attr_should_poll = False
 
-    def __init__(self, entry_id, sources):
-        self._attr_unique_id = f"{entry_id}_indoor_mean"
-        self.sources = dict(sources)
+    def __init__(self, entry):
+        self.entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_indoor_mean"
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
-        self.async_on_remove(async_track_state_change_event(self.hass, list(self.sources), self.changed))
+        self.async_on_remove(async_track_time_interval(self.hass, self.changed, timedelta(seconds=30)))
         self.recalculate()
 
     @callback
-    def changed(self, event):
+    def changed(self, _now):
         self.recalculate()
         self.async_write_ha_state()
 
     @callback
     def recalculate(self):
-        readings = []
-        for entity_id in self.sources:
-            state = self.hass.states.get(entity_id)
-            value = None
-            if state and state.state not in ("unknown", "unavailable"):
-                unit = state.attributes.get("unit_of_measurement")
-                raw = state.state
-                if entity_id.startswith("climate."):
-                    raw = state.attributes.get("current_temperature")
-                    unit = self.hass.config.units.temperature_unit
-                if unit in ("°C", "°F", "K"):
-                    try:
-                        value = TemperatureConverter.convert(float(raw), unit, UnitOfTemperature.CELSIUS)
-                    except (ValueError, TypeError, OverflowError):
-                        value = None
-            if value is not None and isfinite(value):
-                readings.append(value)
-        self._attr_native_value = sum(readings) / len(readings) if readings else None
-        self._attr_extra_state_attributes = {"valid_sources": len(readings),"configured_sources": len(self.sources)}
+        topology = self.entry.options.get(OPTION, {}).get("options", {}).get("topology", {})
+        value, attrs = indoor_summary(self.hass, topology)
+        self._attr_native_value = value
+        self._attr_extra_state_attributes = attrs
