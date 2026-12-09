@@ -52,15 +52,22 @@ def audit_snapshot(hass,owner):
     attrs["saved_references"]=sum(r["saved"] for r in attrs["hydraulic_references"])
     attrs["references_required"]=sum(bool(r["circuits"]) for r in attrs["hydraulic_references"])
     advice=history.advice(topology,journal.entries,journal.reviews,now=now)
-    attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours","collection_progress")}
+    attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours","collection_progress","collection_blockers")}
         for v in list(advice.values())[:24]]
+    names={r["id"]:r["name"] for r in topology["rooms"]}
+    circuits={c["id"]:c.get("name",str(c.get("position",""))) for c in topology["circuits"]}
+    for zone in attrs["zone_progress"]:
+        for issue in zone.get("collection_blockers") or []:
+            issue["room_names"]=[names.get(i,i) for i in issue["room_ids"]]
+            issue["circuit_names"]=[circuits.get(i,i) for i in issue["circuit_ids"]]
     attrs["room_history"]=[{"name":r["name"],"samples_48h":window_stats(history.data.get(r["id"],{}),max(now-172800,since or now),now)["count"]}
         for r in topology["rooms"][:40]]
     attrs["minimum_room_samples_48h"]=min((r["samples_48h"] for r in attrs["room_history"]),default=None)
     attrs["hydraulic_telemetry"]=[{k:v.get(k) for k in ("name","role","value","unit","status","age_seconds")}
         for v in read_telemetry(hass,topology) if v["role"] in ("supply_temperature","return_temperature","flow")][:48]
     telemetry=read_telemetry(hass,topology)
-    attrs["hydraulic_alignment"]=[{"source":s["name"],**hydraulic_alignment({v["role"]:v for v in telemetry if v["group"]=="sources" and v["owner_id"]==s["id"]},now)} for s in topology["sources"][:24]]
+    telemetry_now=dt_util.utcnow().timestamp()
+    attrs["hydraulic_alignment"]=[{"source":s["name"],**hydraulic_alignment({v["role"]:v for v in telemetry if v["group"]=="sources" and v["owner_id"]==s["id"]},telemetry_now)} for s in topology["sources"][:24]]
     attrs["hydraulic_stale_count"]=sum(r["status"]=="stale" for r in attrs["hydraulic_telemetry"])
     attrs["hydraulic_unavailable_count"]=sum(r["status"]!="reported" for r in attrs["hydraulic_telemetry"])
     climate=climate_current(hass,topology,now)
