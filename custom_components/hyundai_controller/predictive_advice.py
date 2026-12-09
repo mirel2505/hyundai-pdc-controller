@@ -158,49 +158,26 @@ def snapshot(hass,entry,topology,solar=None):
                     if s["source_type"]=="heat_pump" and s.get("hub_tariff",{}).get("mode")!="dynamic":
                         scheduled=tariff_hours(hass,s,datetime.fromtimestamp(current_hour-HOUR,timezone.utc))
                         if scheduled["status"]=="scheduled_scenario":rates=scheduled["hours"][:3]
-                    row=compare(row,rates,(solar or {}).get(sid),s.get("hub_export_price"))
+                    row=compare(row,None)  # thermal comfort ranking only
             row.pop("alternatives",None)
             optimization[sid]=row
     from . import cooling_optimizer,joint_optimizer
     cache=getattr(monitor,"hub_extended_cache",None) if monitor and not monitor.save_failed else None
     if not epoch or not cache or cache.get("epoch")!=epoch or cache.get("hour")!=current_hour:cache={}
     cooling=cooling_optimizer.live(hass,topology,deepcopy(cache.get("cooling",{})),now.timestamp())
-    joint=joint_optimizer.live(hass,topology,deepcopy(cache.get("joint",{})),now.timestamp())
+    joint=joint_optimizer.live(hass,topology,deepcopy(cache.get("joint",{})),now.timestamp(),thermal_only=True)
     for sid,row in cooling.items():
         source=next(s for s in topology["sources"] if s["id"]==sid)
         if row["status"]!="validated_association":continue
-        rates=tariff_hours(hass,source,datetime.fromtimestamp(current_hour-HOUR,timezone.utc))
-        # Use the same three-hour comparison only with validated electrical model.
-        if rates["status"]=="scheduled_scenario":
-            rates=rates["hours"][:3]
-            for sc in row["scenarios"]:
-                e=sc.get("kwh_by_hour")
-                if e and len(e)==3:sc.update(cost=sum(k*r["amount"] for k,r in zip(e,rates)),currency=rates[0]["currency"])
-            base=next(q for q in row["scenarios"] if q["name"]=="baseline")
-            eligible=[q for q in row["scenarios"] if q["all_comfort"] and "cost" in q and (not finite(base.get("target_mae_c")) or finite(q.get("target_mae_c")) and q["target_mae_c"]<=base["target_mae_c"]+.05) and all(abs(v["temperature_c"]-base["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in q["steps"][-1]["rooms"].items())]
-            margin=row.get("power_margin_w")
-            if eligible and base["all_comfort"] and "cost" in base and finite(margin):
-                best=min(eligible,key=lambda q:q["cost"])
-                if base["cost"]-best["cost"]>2*margin/1000*sum(abs(r["amount"]) for r in rates):row["economic_candidate"]=best["name"]
         constant=[q for q in row["scenarios"] if q["all_comfort"] and len({h["supply_c"] for h in q["steps"]})==1]
         if constant:row["highest_supported_cooling_supply_c"]=max(q["steps"][0]["supply_c"] for q in constant)
-    for row in joint.values():
-        if row["status"]!="validated_association" or any(k not in ("electric","heat_pump") for k in row["types"]):continue
-        rates=[]
-        for sid in row["source_ids"]:
-            source=next(s for s in topology["sources"] if s["id"]==sid)
-            schedule=tariff_hours(hass,source,datetime.fromtimestamp(current_hour-HOUR,timezone.utc))
-            if schedule["status"]!="scheduled_scenario":break
-            rates.append(schedule["hours"][:3])
-        if len(rates)!=len(row["source_ids"]) or len({r["currency"] for seq in rates for r in seq})!=1:continue
-        for q in row["scenarios"]:
-            if not q.get("electrical_kwh_by_hour"):continue
-            q["cost"]=sum(w*rates[i][h]["amount"] for h,step in enumerate(q["electrical_kwh_by_hour"]) for i,w in enumerate(step))
-            q["cost_margin"]=sum(w*abs(rates[i][h]["amount"]) for h,step in enumerate(q["electrical_margin_by_hour"]) for i,w in enumerate(step))
-            q["currency"]=rates[0][0]["currency"]
-        base=next(q for q in row["scenarios"] if q["name"]=="baseline")
-        eligible=[q for q in row["scenarios"] if q["all_comfort"] and "cost" in q and (not finite(base.get("target_mae_c")) or finite(q.get("target_mae_c")) and q["target_mae_c"]<=base["target_mae_c"]+.05) and all(abs(v["temperature_c"]-base["steps"][-1]["rooms"][rid]["temperature_c"])<=.1 for rid,v in q["steps"][-1]["rooms"].items())]
-        if eligible and base["all_comfort"] and "cost" in base:
-            best=min(eligible,key=lambda q:q["cost"])
-            if base["cost"]-best["cost"]>base["cost_margin"]+best["cost_margin"]:row["economic_candidate"]=best["name"]
-    return {"rooms":rooms,"sources":sources,"forecast_available":bool(forecasts),"supply_optimization":optimization,"cooling_optimization":cooling,"joint_optimization":joint,"advisory_only":True}
+    from .climate_context import current as climate_current
+    climate=climate_current(hass,topology,now.timestamp())
+    hourly_missing=climate is not None and climate.get("hourly_supported") is False
+    if hourly_missing:
+        for r in rooms.values():
+            if r.get("status")=="collecting":r["status"]="hourly_forecast_unavailable"
+        for r in (*optimization.values(),*cooling.values(),*joint.values()):
+            if r.get("status") in ("collecting","forecast_missing","current_regime_missing","current_cooling_missing"):
+                r["status"]="hourly_forecast_unavailable"
+    return {"rooms":rooms,"sources":sources,"forecast_available":bool(forecasts),"forecast_status":"hourly_forecast_unavailable" if hourly_missing else "available" if forecasts else "collecting","supply_optimization":optimization,"cooling_optimization":cooling,"joint_optimization":joint,"advisory_only":True}

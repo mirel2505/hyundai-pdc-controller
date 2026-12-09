@@ -30,6 +30,9 @@ def thermal_configuration(topology):
             if group=="telemetry" and row.get("role") in ELECTRIC_ROLES:continue
             if group=="hub_devices" and row.get("kind") in ("pv","solar","battery","grid_meter","electric_meter","electricity_meter"):continue
             row.pop("name",None)
+            if group=="hub_devices" and row.get("kind")=="meter":
+                bindings=row.get("bindings",{})
+                if isinstance(bindings,dict) and not bindings.get("flow"):continue
             if group=="sources":
                 for key in SOURCE_INFORMATION:row.pop(key,None)
                 meta=row.get("hub_source",{})
@@ -92,4 +95,9 @@ def room_reference_summary(topology,values,mode="heating"):
             "conflicting_room_ids":sorted(conflicts),"source":"Termoreglare"}
 
 def hydraulic_fingerprint(topology):
-    return fingerprint(topology)
+    t=thermal_configuration(topology)
+    keep={"schema_version":t.get("schema_version"),"zones":[{"id":z["id"],"circuit_control":z.get("circuit_control"),"source_strategy":z.get("source_strategy")} for z in t.get("zones",[])],
+          "sources":[{k:s.get(k) for k in ("id","source_type","zone_ids","fluid_type","density_kg_m3","cp_j_kgk","hub_source")} for s in t.get("sources",[])],
+          "manifolds":t.get("manifolds",[]),"circuits":t.get("circuits",[]),
+          "telemetry":[b for b in t.get("telemetry",[]) if b.get("role") in ("flow","pressure","pump","pump_pwm")]}
+    return "hydraulic-v1:"+legacy_fingerprint(keep)

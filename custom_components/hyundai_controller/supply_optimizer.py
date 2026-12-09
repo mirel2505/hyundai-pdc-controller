@@ -182,7 +182,7 @@ def curve_points(models,rooms,rows):
                 result.append({"outdoor_c":outdoor,"supply_c":supply,"basis":"three_hour_at_targets_observed_domain"});break
     return result
 
-def evaluate(topology,reports,epoch,now):
+def evaluate(topology,reports,epoch,now,thermal_only=False):
     """Fit bounded models once per completed hour. Result is JSON serializable."""
     end=int(now)//HOUR*HOUR;reports=[r for r in reports[-720:] if r.get("epoch")==epoch and r.get("start",0)<end]
     result={}
@@ -197,7 +197,10 @@ def evaluate(topology,reports,epoch,now):
         if any(s.get("hub_source",{}).get("parent_id")==sid for s in topology["sources"]):row["status"]="unsupported_topology";continue
         competing=competing_sources(topology,source)
         if competing and not isolated_bindings(topology,[source,*competing]):row["status"]="isolation_sensors_missing";continue
-        raw=[e for r in reports if (e:=exposure(r,sid,rooms,bool(competing))) is not None]
+        raw=[e for r in reports if (e:=exposure(r,sid,rooms,bool(competing))) is not None
+             and isinstance(e.get("forecast"),dict) and e["forecast"].get("entity_id")==forecast_identity(topology)]
+        if thermal_only:
+            for e in raw:e["power"]=None
         row["eligible_hours"]=len(raw)
         if not raw or raw[-1]["start"]!=end-HOUR:row["status"]="current_regime_missing";continue
         latest=raw[-1]
@@ -208,7 +211,7 @@ def evaluate(topology,reports,epoch,now):
         if not all(finite(x) for x in weather):row["status"]="forecast_missing";continue
         models={r["id"]:fit_room(rows,r["id"],r["heating_target_c"]) for r in rooms}
         if any(m is None for m in models.values()):row["status"]="model_not_validated";continue
-        power=fit_power(rows) if source["source_type"]=="heat_pump" and source.get("power_boundary_confirmed") is True else None
+        power=fit_power(rows) if not thermal_only and source["source_type"]=="heat_pump" and source.get("power_boundary_confirmed") is True else None
         row.update(status="validated_association",competing_ids=[s["id"] for s in competing],baseline_supply_c=latest["supply"],baseline_flow_m3h=latest["flow"],initial_rooms=latest["temps"],issued_hour=end,room_tests={k:m["test"] for k,m in models.items()},power_margin_w=power["margin_w"] if power else None)
         base=latest["supply"]
         named={ (0,0,0):"baseline",(-1,-1,-1):"lower",(1,1,1):"higher",(1,-1,-1):"preheat",(-1,1,0):"defer"}

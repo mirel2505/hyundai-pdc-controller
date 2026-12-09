@@ -11,7 +11,8 @@ from statistics import mean
 from .supply_optimizer import finite,within_support,HOUR
 from .thermelyvo_engine.forecast_model import _fit,predict,observations
 from .thermelyvo_engine.universal_emitters import membership
-from .thermelyvo_engine.thermal_response import value,regime,capture_time
+from .thermelyvo_engine.thermal_response import value,regime,capture_time,matched_hydraulic
+from .thermelyvo_engine.calculations import thermal_power_w
 from .thermelyvo_engine.temperature import comfort_bounds, error_within
 
 
@@ -42,8 +43,11 @@ def binding(t,s,role):
     matches=[b["entity_id"] for b in t.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==s["id"] and b["role"]==role]
     return matches[0] if len(matches)==1 else None
 
-def check(t,ss,rs,zones):
-    if not zones or not rs or len(ss)>8 or any(s["source_type"] not in TYPES or not s.get("zone_ids") or s.get("power_boundary_confirmed") is not True for s in ss):return False
+def check(t,ss,rs,zones,thermal_only=False):
+    if not zones or not rs or len(ss)>8 or any(s["source_type"] not in TYPES or not s.get("zone_ids") for s in ss):return False
+    if thermal_only:
+        if any(s["source_type"] not in HYDRONIC or not all(finite(s.get(k)) and s[k]>0 for k in ("density_kg_m3","cp_j_kgk")) for s in ss):return False
+    elif any(s.get("power_boundary_confirmed") is not True for s in ss):return False
     m=membership(t)
     if any(not finite(r.get("heating_target_c")) or not m[r["id"]]<=zones for r in rs) or any(finite(r.get("heating_target_c")) and not m[r["id"]] for r in t["rooms"]):return False
     mids={x["id"] for x in t["manifolds"] if x["zone_id"] in zones}
@@ -53,21 +57,26 @@ def check(t,ss,rs,zones):
     ids=[]
     for s in ss:
         mode=s.get("mode_binding",{}).get("entity_id")
-        role="electrical_power" if s["source_type"]=="electric" else "thermal_power"
-        eid=binding(t,s,role)
-        if not eid or not mode:return False
-        ids.extend([mode,eid])
-        if s["source_type"] in HYDRONIC:
-            flow=binding(t,s,"flow")
-            if not flow:return False
-            ids.append(flow)
+        if thermal_only:
+            sensors=[binding(t,s,k) for k in ("supply_temperature","return_temperature","flow")]
+            if not mode or not all(sensors):return False
+            ids.extend([mode,*sensors])
+        else:
+            role="electrical_power" if s["source_type"]=="electric" else "thermal_power"
+            eid=binding(t,s,role)
+            if not eid or not mode:return False
+            ids.extend([mode,eid])
+            if s["source_type"] in HYDRONIC:
+                flow=binding(t,s,"flow")
+                if not flow:return False
+                ids.append(flow)
     if len(ids)!=len(set(ids)):return False
-    return all(sum(b["entity_id"]==eid for b in t.get("telemetry",[]))<=1 for eid in ids)
+    return all(sum(b["entity_id"]==eid for b in t.get("telemetry",[]) if not thermal_only or b.get("role") not in ("electrical_power","electrical_energy"))<=1 for eid in ids)
 
-def hour(t,samples,start):
+def hour(t,samples,start,thermal_only=False):
     result={}
     for ss,rs,zones in groups(t):
-        if not check(t,ss,rs,zones):continue
+        if not check(t,ss,rs,zones,thermal_only):continue
         q={s["id"]:[] for s in ss};electric={s["id"]:[] for s in ss}
         for stamp in range(start,start+HOUR,SLOT):
             row=samples.get(str(stamp),{});at=capture_time(row,stamp)
@@ -77,13 +86,16 @@ def hour(t,samples,start):
                 sid=s["id"];roles={b["role"] for b in t["telemetry"] if b["group"]=="sources" and b["owner_id"]==sid}
                 m=regime(row,s,roles,at)
                 role="electrical_power" if s["source_type"]=="electric" else "thermal_power"
-                w=value(row,sid,role,at,"W")
                 flow=value(row,sid,"flow",at,"m³/h") if s["source_type"] in HYDRONIC else None
+                if thermal_only:
+                    h=matched_hydraulic(row,sid,at) if m=="heating" else None
+                    w=thermal_power_w(h["flow_m3h"],h["supply_c"],h["return_c"],s["density_kg_m3"],s["cp_j_kgk"]) if h else 0 if m in ("off","standby") and flow==0 else None
+                else:w=value(row,sid,role,at,"W")
                 if not finite(w) or w<0 or m not in ("heating","off","standby"):break
                 if m=="heating" and (w<=0 or (s["source_type"] in HYDRONIC and (not finite(flow) or flow<=0))):break
                 if m!="heating" and (w!=0 or (s["source_type"] in HYDRONIC and flow!=0)):break
                 slot[sid]=w/1000
-                ew=value(row,sid,"electrical_power",at,"W")
+                ew=None if thermal_only else value(row,sid,"electrical_power",at,"W")
                 ep[sid]=ew/1000 if finite(ew) and ew>=0 else None
             if len(slot)!=len(ss):break
             for sid,v in slot.items():q[sid].append(v);electric[sid].append(ep[sid])
@@ -92,7 +104,7 @@ def hour(t,samples,start):
         for s in ss:
             sid=s["id"];eid=binding(t,s,"electrical_power")
             if not eid or sum(b["entity_id"]==eid for b in t["telemetry"])!=1:electric[sid]=[None]
-        result["|".join(s["id"] for s in ss)]={"inputs":{k:mean(v) for k,v in q.items()},"electric":{k:mean(v) if all(finite(x) for x in v) else None for k,v in electric.items()}}
+        result["|".join(s["id"] for s in ss)]={"inputs":{k:mean(v) for k,v in q.items()},"electric":{k:mean(v) if all(finite(x) for x in v) else None for k,v in electric.items()},"basis":"hydraulic_heat" if thermal_only else "metered_inputs"}
     return result
 
 def feature(temp,target,out,inputs,previous):
@@ -168,18 +180,18 @@ def fit_electric(rows,index):
               "power":r["electric"][index]*1000 if finite(r["electric"][index]) else None} for r in rows]
     return fit_power(samples)
 
-def evaluate(t,reports,epoch,now):
+def evaluate(t,reports,epoch,now,thermal_only=False):
     end=int(now)//HOUR*HOUR;out={};reports=[r for r in reports[-720:] if r.get("epoch")==epoch and r.get("start",0)<end]
     for ss,rs,zones in groups(t):
         ids=[s["id"] for s in ss];key="|".join(ids)
         row=out[key]={"source_ids":ids,"names":[s["name"] for s in ss],"types":[s["source_type"] for s in ss],"status":"collecting","scenarios":[],"advisory_only":True}
-        if not check(t,ss,rs,zones):row["status"]="independent_meters_missing";continue
+        if not check(t,ss,rs,zones,thermal_only):row["status"]="thermal_hydraulic_evidence_missing" if thermal_only else "independent_meters_missing";continue
         forecast=forecast_identity(t)
         if not forecast:row["status"]="configure_forecast";continue
         raw=[]
         for report in reports:
             x=report.get("hub_extended",{}).get("joint",{}).get(key)
-            if not x:continue
+            if not x or (thermal_only and x.get("basis")!="hydraulic_heat"):continue
             good=observations(report);outside=report.get("outdoor",{});f=report.get("weather_forecast")
             if not all(r["id"] in good and good[r["id"]]["target"]==r["heating_target_c"] for r in rs) or outside.get("count",0)<11 or not finite(outside.get("mean")) or not isinstance(f,dict) or f.get("entity_id")!=forecast:continue
             raw.append({"start":report["start"],"inputs":[x["inputs"][i] for i in ids],"electric":[x.get("electric",{}).get(i) for i in ids],"temps":{r["id"]:good[r["id"]]["temp"] for r in rs},"outdoor":outside["mean"],"forecast":f})
@@ -190,7 +202,7 @@ def evaluate(t,reports,epoch,now):
         models={r["id"]:fit(raw,r["id"],r["heating_target_c"]) for r in rs}
         if any(v is None for v in models.values()):row["status"]="model_not_validated";continue
         row.update(status="validated_association",initial_rooms=latest["temps"],baseline_kw=latest["inputs"],room_tests={k:v["test"] for k,v in models.items()})
-        electric={i:fit_electric(raw,i) for i,s in enumerate(ss) if s["source_type"]=="heat_pump"}
+        electric={} if thermal_only else {i:fit_electric(raw,i) for i,s in enumerate(ss) if s["source_type"]=="heat_pump"}
         base=latest["inputs"];variants=[("baseline",base)]
         # Never propose an unobserved on/off transition or capacity.
         for i,b in enumerate(base):
@@ -208,7 +220,7 @@ def evaluate(t,reports,epoch,now):
                 sc=simulate(models,rs,latest,weather,sequence)
                 if sc:
                     powers=[];previous=base;error=[]
-                    for out,ins in zip(weather,sequence):
+                    for out,ins in ([] if thermal_only else zip(weather,sequence)):
                         e=[];margin=[]
                         for i,s in enumerate(ss):
                             if s["source_type"]=="electric":e.append(ins[i]);margin.append(0)
@@ -225,7 +237,7 @@ def evaluate(t,reports,epoch,now):
         if not any(s["name"]=="baseline" for s in row["scenarios"]):row.update(status="outside_observed_domain",scenarios=[])
     return out
 
-def live(hass,t,cache,now):
+def live(hass,t,cache,now,thermal_only=False):
     from .thermelyvo_engine.temperature_reader import read_rooms
     from .thermelyvo_engine.telemetry_reader import read_telemetry
     from .thermelyvo_engine.hybrid_evidence import read_modes
@@ -236,12 +248,16 @@ def live(hass,t,cache,now):
         return q[0]["value"] if len(q)==1 else None
     for ss,rs,zones in groups(t):
         ids=[s["id"] for s in ss];key="|".join(ids)
-        row=cache.get(key,{"source_ids":ids,"names":[s["name"] for s in ss],"types":[s["source_type"] for s in ss],"status":"collecting" if check(t,ss,rs,zones) else "independent_meters_missing","scenarios":[],"advisory_only":True})
+        row=cache.get(key,{"source_ids":ids,"names":[s["name"] for s in ss],"types":[s["source_type"] for s in ss],"status":"collecting" if check(t,ss,rs,zones,thermal_only) else ("thermal_hydraulic_evidence_missing" if thermal_only else "independent_meters_missing"),"scenarios":[],"advisory_only":True})
         row={**row}
         if row["status"]=="validated_association":
             ok=True
             for s,base in zip(ss,row["baseline_kw"]):
-                sid=s["id"];m=modes.get(sid,{});p=read(sid,"electrical_power" if s["source_type"]=="electric" else "thermal_power")
+                sid=s["id"];m=modes.get(sid,{})
+                if thermal_only:
+                    flow=read(sid,"flow")
+                    p=0 if m.get("mode") in ("off","standby") and flow==0 else thermal_power_w(flow,read(sid,"supply_temperature"),read(sid,"return_temperature"),s.get("density_kg_m3"),s.get("cp_j_kgk"))
+                else:p=read(sid,"electrical_power" if s["source_type"]=="electric" else "thermal_power")
                 if m.get("status")!="reported" or m.get("mode") not in ("heating","off","standby") or not finite(p) or p<0 or abs(p/1000-base)>max(.05,.1*base):ok=False
                 if s["source_type"] in HYDRONIC:
                     flow=read(sid,"flow")

@@ -86,7 +86,7 @@ def capture(hass,t,at):
         result[room["id"]]=data
     return result
 
-def slot_inputs(t,s,row,at,rooms):
+def slot_inputs(t,s,row,at,rooms,thermal_only=False):
     sid=s["id"];bindings={b["role"] for b in t.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==sid}
     if regime(row,s,bindings,at)!="cooling":return None
     supply=value(row,sid,"supply_temperature",at,"°C");ret=value(row,sid,"return_temperature",at,"°C");flow=value(row,sid,"flow",at,"m³/h")
@@ -109,10 +109,10 @@ def slot_inputs(t,s,row,at,rooms):
         screen=room_screen(r,troom,humidity["value"],[data[e]["value"] for e in ss],supply)
         if screen["status"]!="screen_clear":return None
         screens[rid]=screen
-    power=value(row,sid,"electrical_power",at,"W") if s.get("power_boundary_confirmed") is True else None
+    power=value(row,sid,"electrical_power",at,"W") if not thermal_only and s.get("power_boundary_confirmed") is True else None
     return {"supply":supply,"flow":flow,"power":power,"dew":max(v["minimum_screen_supply_c"] for v in screens.values())}
 
-def hour(t,samples,start):
+def hour(t,samples,start,thermal_only=False):
     result={}
     for s in t["sources"]:
         if s["source_type"]!="heat_pump":continue
@@ -122,7 +122,7 @@ def hour(t,samples,start):
         for stamp in range(start,start+HOUR,SLOT):
             row=samples.get(str(stamp),{});at=capture_time(row,stamp)
             if at is None:break
-            v=slot_inputs(t,s,row,at,rooms)
+            v=slot_inputs(t,s,row,at,rooms,thermal_only)
             if v is None:break
             values.append(v)
         if len(values)!=12:continue
@@ -133,7 +133,7 @@ def hour(t,samples,start):
         result[s["id"]]={"supply":mean(v["supply"] for v in values),"flow":flow,"power":power,"dew":max(v["dew"] for v in values)}
     return result
 
-def evaluate(t,reports,epoch,now):
+def evaluate(t,reports,epoch,now,thermal_only=False):
     end=int(now)//HOUR*HOUR;reports=[r for r in reports[-720:] if r.get("epoch")==epoch and r.get("start",0)<end];out={}
     for s in t["sources"]:
         if s["source_type"]!="heat_pump":continue
@@ -169,7 +169,7 @@ def evaluate(t,reports,epoch,now):
         if not all(finite(v) for v in weather) or not finite(f.get("issued_at")) or not latest["start"]<=f["issued_at"]<end:row["status"]="forecast_missing";continue
         models={r["id"]:fit_room(rows,r["id"],r["heating_target_c"]) for r in signed}
         if any(v is None for v in models.values()):row["status"]="model_not_validated";continue
-        power=fit_power(rows);recent=[r["dew"] for r in raw if r["start"]>=end-48*HOUR]
+        power=None if thermal_only else fit_power(rows);recent=[r["dew"] for r in raw if r["start"]>=end-48*HOUR]
         # Historical screening bound, not a forecast of humidity.
         floor=max(recent)
         row.update(status="validated_association",minimum_screen_supply_c=floor,baseline_supply_c=-latest["supply"],baseline_flow_m3h=latest["flow"],initial_rooms={k:-v for k,v in latest["temps"].items()},power_margin_w=power["margin_w"] if power else None,room_tests={k:v["test"] for k,v in models.items()})
