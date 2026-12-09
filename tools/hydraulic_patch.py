@@ -30,6 +30,8 @@ def apply(target):
                     raise ValueError("initial_reference_required")
                 if ref is not None and snapshot["phase"]=="before":
                     raise ValueError("reference_exists")
+                if snapshot["phase"]=="observation" and not (context or {}).get("source_flow",{}).get("unchanged_valves"):
+                    raise ValueError("unchanged_valves_confirmation_required")
                 if snapshot["phase"]=="adjustment" and previous_id!=(ref or {}).get("id"):
                     raise ValueError("reference_changed")
             snapshot["context"] = deepcopy(context or {})"""),
@@ -49,9 +51,9 @@ def apply(target):
                                               unchanged_valves=msg["unchanged_valves"] and msg["phase"]=="observation")
         elif source_total is not None:
             context["source_flow"] = {"method": "manual", "value_m3h": source_total,
-                                      "window":{"status":"manual_unverified"}}
+                                      "window":{"status":"manual_unverified"}, "unchanged_valves":msg["unchanged_valves"] and msg["phase"]=="observation"}
         elif msg["hub_workflow"]:
-            context["source_flow"] = {"method":"unknown","window":{"status":"unavailable"}}'''),
+            context["source_flow"] = {"method":"unknown","window":{"status":"unavailable"}, "unchanged_valves":msg["unchanged_valves"] and msg["phase"]=="observation"}'''),
         ('            note=msg["note"], context=context,','            note=msg["note"], context=context, hub_workflow=msg["hub_workflow"],'),
         ('    connection.send_result(msg["id"], result)\n\n\n@websocket_api.websocket_command({\n    vol.Required("type"): f"{DOMAIN}/profile_create",',
          '''    if msg["hub_workflow"]:
@@ -134,7 +136,7 @@ def ws_measurement_start(hass,connection,msg):
         ('    form.append(this.node("p",this.t("Lasă necompletate măsurătorile necunoscute. Introdu doar valori citite fizic. Nu se comandă debitmetrele.","Leave unknown readings blank. Enter physical observations only. Flow meters are not controlled."),"muted"));',
          '''    form.append(this.node("p",this.t("Completează toate citirile fizice. După reglaj, recitește și circuitele neatinse. Integrarea nu comandă debitmetrele.","Complete all physical readings. After adjustment, reread untouched loops too. The integration does not control flow meters."),"muted"));
     const unchanged=this.node("input");unchanged.type="checkbox";
-    if(ref&&draft.phase==="observation"){const label=this.node("label",this.t("Confirm că nu am modificat fizic niciun debitmetru și regimul hidraulic este comparabil.","I confirm no physical valve adjustment and comparable hydraulic conditions."));label.prepend(unchanged);form.append(label);}'''),
+    if(ref&&draft.phase==="observation"){unchanged.required=true;const label=this.node("label",this.t("Confirm că nu am modificat fizic niciun debitmetru și regimul hidraulic este comparabil.","I confirm no physical valve adjustment and comparable hydraulic conditions."));label.prepend(unchanged);form.append(label);}'''),
         ('    const save=this.node("button",this.t("Salvează observația","Save observation"));','    const save=this.node("button",ref?this.t("Salvează noile citiri","Save new readings"):this.t("Salvează referința inițială","Save initial reference"));'),
         ('      if(!Object.keys(readings).length|| (adjusting()&&!draft.previous_id)){','      if(Object.keys(readings).length!==circuits.length|| (adjusting()&&!draft.previous_id)){'),
         ('        message.textContent=this.t("Introdu cel puțin un debit și alege referința pentru reglajul ulterior.","Enter at least one reading and select a reference for an after observation.");return;',
@@ -143,6 +145,26 @@ def ws_measurement_start(hass,connection,msg):
         ('        request.source_flow_entity_id=draft.sourceEntity;','        if(!draft.measurement){message.textContent=this.t("Începe întâi măsurarea.","Start the measurement first.");return;}\n        request.source_flow_entity_id=draft.sourceEntity;request.measurement_token=draft.measurement.token;'),
         ('      }else if(draft.source!=="")request.source_total_m3h=Number(draft.source);','      }else if(draft.source!=="")request.source_total_m3h=Number(draft.source);'),
         ('    box.append(form);\n    const recent=', '    if(draft.editing)box.append(form);\n    const recent='),
+        ('          line.append(text);zone.append(line);',
+         '''          if(["increase","decrease"].includes(r.direction)){
+            const mids=[...new Set(r.circuits.map(c=>c.manifold_id))];
+            for(const mid of mids){
+              const manifold=entry.topology.manifolds.find(m=>m.id===mid);
+              if(!manifold)continue;
+              const reference=entry.hub_hydraulic?.[mid]?.reference;
+              const button=this.node("button",reference?this.t("Înregistrează reglajele efectuate","Log completed adjustments"):this.t("Configurează debitele inițiale","Configure initial flows"));button.type="button";
+              button.onclick=()=>{
+                if(this.journalSaving||this.busy||!this.confirmDiscard())return;
+                const draftKey=entry.entry_id+":"+mid;
+                this.journalDrafts.set(draftKey,{flows:{},adjusted:{},phase:reference?"adjustment":"before",previous_id:reference?.id||"",source:"",note:"",open:true,message:"",editing:true});
+                this.dashboardPage="flows";this.render();
+                this.shadowRoot.querySelector('[data-hub-manifold="'+mid+'"]')?.scrollIntoView({block:"start"});
+              };
+              text.append(button);
+            }
+          }
+          line.append(text);zone.append(line);'''),
+        ('    const box=this.node("details",undefined,"journal");\n    box.open=draft.open;', '    const box=this.node("details",undefined,"journal");\n    box.dataset.hubManifold=manifold.id;box.open=draft.open;'),
         ('    this.extendedPrediction(box,data.prediction,id=>[...(entry.topology.rooms||[]),...(entry.topology.sources||[])].find(x=>x.id===id)?.name);','    // Detailed joint/cooling models appear under Analysis > Expert.'),
         ('        main.append(this.intelligencePanel(entry),this.liveDiagnostics(entry),this.defrostHistory(entry),this.modeHistory(entry),this.alertSettings(entry));',
          '''        main.append(this.balanceHeader(entry),this.balancePanel(entry));
