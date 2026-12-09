@@ -8,12 +8,12 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await page.route("http://universal.test/**",async route=>{
  const p=new URL(route.request().url()).pathname;
  if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
- const file=p.endsWith("/panel-0.7.17.js")?"panel.js":p.endsWith("/catalog-0.7.17.js")?"catalog.js":null;
+ const file=p.endsWith("/panel-0.7.18.js")?"panel.js":p.endsWith("/catalog-0.7.18.js")?"catalog.js":null;
  return file?route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,file),"utf8")}):route.fulfill({status:404});
  });
  await page.goto("http://universal.test/");
  await page.evaluate(async()=>{
- await import("/hyundai_controller/panel-0.7.17.js");
+ await import("/hyundai_controller/panel-0.7.18.js");
  const el=document.createElement("hyundai-pdc-panel-v0601");
  window.commands=[];window.saved=[];window.cascadeCommands=[];window.restoreRequests=[];
  const states={"binary_sensor.burner":{entity_id:"binary_sensor.burner",state:"off",attributes:{friendly_name:"Arzător"}},
@@ -25,7 +25,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  el.panel={config:{entry_id:"owner",prefix:"",source_mode:"universal"}};
  el.hass={user:{is_admin:true},states,callWS:async req=>{
  if(req.type.endsWith("/source_inventory"))return inv;
- if(req.type.endsWith("/source_command")){window.commands.push(req);states["number.boiler_target"].state=String(req.value);inv.controls.gas.target.value=req.value;return {confirmed:true,value:req.value};}
+ if(req.type.endsWith("/source_command")){if(window.rejectCommand)throw Object.assign(Error("configuration_changed"),{code:"configuration_changed"});window.commands.push(req);states["number.boiler_target"].state=String(req.value);inv.controls.gas.target.value=req.value;return {confirmed:true,value:req.value};}
  if(req.type.endsWith("/cascade_command")){window.cascadeCommands.push(req);inv.cascade_controls[req.leader_id].capabilities[req.role].value=req.value;return {confirmed:true,value:req.value};}
  if(req.type.endsWith("/configuration_restore")){window.restoreRequests.push(req);if(req.confirmed)return {inventory:inv,archive_id:"synthetic"};return {counts:{sources:1},changes:[{field:"entities",before:"sensor.old",after:"sensor.new"}],token:"test-review"};}
  if(req.type.endsWith("/source_save")&&req.payload.detect==="ariston"){window.saved.push(req);const candidate=inv.legacy_boilers[0];inv.sources.push({id:"ariston",name:candidate.name,source_type:"gas",zone_ids:[],hub_source:{profile:"generic",activity_entity:candidate.bindings.burner}});candidate.existing_sources=[{id:"ariston",strong:true}];return inv;}
@@ -48,6 +48,16 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await page.waitForFunction(()=>window.commands.length===1);
  await dialog.waitFor({state:"hidden"});
  assert.equal(await page.evaluate(()=>window.commands[0].value),36);
+ await page.evaluate(()=>window.rejectCommand=true);
+ await root.locator("#source-cards").getByRole("button",{name:"36",exact:true}).click();
+ await dialog.waitFor();
+ await dialog.locator("input").fill("37");page.once("dialog",d=>d.accept());await dialog.getByRole("button",{name:"Confirmă comanda"}).click();
+ const popup=root.locator("#action-error-popup");
+ await popup.waitFor();assert.match(await popup.textContent(),/Configurația s-a schimbat/);
+ assert.equal(await page.evaluate(()=>window.commands.length),1);
+ await popup.getByRole("button",{name:"Am înțeles"}).click();await popup.waitFor({state:"hidden"});
+ assert.equal(await dialog.isVisible(),true);await dialog.getByRole("button",{name:"Anulează"}).click();
+ await page.evaluate(()=>window.rejectCommand=false);
  await root.locator("#equipment-menu summary").click();await root.locator("#source-settings").click();
  await root.locator("#installation-components").evaluate(el=>el.open=true);await root.locator("#device-add").click();
  const editor=root.locator("#source-editor");

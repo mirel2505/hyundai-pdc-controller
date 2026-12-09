@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.17.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.17.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.18.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.18.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.17.js");
+      await import("/hyundai_controller/panel-0.7.18.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -44,6 +44,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
           entry.journal.push(row);entry.hub_hydraulic[req.manifold_id]={reference:row,source_live_m3h:1.5,model:{status:"calibration_required",estimated_lmin:{}}};
           return row;
         }
+        if(req.type.endsWith("/configuration_action")&&window.rejectThermal)throw Object.assign(Error("object_in_use"),{code:"object_in_use"});
         if(req.type.endsWith("/configuration_action")&&req.action==="hub_climate"){
           window.climateSelection=req.payload;
           topology.hub_climate={provider:"meteo_romania",entity_id:req.payload.entity_id};
@@ -185,6 +186,14 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.waitForFunction(()=>!!window.assignment);
     assert.deepEqual(await page.evaluate(()=>window.assignment),{id:"z",strategy:"alternate",primary:"p",auxiliaries:["b"]});
     await child.getByText("✓ Modificare salvată",{exact:true}).waitFor();
+    await page.evaluate(()=>window.rejectThermal=true);
+    await child.getByRole("button",{name:"Salvează asocierea surselor"}).click();
+    const popup=root.locator("#action-error-popup");await popup.waitFor();
+    assert.match(await popup.textContent(),/asocieri active/);
+    assert.match(await popup.textContent(),/object_in_use/);
+    await popup.getByRole("button",{name:"Am înțeles"}).click();await popup.waitFor({state:"hidden"});
+    assert.equal(await child.locator(".setup-nav").isVisible(),true);
+    await page.evaluate(()=>window.rejectThermal=false);
     await page.screenshot({path:"termic-hub-configuration.png",fullPage:true});
     // Test smaller Android viewport and desktop, including repeated renders.
     for(const width of [320,1024]){

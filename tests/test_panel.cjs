@@ -5,7 +5,7 @@ const path=require("node:path");
 const dir=path.join(__dirname,"../custom_components/hyundai_controller");
 const catalog=new Function(fs.readFileSync(path.join(dir,"catalog.js"),"utf8").replace("export const catalog","const catalog")+"\nreturn catalog;")();
 const code=fs.readFileSync(path.join(dir,"panel.js"),"utf8").replace(/^import[^\n]*\n/,"");
-const {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget,learningOverview}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget,learningOverview};")(catalog,class {},{get:()=>true});
+const {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget,learningOverview,actionErrorInfo,thermelyvoHass}=new Function("catalog","HTMLElement","customElements",code+"\nreturn {planAhs,HyundaiPanel,snapDial,activityIcon,validTarget,learningOverview,actionErrorInfo,thermelyvoHass};")(catalog,class {},{get:()=>true});
 test("AHS uses tested thresholds and safe ordering",()=>{
   assert.deepEqual(planAhs("gas",4,-5,-5,-5),[{key:"ambient_temperature_trigger_for_ahs",value:10},{key:"t4hmin",value:10}]);
   assert.deepEqual(planAhs("weather",4,-5,10,10),[{key:"t4hmin",value:-5},{key:"ambient_temperature_trigger_for_ahs",value:-5}]);
@@ -201,4 +201,19 @@ test("power dial explains missing, stale and invalid mappings",()=>{
   panel._hass.states["sensor.input"].attributes.unit_of_measurement="W";
   assert.equal(panel.primaryPowerReading(now+180001).status,"stale");
   assert.equal(panel.primaryPowerReading(now).watts,0);
+});
+
+test("action errors are localized and do not display common credential patterns",()=>{
+  assert.match(actionErrorInfo({code:"object_in_use",message:"object_in_use"},"ro").message,/asocieri active/);
+  assert.match(actionErrorInfo({code:"room_has_circuits",message:"room_has_circuits"},"en").message,/physical loops/);
+  const x=actionErrorInfo({message:"Invalid token=example-private password=example-private Bearer example-private"},"en");
+  assert.doesNotMatch(x.message,/example-private/);
+});
+test("thermal action errors notify once, preserve rejection and ignore passive reads",async()=>{
+  const failure=Object.assign(Error("object_in_use"),{code:"object_in_use"}),notices=[];
+  const hass={user:{is_admin:true},callWS:async()=>{throw failure;}};
+  const proxy=thermelyvoHass(hass,{prefix:"hyundai_controller_thermelyvo"},"ro",(e,a)=>notices.push([e,a]));
+  await assert.rejects(proxy.callWS({type:"hyundai_controller_thermelyvo/overview"}),e=>e===failure);
+  await assert.rejects(proxy.callWS({type:"hyundai_controller_thermelyvo/configuration_action",action:"remove"}),e=>e===failure);
+  assert.deepEqual(notices,[[failure,"remove"]]);
 });
