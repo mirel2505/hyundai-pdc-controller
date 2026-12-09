@@ -194,3 +194,57 @@ def test_climate_features_selected_on_validation_not_test():
     latest["hub_climate"]["received_at"]=latest["start"]+3601
     assert context(latest,"solar_cloud") is None
     assert select(reports,train,validation,test,rows[-1][0],rows[-1][1],base,_fit,predict) is None
+
+
+async def test_external_meter_mapping_replacement_and_persistence(hass,hass_ws_client,enable_custom_integrations):
+    owner=MockConfigEntry(domain="hyundai_controller",title="Termic Hub",data={"prefix":"test"},options={"learning":False})
+    owner.add_to_hass(hass)
+    hass.states.async_set("sensor.external_one","500",{"unit_of_measurement":"kWh","state_class":"total_increasing"})
+    hass.states.async_set("sensor.external_two","16000",{"unit_of_measurement":"Wh","state_class":"total_increasing"})
+    hass.states.async_set("sensor.instant_power","1000",{"unit_of_measurement":"W","state_class":"measurement"})
+    assert await async_setup_component(hass,"hyundai_controller",{})
+    await hass.async_block_till_done()
+    client=await hass_ws_client(hass)
+    seq=0
+    async def call(typ,success=True,**kw):
+        nonlocal seq
+        seq+=1
+        await client.send_json({"id":seq,"type":"hyundai_controller/"+typ,"entry_id":owner.entry_id,**kw})
+        out=await client.receive_json()
+        assert out["success"] is success,out
+        return out.get("result")
+    inv=await call("source_inventory")
+    inv=await call("source_save",revision=inv["revision"],payload={"name":"Test source","source_type":"heat_pump","profile":"generic"})
+    sid=next(s["id"] for s in inv["sources"] if s["name"]=="Test source")
+    inv=await call("source_save",revision=inv["revision"],payload={"name":"Second source","source_type":"electric","profile":"generic"})
+    other=next(s["id"] for s in inv["sources"] if s["name"]=="Second source")
+    async def mapping(source_id,entity,success=True):
+        return await call("source_save",success,revision=inv["revision"],payload={"external_meter":{"source_id":source_id,"entity_id":entity}})
+    await mapping(sid,"sensor.instant_power",False)
+    inv=await mapping(sid,"sensor.external_one")
+    assert inv["external_meters"][sid]["initial_index_kwh"]==500
+    assert inv["external_meters"][sid]["history"]["daily"]==[]
+    await mapping(other,"sensor.external_one",False)
+    old=next(s["hub_external_meter"]["activation"] for s in inv["sources"] if s["id"]==sid)
+    inv=await mapping(sid,"sensor.external_two")
+    assert inv["external_meters"][sid]["initial_index_kwh"]==16
+    assert inv["external_meters"]["archive:"+old]["archived"]
+    assert inv["external_meters"]["archive:"+old]["entity_id"]=="sensor.external_one"
+    assert await hass.config_entries.async_reload(owner.entry_id)
+    await hass.async_block_till_done()
+    inv=await call("source_inventory")
+    assert inv["external_meters"][sid]["initial_index_kwh"]==16
+    assert inv["external_meters"]["archive:"+old]["initial_index_kwh"]==500
+    await hass.config_entries.async_unload(owner.entry_id)
+    await hass.async_block_till_done()
+
+
+def test_climate_location_consent_is_explicit(hass):
+    t={"rooms":[]}
+    cfg=climate_context.configure(hass,t,{"enabled":True,"use_home":False,"latitude":45.1234,"longitude":26.9876})
+    assert t=={"rooms":[]}
+    assert cfg["hub_climate"]=={"provider":"open_meteo","latitude":45.12,"longitude":26.99}
+    assert climate_context.forecast_identity(cfg).startswith("open_meteo:")
+    assert climate_context.configure(hass,cfg,{"enabled":False})==t
+    with pytest.raises(ValueError):
+        climate_context.configure(hass,t,{"enabled":True,"use_home":False,"latitude":91,"longitude":0})
