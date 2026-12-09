@@ -12,7 +12,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "hyundai_controller"
 PATH = "controller-pdc"
-MODULE = "/hyundai_controller/panel-0.7.2.js"
+MODULE = "/hyundai_controller/panel-0.7.3.js"
 
 
 async def async_setup(hass, config):
@@ -22,9 +22,9 @@ async def async_setup(hass, config):
     from .source_control import async_register_api as register_source_control
     register_source_control(hass)
     await hass.http.async_register_static_paths([
-        StaticPathConfig("/hyundai_controller/brand-icon-0.7.2.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
+        StaticPathConfig("/hyundai_controller/brand-icon-0.7.3.png", str(Path(__file__).parent / "brand" / "icon.png"), True),
         StaticPathConfig(MODULE, str(Path(__file__).with_name("panel.js")), True),
-        StaticPathConfig("/hyundai_controller/catalog-0.7.2.js", str(Path(__file__).with_name("catalog.js")), True),
+        StaticPathConfig("/hyundai_controller/catalog-0.7.3.js", str(Path(__file__).with_name("catalog.js")), True),
     ])
     return True
 
