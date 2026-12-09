@@ -62,6 +62,11 @@ def audit_snapshot(hass,owner):
             issue["circuit_names"]=[circuits.get(i,i) for i in issue["circuit_ids"]]
     attrs["room_history"]=[{"name":r["name"],"samples_48h":window_stats(history.data.get(r["id"],{}),max(now-172800,since or now),now)["count"]}
         for r in topology["rooms"][:40]]
+    # Report actual configured room/loop membership, not registry areas.
+    for room,summary in zip(topology["rooms"][:40],attrs["room_history"]):
+        loops=[c for c in topology["circuits"] if c.get("room_id")==room["id"]]
+        summary["configured_circuit_count"]=len(loops)
+        summary["circuit_positions"]=[c["position"] for c in loops]
     attrs["minimum_room_samples_48h"]=min((r["samples_48h"] for r in attrs["room_history"]),default=None)
     attrs["hydraulic_telemetry"]=[{k:v.get(k) for k in ("name","role","value","unit","status","age_seconds")}
         for v in read_telemetry(hass,topology) if v["role"] in ("supply_temperature","return_temperature","flow")][:48]
