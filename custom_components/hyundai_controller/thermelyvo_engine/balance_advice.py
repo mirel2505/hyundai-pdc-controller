@@ -10,10 +10,13 @@ from .calculations import balancing_capability
 from .adjustment_effect import latest_effect, apply_effect_guard
 from .adjustment_memory import effect_token, enrich_effect, learning_summary
 from .curve_gate import gate, coupled_zones, floor_compatible
+from .hydraulic_workflow import missing_references
+from .temperature import comfort_bounds, error_within
 from .weather_history import daily_observations
 from .flow_observations import intervention_events
 from .thermal_balance import analyze_zone
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project, shared_members, unresolved_conflicts
 from .weather_history import valid
 from .sensor_quality import quality_flags
 from .hybrid_evidence import window_source
@@ -27,6 +30,7 @@ MAX_WEATHER_CHANGE = 2.0
 
 def pending_supply_review(topology, series, now, journal, since, zone_id, group_rooms, reviews=()):
     """Shared guard for Home and Expert, including a different coupled zone."""
+    topology,series,_=project(topology,series)
     zones=coupled_zones(topology,zone_id)
     mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
     events=intervention_events([r for r in journal if mids.get(r["manifold_id"]) in zones])
@@ -42,7 +46,34 @@ def pending_supply_review(topology, series, now, journal, since, zone_id, group_
 
 
 def recommendations(topology, series, now, journal, since, reviews=()):
+    _,observations,groups=project(topology,series)
+    result=_recommendations(topology,observations,now,journal,since,reviews)
+    mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
+    for zid,row in result.items():
+        zones=coupled_zones(topology,zid)
+        row["measurement_groups"]={rep:ids for rep,ids in groups.items()
+            if any(c.get("room_id") in ids and mids.get(c["manifold_id"]) in zones for c in topology["circuits"])}
+        for rep,ids in row["measurement_groups"].items():
+            evidence=row["rooms"].get(rep)
+            if evidence is None:continue
+            # One observed temperature cannot identify any individual loop's
+            # contribution. No collective or individual hydraulic prescription.
+            for rid in ids:
+                circuits=[dict(id=c["id"],position=c["position"],manifold_id=c["manifold_id"])
+                          for c in topology["circuits"] if c.get("room_id")==rid and mids.get(c["manifold_id"])==zid]
+                if not circuits:continue
+                row["rooms"][rid]={"direction":"observe","shared_room_ids":ids,
+                    "hydraulic_status":"independent_temperature_required",
+                    "mean_error_c":evidence["mean_error_c"],
+                    "relative_error_c":evidence["relative_error_c"],"circuits":circuits}
+        if row.get("status")=="configure_rooms" and unresolved_conflicts(topology,groups):
+            row["status"]="shared_reference_incompatible"
+    return result
+
+
+def _recommendations(topology, series, now, journal, since, reviews=()):
     """Return reasons to wait or a directional hypothesis for each heating zone."""
+    _,_,groups=project(topology)
     end = int(now) // SLOT * SLOT
     start = end - 2 * DAY
     result = {}
@@ -87,15 +118,21 @@ def recommendations(topology, series, now, journal, since, reviews=()):
         bound = {b["room_id"] for b in topology["bindings"]}
         if (not rooms or any(not c.get("room_id") for c in circuits)
                 or any(membership[rid] != {zid} for rid in ids)
-                or ids & temperature_conflicts(topology)
+                or ids & unresolved_conflicts(topology,groups)
                 or not ids <= bound or not all(valid(r["target_c"]) for r in rooms)):
             row["status"] = "configure_rooms"
             continue
         if not topology.get("outdoor_entity_id"):
             row["status"] = "configure_outdoor"
             continue
+        missing=missing_references(topology,group,journal)
+        if missing:
+            row.update(status="initial_flow_reference_required",curve_gate="initial_flow_reference_required",missing_manifolds=missing)
+            continue
         gate_status, sign, group_rooms, _ = gate(topology, series, journal, zid, now, since)
         row["curve_gate"] = gate_status
+        if group_rooms is not None:
+            ids &= {r["id"] for r in group_rooms}
         if group_rooms is not None and valid(since):
             quality = quality_flags(series, [r["id"] for r in group_rooms],
                                     max(end-DAY if gate_status in ("eligible","near_targets") else start,
@@ -201,7 +238,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 direction = "decrease"
             elif all(r < -TOLERANCE - 1e-9 for r in residuals):
                 direction = "increase"
-            elif all(abs(e) <= TOLERANCE + 1e-9 for e in errors):
+            elif all(error_within(e,comfort_bounds(next(r for r in rooms if r["id"]==rid))) for e in errors):
                 direction = "hold"
             else:
                 direction = "observe"
@@ -220,7 +257,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 if not persistent:
                     room["direction"] = "observe"
                     room["persistence_guard"] = True
-            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or abs(b["errors"][rid]) > TOLERANCE + 1e-9 for b in evidence):
+            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or not error_within(b["errors"][rid],comfort_bounds(next(r for r in rooms if r["id"]==rid))) for b in evidence):
                 room["direction"] = "observe"
                 room["persistence_guard"] = True
         effect = latest_effect(topology, series, now, journal, since, zid, row["rooms"])
