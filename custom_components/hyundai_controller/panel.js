@@ -1410,6 +1410,10 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     const prefix=this._panel?.config?.prefix;
     const sources=(inv?.sources||[]).filter(s=>!prefix||(s.hub_source?.prefix!==prefix&&!inv?.legacy_boiler_ids?.includes(s.id)));
     area.hidden=false;
+    if(prefix&&inv?.catalog_initialized){
+      this.$("#primary-legacy .console").hidden=!inv.sources.some(s=>s.hub_source?.prefix===prefix);
+      this.$("#boiler").hidden=!this.boilerRoot()||!inv.legacy_boiler_ids?.length;
+    }
     const reading=(id)=>this._hass.states[id];
     const bind=s=>Object.fromEntries((inv?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===s.id).map(b=>[b.role,b.entity_id]));
     const key=JSON.stringify([this.uiLanguage,this._hass.states[this._panel?.config?.mean]?.state,inv?.cascades,inv?.cascade_controls,inv?.activity,inv?.energy,inv?.interval_costs,inv?.devices,inv?.auxiliary_controls,inv?.auxiliary_history,inv?.heaters,inv?.installation_summary,inv?.economics,inv?.solar_advice,inv?.prediction,sources.map(s=>[s,inv?.controls?.[s.id],s.hub_source?.profile==="midea"?catalog.map(item=>reading(item.domain+"."+s.hub_source.prefix+"_"+item.key)?.state):null, [...Object.values(bind(s)),s.hub_source?.activity_entity].map(id=>[id,reading(id)?.state,reading(id)?.attributes?.unit_of_measurement,reading(id)?.attributes?.hvac_action])])]);
@@ -2279,6 +2283,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       this.$("#hint").textContent="";
     }
     this.$("#explain").textContent=guide[key] || "";
+    this.$("#curve9-config")?.remove();
     const format=value=>numeric?display(number(value),this.bounds(key)[3]):(translate[value]??value);
     const preview=()=>{
       const changed=numeric || key==="curve"?number(el.value)!==number(this.original):el.value!==this.original;
@@ -2287,7 +2292,56 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       this.$("#preview").textContent=!valid?"Alege o valoare din interval, respectând pasul permis.":changed?format(this.original)+" → "+format(el.value):"";
     };
     el.oninput=preview;el.onchange=preview;preview();
-    this.$("#editor label").replaceChildren(el);this.$("#editor").showModal();
+    this.$("#editor label").replaceChildren(el);
+    if(key==="curve")this.renderCurve9Editor();
+    this.$("#editor").showModal();
+  }
+  renderCurve9Editor(){
+    const keys=["t4h1","t1seth1","t4h2","t1seth2"],labels9=["Exterior rece (°C)","Tur la rece (°C)","Exterior cald (°C)","Tur la cald (°C)"];
+    const box=document.createElement("details");box.id="curve9-config";box.className="surface";
+    const title=document.createElement("summary");title.textContent=this.uiText("Configurează curba 9");box.append(title);
+    const instruction=document.createElement("p");instruction.textContent=this.uiText("Curba personalizată folosește două puncte native. Salvează punctele cât timp curba 1–8 este activă, apoi selectează 9 separat.");box.append(instruction);
+    const inputs={},originals={},chart=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    chart.setAttribute("viewBox","0 0 300 160");chart.setAttribute("width","100%");chart.setAttribute("role","img");chart.setAttribute("aria-label",this.uiText("Previzualizare curbă meteo"));
+    const note=document.createElement("p"),save=document.createElement("button");save.type="button";save.textContent=this.uiText("Salvează punctele curbei 9");
+    for(let i=0;i<keys.length;i++){
+      const k=keys[i],label=document.createElement("label"),input=document.createElement("input"),[lo,hi,step]=this.bounds(k);
+      label.textContent=this.uiText(labels9[i]);input.type="number";input.required=true;input.min=lo??"";input.max=hi??"";input.step=step;originals[k]=this.state(k);input.value=number(originals[k])??"";input.disabled=lo===null||hi===null;input.oninput=()=>preview();inputs[k]=input;label.append(input);box.append(label);
+    }
+    const values=()=>Object.fromEntries(keys.map(k=>[k,number(inputs[k].value)]));
+    const valid=v=>keys.every(k=>this.validNumber(k,inputs[k].value))&&v.t4h1<v.t4h2&&v.t1seth1>=v.t1seth2;
+    const active=()=>Number(this.state("curve"))===9;
+    const draw=v=>{
+      chart.replaceChildren();const make=(tag,attrs,text)=>{const e=document.createElementNS(chart.namespaceURI,tag);for(const [k,val] of Object.entries(attrs))e.setAttribute(k,String(val));if(text)e.textContent=text;chart.append(e);};
+      const x=t=>30+(t+25)*250/60,y=t=>125-(t-20)*110/45;
+      for(const t of [25,35,45,55,60]){make("line",{x1:30,x2:280,y1:y(t),y2:y(t),stroke:"#42636d","stroke-width":.6});make("text",{x:2,y:y(t)+3,fill:"currentColor","font-size":9},String(t));}
+      for(const t of [-25,-10,0,10,20,35])make("text",{x:x(t),y:143,fill:"currentColor","font-size":9,"text-anchor":"middle"},String(t));
+      if(valid(v)){make("polyline",{points:[[-25,v.t1seth1],[v.t4h1,v.t1seth1],[v.t4h2,v.t1seth2],[35,v.t1seth2]].map(([a,b])=>x(a)+","+y(b)).join(" "),fill:"none",stroke:"#fac381","stroke-width":3});for(const [a,b] of [[v.t4h1,v.t1seth1],[v.t4h2,v.t1seth2]])make("circle",{cx:x(a),cy:y(b),r:4,fill:"#fac381"});}
+      make("text",{x:280,y:157,fill:"currentColor","font-size":9,"text-anchor":"end"},this.uiText("Exterior °C"));
+    };
+    const preview=()=>{const v=values();draw(v);save.disabled=this.busy||this.transitionBusy()||this.state("defrost")!=="off"||active()||!valid(v)||!keys.some(k=>Number(originals[k])!==v[k]);note.textContent=active()?this.uiText("Selectează întâi o curbă 1–8. Modificarea punctelor active nu este atomică."):valid(v)?this.uiText("Grafic orientativ între punctele configurate; turul real este calculat de pompă."):this.uiText("Verifică limitele și ordinea punctelor: exterior rece < exterior cald, tur rece ≥ tur cald.");};
+    save.onclick=async()=>{
+      const v=values();if(save.disabled||!valid(v)||active()||this.busy||this.transitionBusy()||this.state("defrost")!=="off")return;
+      if(!window.confirm(this.uiText("Salvezi cele patru puncte ale curbei 9? Curba activă rămâne neschimbată.")))return;
+      this.busy=true;save.disabled=true;const done=[];
+      try{
+        // Preflight every register and active curve before the first write.
+        for(const k of [...keys,"curve"]){const fresh=await this._hass.callApi("GET","states/"+this.id(k));if(!usable(fresh?.state)|| (k==="curve"?Number(fresh.state)===9:fresh.state!==originals[k]))throw Error("Stare schimbată: "+k);}
+        // Maintain valid outdoor order when moving either endpoint.
+        const order=v.t4h1>=Number(originals.t4h2)?["t4h2","t4h1"]:["t4h1","t4h2"];
+        const supplyOrder=v.t1seth1<Number(originals.t1seth2)?["t1seth2","t1seth1"]:["t1seth1","t1seth2"];
+        for(const k of [...order,...supplyOrder]){
+          if(Number(originals[k])===v[k])continue;
+          const curve=await this._hass.callApi("GET","states/"+this.id("curve"));
+          if(!usable(curve?.state)||Number(curve.state)===9||this.state("defrost")!=="off"||this.transitionBusy())throw Error("Curba sau regimul pompei s-a schimbat.");
+          await this.confirmedWrite(this.id(k),v[k],originals[k]);done.push(k);
+        }
+        note.textContent=this.uiText("Punctele au fost confirmate. Poți selecta acum curba 9.");
+        for(const k of keys)originals[k]=String(v[k]);
+      }catch(e){note.textContent=this.uiText("Salvare neconfirmată sau parțială. Redeschide configuratorul înainte de activare.")+" "+done.join(", ")+" · "+e.message;}
+      finally{this.busy=false;save.disabled=true;this.refresh();}
+    };
+    box.append(chart,note,save);this.$("#editor label").after(box);preview();
   }
   async apply(){
     const key=this.key,el=this.$("#editor label").firstChild,value=el.value;
