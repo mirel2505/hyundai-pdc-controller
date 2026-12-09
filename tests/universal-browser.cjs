@@ -93,6 +93,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  assert.equal(await editor.getByLabel("Modul 3DStar").inputValue(),"test_existing");
  await editor.getByText("Senzori și mapări",{exact:true}).click();
  assert.equal(await editor.getByLabel("Tur",{exact:true}).inputValue(),"sensor.test_existing_water_outlet_temperature");
+ await editor.getByText("Comenzi și control · Expert",{exact:true}).click();
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
  assert.equal(await page.evaluate(()=>window.commands.length),1);
  await editor.getByRole("button",{name:"Anulează"}).click();
@@ -106,6 +107,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await editor.getByLabel("Filtrează după dispozitiv HA").selectOption("device_ariston");
  assert.equal(await editor.getByLabel("Tur",{exact:true}).locator("option").count(),2); // empty and Ariston return
  assert.equal(await editor.getByLabel("Retur",{exact:true}).inputValue(),"sensor.test_ariston_ch_return_temp");
+ await editor.getByText("Comenzi și control · Expert",{exact:true}).click();
  assert.equal(await editor.getByRole("checkbox",{name:"Autorizează comenzi explicite prin entitățile configurate"}).isChecked(),false);
  await editor.getByLabel("Asociază un dispozitiv HA (opțional)").selectOption("device_ariston");
  assert.equal(await editor.getByLabel("Filtrează după dispozitiv HA").inputValue(),"device_ariston");
