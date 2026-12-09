@@ -4,6 +4,7 @@ The weather model predicts unchanged observed behavior, not a counterfactual
 temperature after changing a setpoint. MAE is a descriptive error, not a
 confidence interval. A cheaper hour is not a recommendation to stop heating.
 """
+from .climate_context import forecast_identity
 from datetime import datetime, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -25,7 +26,7 @@ def assess(topology, rooms, forecasts, epoch, now):
     """Filter current-epoch held-out predictions and screen each linked room."""
     conflicts=temperature_conflicts(topology)
     current_hour=int(now)//HOUR*HOUR
-    forecast_entity=topology.get("advanced_context",{}).get("forecast_entity")
+    forecast_entity=forecast_identity(topology)
     rows={}
     for room in topology["rooms"]:
         rid=room["id"];target=room.get("heating_target_c")
