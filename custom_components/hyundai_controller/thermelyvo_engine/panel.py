@@ -30,6 +30,9 @@ from .report_inputs import prepare_capture
 from .profile_review import review_profile
 from .thermal_review import review_curve, review_inertia
 from .balance_advice import recommendations
+from . import hydraulic_runtime
+from .universal_emitters import overview as emitter_overview
+from ..shared_energy import snapshot as shared_energy_snapshot
 from .adjustment_memory import DECISIONS
 from .flow_trial import trial_candidate
 from .hybrid_evidence import read_modes
@@ -124,6 +127,10 @@ def ws_overview(hass, connection, msg):
         energy = hass.data[DOMAIN]["energy_monitors"].get(entry.entry_id)
         mode_monitor = hass.data[DOMAIN]["mode_monitors"].get(entry.entry_id)
         reports = hass.data[DOMAIN]["report_stores"].get(entry.entry_id)
+        intelligence=hass.data[DOMAIN].get("intelligence_monitors",{}).get(entry.entry_id)
+        from ..climate_context import current, weather_options
+        from homeassistant.util import dt as climate_dt
+        climate=current(hass,topology,climate_dt.utcnow().timestamp())
         rooms = read_rooms(hass, topology)
         telemetry = read_telemetry(hass, topology)
         modes = {}
@@ -147,7 +154,11 @@ def ws_overview(hass, connection, msg):
                          "profiles": profiles.list_profiles() if profiles else [],
                          "defrost": monitor.overview(topology) if monitor else {},
                          "journal": journal.recent() if journal else [],
-                         "room_temperatures": rooms,
+                         "hub_hydraulic": hydraulic_runtime.overview(hass,topology,journal) if journal else {},
+                         "room_temperatures": rooms, "universal_emitters": emitter_overview(hass, topology, history, rooms, journal.entries if journal else []),
+                         "hub_energy": shared_energy_snapshot(hass, entry, topology),
+                         "hub_climate": climate,
+                         "hub_weather_options": weather_options(hass),
                          "telemetry": telemetry,
                          "reported_modes": modes,
                          "mode_history": mode_monitor.overview(topology) if mode_monitor else {},
@@ -182,6 +193,9 @@ def ws_overview(hass, connection, msg):
     vol.Optional("manifold_total_lmin"): vol.Any(int, float),
     vol.Optional("source_total_m3h"): vol.Any(int, float),
     vol.Optional("source_flow_entity_id"): str,
+    vol.Optional("hub_workflow",default=False): bool,
+    vol.Optional("measurement_token"): str,
+    vol.Optional("unchanged_valves",default=False): bool,
     vol.Optional("note", default=""): vol.All(str, vol.Length(max=2000)),
 })
 @websocket_api.require_admin
@@ -213,15 +227,23 @@ async def ws_journal_append(hass, connection, msg):
             source_total = sample["value"]
             context["source_flow"] = {"method": "sensor", "entity_id": source_entity,
                 "value_m3h": source_total, "reported_at": sample["timestamp"]}
+            if msg["hub_workflow"]:
+                window,signature=hydraulic_runtime.finish_window(hass,journal,topology,msg["manifold_id"],source_entity,msg.get("measurement_token"))
+                source_total=window["median_m3h"]
+                context["source_flow"].update(value_m3h=source_total,window=window,topology_signature=signature,
+                                              unchanged_valves=msg["unchanged_valves"] and msg["phase"]=="observation")
         elif source_total is not None:
-            context["source_flow"] = {"method": "manual", "value_m3h": source_total}
+            context["source_flow"] = {"method": "manual", "value_m3h": source_total,
+                                      "window":{"status":"manual_unverified"}, "unchanged_valves":msg["unchanged_valves"] and msg["phase"]=="observation"}
+        elif msg["hub_workflow"]:
+            context["source_flow"] = {"method":"unknown","window":{"status":"unavailable"}, "unchanged_valves":msg["unchanged_valves"] and msg["phase"]=="observation"}
         result = await journal.async_append(
             topology, msg["manifold_id"], msg["readings"],
             phase=msg["phase"], previous_id=msg.get("previous_id"),
             adjusted_circuit_ids=msg.get("adjusted_circuit_ids"),
             manifold_total_lmin=msg.get("manifold_total_lmin"),
             source_total_m3h=source_total,
-            note=msg["note"], context=context,
+            note=msg["note"], context=context, hub_workflow=msg["hub_workflow"],
         )
     except ValueError as exc:
         connection.send_error(msg["id"], "invalid_observation", str(exc))
@@ -230,7 +252,31 @@ async def ws_journal_append(hass, connection, msg):
         _LOGGER.exception("Could not save hydraulic observation")
         connection.send_error(msg["id"], "save_failed", "Journal save failed")
         return
+    if msg["hub_workflow"]:
+        hydraulic_runtime.cancel_window(journal,msg["manifold_id"])
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/measurement_start",
+    vol.Required("entry_id"): str,
+    vol.Required("manifold_id"): str,
+    vol.Required("entity_id"): str,
+})
+@websocket_api.require_admin
+@callback
+def ws_measurement_start(hass,connection,msg):
+    entry=resolve_entry(hass,msg["entry_id"])
+    journal=hass.data.get(DOMAIN,{}).get("journals",{}).get(msg["entry_id"])
+    if entry is None or journal is None:
+        connection.send_error(msg["id"],"not_found","No active journal")
+        return
+    try:
+        result=hydraulic_runtime.start_window(hass,journal,entry.options.get("topology",empty_topology()),msg["manifold_id"],msg["entity_id"])
+    except ValueError as exc:
+        connection.send_error(msg["id"],"invalid_observation",str(exc))
+        return
+    connection.send_result(msg["id"],result)
 
 
 @websocket_api.websocket_command({
@@ -827,6 +873,7 @@ async def async_register(hass):
         websocket_api.async_register_command(hass, ws_intelligence)
         websocket_api.async_register_command(hass, ws_overview)
         websocket_api.async_register_command(hass, ws_journal_append)
+        websocket_api.async_register_command(hass, ws_measurement_start)
         websocket_api.async_register_command(hass, ws_adjustment_review)
         websocket_api.async_register_command(hass, ws_flow_trial)
         websocket_api.async_register_command(hass, ws_profile_create)

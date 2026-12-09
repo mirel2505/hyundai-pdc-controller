@@ -20,7 +20,7 @@ def changed_observations(journal):
         mid=row.get("manifold_id")
         old=prior.get(mid)
         prior[mid]=row
-        if row.get("phase")!="observation" or not old:
+        if row.get("phase")!="observation" or not old or row.get("context",{}).get("source_flow",{}).get("unchanged_valves") is True:
             continue
         before=old.get("flows_lmin",{})
         after=row.get("flows_lmin",{})

@@ -1,10 +1,13 @@
 """Shared source-level gate: balance first, then common temperature correction."""
 from datetime import datetime
 from .calculations import balancing_capability
+from .temperature import comfort_bounds, error_within
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project, reference_rooms, unresolved_conflicts
 from .weather_history import daily_observations, valid, DAY, SLOT
 from statistics import mean
 from .flow_observations import intervention_events
+from .hydraulic_workflow import missing_references
 from .sensor_quality import quality_flags
 
 TOLERANCE = 0.3
@@ -38,6 +41,7 @@ def floor_compatible(topology, zone_id):
 
 def group_inputs(topology, zone_id, journal):
     """Return complete room membership and latest intervention for a source group."""
+    _,_,groups=project(topology)
     zones = coupled_zones(topology, zone_id)
     if not floor_compatible(topology,zone_id):
         return None,None
@@ -58,11 +62,11 @@ def group_inputs(topology, zone_id, journal):
     if any(valid(r.get("heating_target_c")) and not membership.get(r["id"])
            for r in topology["rooms"]):
         return None, None
-    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"))
+    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"), comfort_lower_c=comfort_bounds(r)[0], comfort_upper_c=comfort_bounds(r)[1])
              for r in topology["rooms"] if membership.get(r["id"], set()) & zones]
     ids = {r["id"] for r in rooms}
     bound = {b["room_id"] for b in topology["bindings"]}
-    if (not rooms or not ids <= bound or ids & temperature_conflicts(topology)
+    if (len(rooms)<2 or not ids <= bound or ids & unresolved_conflicts(topology,groups)
             or any(len(membership[i]) != 1 for i in ids)
             or not all(valid(r["target_c"]) for r in rooms)
             or set().union(*(membership[i] for i in ids)) != zones
@@ -73,7 +77,9 @@ def group_inputs(topology, zone_id, journal):
     for mid in {j["manifold_id"] for j in relevant}:
         stamps.append(min(datetime.fromisoformat(j["timestamp"]).timestamp()
                           for j in relevant if j["manifold_id"] == mid))
-    return rooms, max(stamps, default=None)
+    references=reference_rooms(rooms,groups)
+    if len(references)<2:return None,None
+    return references, max(stamps, default=None)
 
 
 def balanced_day(row):
@@ -111,7 +117,7 @@ def balanced_hours(rooms, series, start, end):
         for k in keys:
             e = [series[i][k]-r["target_c"] for i,r in zip(ids,rooms)]
             common = sum(v*w for v,w in zip(e,weights))/sum(weights)
-            if any(abs(v-common)>TOLERANCE+EPS for v in e):
+            if max(e)-min(e)>.5+EPS or any(abs(v-common)>TOLERANCE+EPS for v in e):
                 return "balance_required", []
             errors.append(e)
         means=[mean(e[i] for e in errors) for i in range(len(ids))]
@@ -122,6 +128,9 @@ def balanced_hours(rooms, series, start, end):
 
 
 def gate(topology, series, journal, zone_id, now, since):
+    topology,series,_=project(topology,series)
+    if missing_references(topology,coupled_zones(topology,zone_id),journal):
+        return "initial_flow_reference_required", None, None, None
     rooms, last = group_inputs(topology, zone_id, journal)
     if rooms is None or not valid(since):
         return "balance_data_required", None, rooms, last
@@ -140,6 +149,6 @@ def gate(topology, series, journal, zone_id, now, since):
         return "eligible", 1, rooms, last
     if all(h["common"]<-TOLERANCE-EPS for h in hours):
         return "eligible", -1, rooms, last
-    if all(all(abs(e)<=TOLERANCE+EPS for e in h["errors"]) for h in hours):
+    if all(all(error_within(e,comfort_bounds(r)) for e,r in zip(h["errors"],rooms)) for h in hours):
         return "near_targets", None, rooms, last
     return "common_not_persistent", None, rooms, last

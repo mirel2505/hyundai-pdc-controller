@@ -178,6 +178,18 @@ def apply_action(hass, topology, action, p):
             if room["id"] in ids:
                 data = edit_item(data, "rooms", room["id"], room["name"], **{mode+"_target_c": p["value"]})
         return data
+    if action == "comfort_bounds":
+        from .temperature import valid_bounds
+        ids = p.get("room_ids")
+        lo, hi = p.get("lower_c"), p.get("upper_c")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i,str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {r["id"] for r in data["rooms"]}:
+            raise TopologyError("invalid_reference")
+        if not valid_bounds(lo, hi):
+            raise TopologyError("invalid_number")
+        for room in data["rooms"]:
+            if room["id"] in ids:
+                room["comfort_lower_c"], room["comfort_upper_c"] = round(lo, 1), round(hi, 1)
+        return data
     if action == "condensation_margin":
         room = next((r for r in data["rooms"] if r["id"] == p["id"]), None)
         value = p["value"]
@@ -195,6 +207,9 @@ def apply_action(hass, topology, action, p):
         value = p["value"]
         if item is None or type(value) not in (float,int) or not isfinite(value) or not lo <= value <= hi:
             raise TopologyError("invalid_number")
+        if action == "comfort_tolerance":
+            item.pop("comfort_lower_c", None)
+            item.pop("comfort_upper_c", None)
         default = .3 if action == "comfort_tolerance" else 0
         if value == default:
             item.pop(key, None)
@@ -217,12 +232,19 @@ def apply_action(hass, topology, action, p):
         if p["collection"] not in ("floors", "zones", "sources", "manifolds"):
             raise TopologyError("invalid_reference")
         return edit_item(data, p["collection"], p["id"], p["name"])
-    if action == "bind":
+    if action in ("bind", "replace_sensor"):
         entity = temperature_entities(hass).get(p["entity_id"])
         if not entity or not p["entity_id"].startswith(("sensor.", "climate.")):
             raise TopologyError("invalid_entity")
         if any(b["entity_id"] == p["entity_id"] for b in data.get("telemetry", [])):
             raise TopologyError("duplicate_entity")
+        if action == "replace_sensor":
+            binding=next((b for b in data["bindings"] if b["id"]==p["id"]),None)
+            if binding is None:
+                raise TopologyError("invalid_reference")
+            if binding["entity_id"]==p["entity_id"]:
+                return data
+            return edit_item(data,"bindings",binding["id"],entity["name"][:120],entity_id=p["entity_id"])
         return add_item(data, "bindings", entity["name"][:120], room_id=p["room_id"],
                         entity_id=p["entity_id"])[0]
     if action == "outdoor":
