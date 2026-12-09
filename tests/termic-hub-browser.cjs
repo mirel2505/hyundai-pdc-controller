@@ -134,7 +134,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await flow.getByText("Reglat fizic",{exact:true}).count(),2);
     await flow.getByRole("button",{name:"Anulează",exact:true}).click();
     await child.locator('button[data-page="energy"]').click();
-    const meter=child.locator("details").filter({has:child.locator("summary").filter({hasText:/^Hyundai$/})}).first();
+    const meter=child.locator("summary").filter({hasText:/^Hyundai$/}).first().locator("..");
     await meter.locator("summary").click();
     await meter.getByLabel("Perioadă consum").selectOption("monthly");
     await meter.getByText("2026-02-01 · 12.00 kWh",{exact:true}).waitFor();
