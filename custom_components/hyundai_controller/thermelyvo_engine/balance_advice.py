@@ -10,6 +10,7 @@ from .calculations import balancing_capability
 from .adjustment_effect import latest_effect, apply_effect_guard
 from .adjustment_memory import effect_token, enrich_effect, learning_summary
 from .curve_gate import gate, coupled_zones, floor_compatible
+from .temperature import comfort_bounds, error_within
 from .weather_history import daily_observations
 from .flow_observations import intervention_events
 from .thermal_balance import analyze_zone
@@ -201,7 +202,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 direction = "decrease"
             elif all(r < -TOLERANCE - 1e-9 for r in residuals):
                 direction = "increase"
-            elif all(abs(e) <= TOLERANCE + 1e-9 for e in errors):
+            elif all(error_within(e,comfort_bounds(next(r for r in rooms if r["id"]==rid))) for e in errors):
                 direction = "hold"
             else:
                 direction = "observe"
@@ -220,7 +221,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 if not persistent:
                     room["direction"] = "observe"
                     room["persistence_guard"] = True
-            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or abs(b["errors"][rid]) > TOLERANCE + 1e-9 for b in evidence):
+            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or not error_within(b["errors"][rid],comfort_bounds(next(r for r in rooms if r["id"]==rid))) for b in evidence):
                 room["direction"] = "observe"
                 room["persistence_guard"] = True
         effect = latest_effect(topology, series, now, journal, since, zid, row["rooms"])
