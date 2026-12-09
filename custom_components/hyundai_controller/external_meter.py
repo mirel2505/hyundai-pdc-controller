@@ -17,6 +17,8 @@ def configure(hass, topology, sid, entity):
     previous=source.get("hub_external_meter",{})
     if entity is None:
         if not previous:return t
+        internal=previous.get("internal_entity")
+        if internal and meter_counts(t)[internal]-(current==internal)>0:raise ValueError("shared_meter")
         t=set_binding(t,"sources",sid,"electrical_energy",previous.get("internal_entity"))
         source=next(s for s in t["sources"] if s["id"]==sid)
         source.pop("hub_external_meter",None)
@@ -25,7 +27,9 @@ def configure(hass, topology, sid, entity):
     state=hass.states.get(entity)
     if state is None or state.attributes.get("state_class") not in ("total","total_increasing") or state.attributes.get("unit_of_measurement") not in ("Wh","kWh","MWh"):
         raise ValueError("invalid_meter")
-    if entity==previous.get("entity_id") and current==entity:return t
+    if entity==previous.get("entity_id") and current==entity:
+        source["energy_boundary_confirmed"]=True
+        return t
     if meter_counts(t)[entity]-(current==entity)>0:raise ValueError("shared_meter")
     # Keep one selected meter; do not silently fall back during outages.
     t=set_binding(t,"sources",sid,"electrical_energy",entity)
