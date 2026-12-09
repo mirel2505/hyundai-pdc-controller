@@ -63,6 +63,22 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     const root=page.locator("hyundai-pdc-panel-v0601");
     assert.equal(await root.locator("h1").textContent(),"Termic Hub");
     assert.equal(await root.locator("#dial-value").textContent(),"34 °C");
+    assert.equal(await root.locator("#dial-power").textContent(),"— W");
+    await page.evaluate(()=>{
+      const el=document.querySelector("hyundai-pdc-panel-v0601");
+      el.sourceInventory={sources:[{id:"p",hub_source:{prefix:"synthetic"}}],bindings:[{group:"sources",owner_id:"p",role:"electrical_power",entity_id:"sensor.test_input"}]};
+      el._hass.states["sensor.test_input"]={state:"1.26",attributes:{unit_of_measurement:"kW"},last_reported:new Date().toISOString()};
+      el.refresh();
+    });
+    assert.equal(await root.locator("#dial-power").textContent(),"1260 W");
+    await page.evaluate(()=>{
+      const el=document.querySelector("hyundai-pdc-panel-v0601");
+      const states=el._hass.states;states["sensor.test_input"].state="1180";states["sensor.test_input"].attributes.unit_of_measurement="W";
+      el.hass={...el._hass,states:{...states}};
+    });
+    assert.equal(await root.locator("#dial-power").textContent(),"1180 W");
+    await page.evaluate(()=>{const el=document.querySelector("hyundai-pdc-panel-v0601");el._hass.states["sensor.test_input"].state="unavailable";el.refresh();el.sourceInventory=null;el.refresh();});
+    assert.equal(await root.locator("#dial-power").textContent(),"— W");
     assert.equal(await root.locator("#freq").textContent(),"35 Hz / 40 Hz");
     assert.equal(await root.locator("#boiler-goal").textContent(),"45 °C");
     assert.equal(await root.locator(".console .dial").first().getAttribute("aria-disabled"),"true");

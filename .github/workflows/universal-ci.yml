@@ -156,6 +156,7 @@ jobs:
           - Date meteo preluate prin integrarea Meteo România, cu localitate aleasă explicit în Home Assistant.
           - Elimină notificarea permanentă privind referințele termice comune din pagina principală.
           - Configurarea debitelor începe cu măsurarea, afișează timpul și activează salvarea numai după completarea condițiilor.
+          - Afișează puterea electrică instantanee în W în cadranul PDC, pe baza senzorului asociat.
           - Păstrează circuitele fizice, configurația și istoricul. Actualizează din Marketplace și repornește Home Assistant.
           EOF
           gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.11" --notes-file release-notes.md --latest

@@ -169,3 +169,21 @@ test("a device editor saves with its original revision, not the last fetched inv
   assert.equal(requests[0].revision,"old");assert.equal(panel.sourceInventory.revision,"new");
   assert.match(note.textContent,/configuration_changed/);
 });
+
+test("primary dial reads only mapped fresh electrical input power, in W",()=>{
+  const panel=Object.create(HyundaiPanel.prototype),now=Date.now();
+  panel._panel={config:{prefix:"unit"}};
+  panel.sourceInventory={sources:[{id:"p",hub_source:{prefix:"unit"}},{id:"other",hub_source:{prefix:"other"}}],bindings:[
+    {group:"sources",owner_id:"p",role:"electrical_power",entity_id:"sensor.input"},
+    {group:"sources",owner_id:"p",role:"thermal_power",entity_id:"sensor.output"},
+    {group:"sources",owner_id:"other",role:"electrical_power",entity_id:"sensor.other"}]};
+  const input={state:"1.234",attributes:{unit_of_measurement:"kW"},last_reported:new Date(now).toISOString()};
+  panel._hass={states:{"sensor.input":input,"sensor.output":{state:"6000",attributes:{unit_of_measurement:"W"}}}};
+  assert.equal(panel.primaryElectricalPower(now),1234);
+  input.state="0";assert.equal(panel.primaryElectricalPower(now),0);
+  input.state="unavailable";assert.equal(panel.primaryElectricalPower(now),null);
+  input.state="1000";input.attributes.unit_of_measurement="kWh";assert.equal(panel.primaryElectricalPower(now),null);
+  input.attributes.unit_of_measurement="W";assert.equal(panel.primaryElectricalPower(now+180001),null);
+  assert.equal(panel.primaryElectricalPower(now),1000);
+  panel.sourceInventory.bindings.shift();assert.equal(panel.primaryElectricalPower(now),null);
+});

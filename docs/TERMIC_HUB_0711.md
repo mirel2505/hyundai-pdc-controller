@@ -4,3 +4,5 @@
 - Common-temperature reference notification only in Expert Analysis; setup keeps shared sensor markers. Genuine incompatible configuration warning remains. Do not merge physical rooms or loops.
 - Flow capture: source and start controls before entries, live countdown, prevent entry before sensor window opens, explicit restart confirmation before clearing readings, enable save only after 20s and all required readings, no initial adjustment checkboxes. Backend measurement and stability validation unchanged. Date/phase spacing fixed.
 - CI candidate and core required; validated exact-tree publication through release branch only. No live HA changes. Real installation and testing not yet confirmed.
+
+- PDC primary dial: display live mapped electrical input power immediately beneath weather/manual mode, rounded to integer watts. Uses only that source's electrical_power mapping (W/kW), no thermal output or cumulative energy substitution; unavailable/stale values display — W. Refresh on HA state updates and inventory load. Node and mobile regression tests included.
