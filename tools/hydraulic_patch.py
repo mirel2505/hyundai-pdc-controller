@@ -92,7 +92,21 @@ def ws_measurement_start(hass,connection,msg):
     edit("flow_observations.py",[
         ('        if row.get("phase")!="observation" or not old:', '        if row.get("phase")!="observation" or not old or row.get("context",{}).get("source_flow",{}).get("unchanged_valves") is True:')
     ])
+    edit("balance_advice.py",[
+        ('from .curve_gate import gate, coupled_zones, floor_compatible','from .curve_gate import gate, coupled_zones, floor_compatible\nfrom .hydraulic_workflow import missing_references'),
+        ('        gate_status, sign, group_rooms, _ = gate(topology, series, journal, zid, now, since)',
+         '''        missing=missing_references(topology,group,journal)
+        if missing:
+            row.update(status="initial_flow_reference_required",curve_gate="initial_flow_reference_required",missing_manifolds=missing)
+            continue
+        gate_status, sign, group_rooms, _ = gate(topology, series, journal, zid, now, since)''')
+    ])
     edit("curve_gate.py",[
+        ('from .flow_observations import intervention_events','from .flow_observations import intervention_events\nfrom .hydraulic_workflow import missing_references'),
+        ('    rooms, last = group_inputs(topology, zone_id, journal)',
+         '''    if missing_references(topology,coupled_zones(topology,zone_id),journal):
+        return "initial_flow_reference_required", None, None, None
+    rooms, last = group_inputs(topology, zone_id, journal)'''),
         ('            if any(abs(v-common)>TOLERANCE+EPS for v in e):','            if max(e)-min(e)>.5+EPS or any(abs(v-common)>TOLERANCE+EPS for v in e):')
     ])
     # Do not make previously incomplete/manual references prove stability.
@@ -145,6 +159,27 @@ def ws_measurement_start(hass,connection,msg):
         ('        request.source_flow_entity_id=draft.sourceEntity;','        if(!draft.measurement){message.textContent=this.t("Începe întâi măsurarea.","Start the measurement first.");return;}\n        request.source_flow_entity_id=draft.sourceEntity;request.measurement_token=draft.measurement.token;'),
         ('      }else if(draft.source!=="")request.source_total_m3h=Number(draft.source);','      }else if(draft.source!=="")request.source_total_m3h=Number(draft.source);'),
         ('    box.append(form);\n    const recent=', '    if(draft.editing)box.append(form);\n    const recent='),
+        ('      if(a.status!=="review_conditions"){',
+         '''      if(a.status==="initial_flow_reference_required"){
+        zone.append(this.node("p",this.t("Etapa 1 · Configurează debitele inițiale ale tuturor distribuitoarelor înainte de echilibrare.","Stage 1 · Configure all initial manifold flows before balancing.")));
+        for(const mid of a.missing_manifolds||[]){
+          const m=entry.topology.manifolds.find(x=>x.id===mid);
+          if(!m)continue;
+          this.setupButton(zone,this.t("Configurează: ","Configure: ")+m.name,()=>{
+            if(this.busy||this.journalSaving||!this.confirmDiscard())return;
+            this.dashboardPage="flows";this.render();
+            this.shadowRoot.querySelector('[data-hub-manifold="'+mid+'"]')?.scrollIntoView({block:"start"});
+          });
+        }
+        box.append(zone);continue;
+      }
+      const stage=a.curve_gate==="eligible"&&!a.supply_pending_adjustment?this.t("Etapa 3 · Corectarea temperaturii de tur","Stage 3 · Supply correction"):
+        a.curve_gate==="near_targets"?this.t("Etapa 4 · Menținerea confortului","Stage 4 · Maintain comfort"):
+        a.balance_hours===24?this.t("Echilibru validat · verifică intervenția precedentă","Balance validated · review previous adjustment"):
+        this.t("Etapa 2 · Echilibrare termică / colectare date","Stage 2 · Thermal balancing / data collection");
+      zone.append(this.node("strong",stage));
+      if(a.balance_hours===24)zone.append(this.node("small",this.t("Echilibru relativ validat pe 24 h; abaterile față de ținta fiecărei camere sunt evaluate separat.","Relative balance validated over 24 h; deviations from each room target are evaluated separately."),"muted"));
+      if(a.status!=="review_conditions"){'''),
         ('          line.append(text);zone.append(line);',
          '''          if(["increase","decrease"].includes(r.direction)){
             const mids=[...new Set(r.circuits.map(c=>c.manifold_id))];
