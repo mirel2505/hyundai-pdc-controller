@@ -7,6 +7,7 @@ from datetime import datetime
 from statistics import mean
 
 from .curve_gate import coupled_zones
+from .shared_thermal_groups import project, shared_members, unresolved_conflicts
 from .flow_observations import intervention_events
 from .journal import compare_snapshots
 from .hybrid_evidence import window_source
@@ -53,6 +54,7 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
 
     if not valid(now) or not valid(since) or not rooms:
         return result("unavailable")
+    topology,series,groups=project(topology,series)
     zones = coupled_zones(topology, zone_id)
     mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
     relevant = [(row, _stamp(row)) for row in journal
@@ -79,10 +81,14 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
     cid = adjusted[0]
     circuits = [c for c in topology["circuits"] if c["manifold_id"] == after["manifold_id"]]
     circuit = next((c for c in circuits if c["id"] == cid), None)
-    if not circuit or circuit.get("room_id") not in rooms:
+    if not circuit:
         return result("configuration_changed", **context)
-    rid = circuit["room_id"]
+    rid = circuit.get("room_id")
     context.update(room_id=rid, circuit_id=cid)
+    if rid in shared_members(groups):
+        return result("shared_reference_adjustment", **context)
+    if rid not in rooms:
+        return result("configuration_changed", **context)
     refs = [(row, stamp) for row, stamp in relevant
             if row.get("id") == after.get("previous_id") and row.get("id")]
     if len(refs) != 1:
@@ -133,7 +139,11 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
             or len(targets) < 2 or not all(valid(v) for v in targets.values())):
         return result("configuration_changed", **info)
     from .topology import temperature_conflicts
-    if set(targets) & temperature_conflicts(topology):
+    if set(targets) & unresolved_conflicts(topology,groups):
+        return result("configuration_changed", **info)
+    aliases=shared_members(groups)-set(groups)
+    targets={i:v for i,v in targets.items() if i not in aliases}
+    if len(targets)<2 or rid not in targets:
         return result("configuration_changed", **info)
     if quality_flags(series, targets, pre_start, pre_end) or quality_flags(series, targets, post_start, post_end):
         return result("sensor_quality_review", **info)

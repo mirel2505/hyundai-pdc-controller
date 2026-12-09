@@ -5,7 +5,7 @@ from math import isfinite
 FUEL_KINDS = ("natural_gas", "lpg", "pellets", "wood", "district_heat", "other")
 UNITS = ("kWh", "MWh", "Gcal", "m3", "L", "kg", "t", "cylinder", "bag")
 BASES = ("HHV", "LHV", "delivered_heat")
-STRATEGIES = ("unknown", "alternate", "parallel", "cascade", "manual")
+STRATEGIES = ("unknown", "single", "alternate", "parallel", "cascade", "manual")
 FIXED = {"kWh": 1.0, "MWh": 1000.0}
 UNIT_ALIASES = {"m³": "m3", "m3": "m3", "l": "L", "L": "L", "kWh": "kWh", "MWh": "MWh",
                 "Gcal": "Gcal", "kg": "kg", "t": "t", "cylinder": "cylinder", "bag": "bag"}
