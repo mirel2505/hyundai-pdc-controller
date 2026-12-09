@@ -82,9 +82,7 @@ class SourceOptions(config_entries.OptionsFlowWithReload):
     """Edit one source per flow, preserving other options."""
 
     async def async_step_init(self, user_input=None):
-        steps = ["pump", "meter", "temperature", "learning", "thermal_power"] if self.config_entry.data.get("prefix") else ["temperature"]
-        if self.config_entry.options.get("temperatures"):
-            steps.extend(["rename", "remove", "room_thermal", "thermal_revision"])
+        steps = ["meter", "learning", "thermal_power"] if self.config_entry.data.get("prefix") else []
         if self.config_entry.options.get("thermelyvo_embedded") and hasattr(self, "async_step_thermelyvo_native"):
             steps.append("thermelyvo_native")
         return self.async_show_menu(step_id="init", menu_options=steps)
