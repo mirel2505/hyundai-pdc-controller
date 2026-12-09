@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, release/termic-hub-0.7.1]
+    branches: [development/termic-hub-universal, release/termic-hub-0.7.2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
 
   publish-marketplace:
     # Explicit release branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/release/termic-hub-0.7.1' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/termic-hub-0.7.2' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
@@ -90,27 +90,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.1
+          tag=v0.7.2
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.1.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.2.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.1"
+              assert m["version"]=="0.7.2"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — 0.7.1
-          Actualizare normală prin Home Assistant Marketplace, numai după succesul Candidate și Core.
-          - Limite de confort globale și individuale asimetrice, −3…0°C / 0…+3°C, pas 0,1°C; separator zecimal punct sau virgulă. Ținta rămâne obiectivul, limitele sunt abateri acceptabile.
-          - Persistență, revizii optimiste, protejarea asocierilor și restaurare validată a limitelor. Configurațiile vechi simetrice rămân compatibile.
-          - Răcire predictivă cu screening condens și modele electrice directe/surse simultane; limite aplicate în rapoarte și screening predictiv, fără relaxarea protecțiilor hidraulice. Calibrare continuă locală, recomandări numai din date eligibile.
-          - Sincronizare la revenirea între taburi, protecție pentru formulare vechi, localizare legacy RO/EN, corecția jurnalului mobil și resurse versionate.
-          - Termoreglare rulează prin motorul intern; instalările noi nu necesită integrarea ThermelYVO separată.
+          ## Termic Hub Universal — 0.7.2
+          - Catalog independent de Termoreglare, disponibil înainte de configurarea camerelor. Preluare controlată a echipamentelor legacy existente, adăugare, editare și eliminare cu confirmare.
+          - Termoreglarea asociază surse existente din catalog, cu sursă principală și auxiliare, funcționare unică, alternativă, simultană sau cascadă. Dezasocierea păstrează echipamentele în catalog.
+          - Temperatura interioară provine din camerele Termoreglare, fără configurare duplicată; media ponderată cu suprafața dacă toate camerele au suprafață validă, altfel media simplă a camerelor cu citiri valide.
+          - Configurator nativ pentru curba 9 a echipamentelor Midea compatibile: două puncte, grafic orientativ, verificarea limitelor și confirmarea citirii după scriere. Punctele se modifică numai când curba 9 nu este activă; selectarea ei rămâne separată.
+          - Ștergerea configurației nu comandă oprirea echipamentelor și nu șterge istoricul. Configurația este păstrată la reîncărcare.
           ### Actualizare Marketplace
-          Fă backup complet HA. Actualizează prin Settings > Updates și repornește HA. Verifică sursele, camerele, senzorii și setările după instalare. Nu este necesară migrarea istoricului vechi dacă ai ales o configurație nouă. Nu se pretinde calibrare finală pe fiecare instalație fizică; nu sunt executate comenzi automate de algoritm.
+          Backup HA înainte de instalare. Actualizează integrarea și repornește HA. Verifică sursele, asocierile și camerele pe instalația reală. Testarea CI folosește entități simulate; nu sunt executate comenzi asupra instalației utilizatorului.
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.1" --notes-file release-notes.md --latest
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Termic Hub Universal 0.7.2" --notes-file release-notes.md --latest
