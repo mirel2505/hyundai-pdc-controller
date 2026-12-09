@@ -32,6 +32,8 @@ def set_source_settings(topology, source_id, *, fluid_type='unknown', density_kg
         raise ValueError('invalid_tariff')
     if type(power_boundary_confirmed) is not bool or type(energy_boundary_confirmed) is not bool:
         raise ValueError('invalid_boundary')
+    if tariff is not None:
+        source.pop("hub_tariff", None)
     if not power_boundary_confirmed:
         source.pop('defrost_signed_power_entity', None)
     source.update(fluid_type=fluid_type, density_kg_m3=density_kg_m3, cp_j_kgk=cp_j_kgk,

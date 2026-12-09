@@ -12,6 +12,7 @@ from .telemetry_reader import read_telemetry
 from .live_diagnostics import live_diagnostics
 from .adaptive_evidence import NUMERIC_ROLES
 from .advanced_context import read_context, forecast_points
+from .. import climate_context
 
 class IntelligenceMonitor:
     def __init__(self,hass,entry):
@@ -29,6 +30,7 @@ class IntelligenceMonitor:
         self.closed=False
         self.forecast_hour=None
         self.forecast_cache=None
+        self.hub_climate_cache=None
 
     async def async_load(self):
         stored=await self.store.async_load()
@@ -154,6 +156,11 @@ class IntelligenceMonitor:
         if self.forecast_hour!=(hour,epoch):
             self.forecast_hour=(hour,epoch)
             self.forecast_cache=None
+            self.hub_climate_cache=await climate_context.fetch(self.hass,topology)
+            if not eid and self.hub_climate_cache and self.hub_climate_cache.get("status")=="modeled":
+                forecast=self.hub_climate_cache["forecast"]
+                if forecast["issued_at"]<hour+HOUR and forecast["points"]:
+                    self.forecast_cache=forecast
             if eid and self.hass.services.has_service("weather","get_forecasts"):
                 state=self.hass.states.get(eid)
                 if state is not None:
@@ -167,6 +174,8 @@ class IntelligenceMonitor:
                     except Exception:
                         # Unsupported or unavailable forecast must not stop monitoring.
                         self.forecast_cache=None
+        if self.hub_climate_cache is not None:
+            self.pending[str(int(stamp)//SLOT*SLOT)]["hub_climate"]=self.hub_climate_cache
         if self.forecast_cache is not None:
             self.pending[str(int(stamp)//SLOT*SLOT)]["weather_forecast"]=self.forecast_cache
         try:

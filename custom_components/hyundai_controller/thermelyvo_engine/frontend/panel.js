@@ -110,11 +110,28 @@ class IrpatEfficiencyPanel extends HTMLElement {
 
   journalForm(entry, manifold, circuits) {
     const key = entry.entry_id+":"+manifold.id;
-    const draft = this.journalDrafts.get(key)||{flows:{},phase:"observation",previous_id:"",total:"",source:"",note:"",open:false,message:""};
+    const ids=new Set(circuits.map(c=>c.id)),validRef=r=>r&&ids.size&&Object.keys(r.flows_lmin||{}).length===ids.size&&[...ids].every(id=>Number.isFinite(r.flows_lmin[id]));
+    const ref=entry.hub_hydraulic?.[manifold.id]?.reference||(!entry.hub_hydraulic?(entry.journal||[]).filter(r=>r.manifold_id===manifold.id&&validRef(r)).at(-1):null);
+    const draft = this.journalDrafts.get(key)||{flows:{},phase:ref?"observation":"before",previous_id:"",total:"",source:"",note:"",open:!ref,message:"",editing:!ref};
+    if(!ref){draft.phase="before";draft.editing=true;}
     this.journalDrafts.set(key,draft);
     const box=this.node("details",undefined,"journal");
-    box.open=draft.open;
-    box.append(this.node("summary",this.t("Înregistrează debitele manual","Record manual flow readings")));
+    box.dataset.hubManifold=manifold.id;box.open=draft.open;
+    box.append(this.node("summary",ref?this.t("Debite și intervenții","Flows and adjustments"):this.t("Configurează debitele inițiale","Configure initial flows")));
+    if(ref){
+      box.open=draft.open;
+      const measured=this.node("p",this.t("Referință salvată: ","Saved reference: ")+new Date(ref.timestamp).toLocaleString());
+      box.append(measured);
+      const model=entry.hub_hydraulic?.[manifold.id]?.model;
+      const source=entry.hub_hydraulic?.[manifold.id]?.source_live_m3h;
+      if(Number.isFinite(source))box.append(this.node("p",this.t("Debit sursă acum: ","Current source flow: ")+source.toFixed(3)+" m³/h"));
+      if(model?.status==="observational_interpolation"){
+        box.append(this.node("p",this.t("Estimare din măsurători la debite diferite, nu citire live.","Estimate from measurements at different flows, not a live reading."),"muted"));
+        for(const c of circuits)if(Number.isFinite(model.estimated_lmin[c.id]))box.append(this.node("small",c.position+". "+c.name+" · "+model.estimated_lmin[c.id].toFixed(2)+" l/min"));
+      }else box.append(this.node("small",this.t("Estimare individuală indisponibilă până la calibrare comparabilă.","Individual estimate unavailable until comparable calibration."),"muted"));
+      const choose=(phase,label)=>{const b=this.node("button",label);b.type="button";b.onclick=()=>{draft.phase=phase;draft.editing=true;draft.open=true;draft.flows={};draft.adjusted={};draft.previous_id=phase==="adjustment"?ref.id:"";draft.measurement=null;this.render();};box.append(b);};
+      if(!draft.editing){choose("adjustment",this.t("Modifică manual debitele / înregistrează reglajele","Edit flows manually / log adjustments"));choose("observation",this.t("Măsurare de calibrare fără reglaj","Calibration reading without adjustment"));}
+    }
     box.addEventListener("toggle",()=>{if(box.isConnected) draft.open=box.open;});
     const records=(entry.journal||[]).filter(r=>r.manifold_id===manifold.id).reverse();
     const review=entry.balance_advice?.[manifold.zone_id];
@@ -151,7 +168,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const phaseLabel=this.node("label",this.t("Tip înregistrare","Observation type"));
     phaseLabel.append(phase);
     const form=this.node("form");
-    form.append(phaseLabel,previousLabel,adjustmentHint);
+    form.append(adjustmentHint);
+    if(ref&&draft.editing){const cancel=this.node("button",this.t("Anulează","Cancel"));cancel.type="button";cancel.onclick=()=>{this.journalDrafts.delete(key);this.render();};form.append(cancel);}
     const fields=this.node("div",undefined,"flow-fields");
     const numeric=(caption,value,update)=>{
       const label=this.node("label",caption);
@@ -177,13 +195,14 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const check=this.node("input");check.type="checkbox";check.checked=!!draft.adjusted[circuit.id];flag.prepend(check);
       check.addEventListener("change",()=>{draft.adjusted[circuit.id]=check.checked;});
       flag.hidden=!adjusting();adjustmentChecks.push(flag);
+      if(ref)item.append(this.node("small",this.t("Ultima citire: ","Last reading: ")+(ref.flows_lmin[circuit.id]?.toFixed(2)??"—")+" l/min"));
       item.append(numeric(caption,draft.flows[circuit.id],v=>{draft.flows[circuit.id]=v;updateTotal();}),flag);fields.append(item);
     }
     updateTotal();form.append(fields,totalLabel);
     const methodLabel=this.node("label",this.t("Debit sursă termică — metodă","Heat source flow — method"));
     const method=this.node("select");
     method.append(new Option(this.t("Introducere manuală","Manual entry"),"manual"),new Option(this.t("Senzor Home Assistant","Home Assistant sensor"),"sensor"));
-    method.value=draft.sourceMethod||"manual";methodLabel.append(method);form.append(methodLabel);
+    method.value=draft.sourceMethod||"sensor";methodLabel.append(method);form.append(methodLabel);
     const manual=numeric(this.t("Debit sursă termică (m³/h)","Heat source flow (m³/h)"),draft.source,v=>{draft.source=v;});
     const sensorLabel=this.node("label",this.t("Entitate debit sursă","Source flow entity"));
     const select=this.node("select");select.append(new Option(this.t("Alege entitatea…","Choose entity…"),""));
@@ -193,7 +212,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     for(const [id,s] of candidates.sort((a,b)=>Number(linkedIds.has(b[0]))-Number(linkedIds.has(a[0]))||a[0].localeCompare(b[0])))
       select.append(new Option((linkedIds.has(id)?"★ ":"")+(s.attributes?.friendly_name||id)+" ("+id+")",id));
     if(draft.sourceEntity&&!candidates.some(([id])=>id===draft.sourceEntity))select.append(new Option(draft.sourceEntity,draft.sourceEntity));
-    select.value=draft.sourceEntity||(linkedIds.size===1&&candidates.some(([id])=>linkedIds.has(id))?[...linkedIds][0]:"");
+    select.value=draft.sourceEntity||ref?.context?.source_flow?.entity_id||(linkedIds.size===1&&candidates.some(([id])=>linkedIds.has(id))?[...linkedIds][0]:"");
     const preview=this.node("small",undefined,"muted");
     sensorLabel.append(select,preview);
     const updateSource=()=>{
@@ -202,23 +221,29 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const value=this.journalFlowValue(this._hass?.states?.[select.value]);
       preview.textContent=(value==null?this.t("Citire indisponibilă","Reading unavailable"):value.toFixed(3)+" m³/h")+" · "+this.t("Citirea este verificată și preluată la salvare.","Reading is validated and captured on save.");
     };
-    method.addEventListener("change",updateSource);select.addEventListener("change",updateSource);
-    updateSource();form.append(manual,sensorLabel);
+    const start=this.node("button",this.t("Începe măsurarea debitmetrelor","Start flow measurement"));start.type="button";
+    const measurementStatus=this.node("p","","muted");
+    const showWindow=()=>{start.hidden=method.value!=="sensor";measurementStatus.textContent=draft.measurement?this.t("Fereastră pornită. Citește toate debitmetrele fără să le reglezi, apoi salvează după minimum 20 secunde.","Window started. Read all meters without adjusting them, then save after at least 20 seconds."):this.t("Pornește măsurarea înainte să citești debitmetrele.","Start the measurement before reading the flow meters.");};
+    start.onclick=async()=>{if(!select.value)return;start.disabled=true;try{draft.measurement=await this._hass.callWS({type:"hyundai_controller_thermelyvo/measurement_start",entry_id:entry.entry_id,manifold_id:manifold.id,entity_id:select.value});draft.flows={};for(const input of fields.querySelectorAll("input[type=number]"))input.value="";updateTotal();showWindow();}catch(e){draft.measurement=null;measurementStatus.textContent=e.message||"—";}finally{start.disabled=false;}};
+    method.addEventListener("change",()=>{draft.measurement=null;updateSource();showWindow();});select.addEventListener("change",()=>{draft.measurement=null;updateSource();showWindow();});
+    updateSource();showWindow();form.append(manual,sensorLabel,start,measurementStatus);
     const noteLabel=this.node("label",this.t("Observații","Notes"));
     const note=this.node("textarea");note.maxLength=2000;note.value=draft.note;
     note.addEventListener("input",()=>{draft.note=note.value;});noteLabel.append(note);form.append(noteLabel);
-    form.append(this.node("p",this.t("Lasă necompletate măsurătorile necunoscute. Introdu doar valori citite fizic. Nu se comandă debitmetrele.","Leave unknown readings blank. Enter physical observations only. Flow meters are not controlled."),"muted"));
-    const save=this.node("button",this.t("Salvează observația","Save observation"));save.type="submit";save.disabled=this.journalSaving||!circuits.length;
+    form.append(this.node("p",this.t("Completează toate citirile fizice. După reglaj, recitește și circuitele neatinse. Integrarea nu comandă debitmetrele.","Complete all physical readings. After adjustment, reread untouched loops too. The integration does not control flow meters."),"muted"));
+    const unchanged=this.node("input");unchanged.type="checkbox";
+    if(ref&&draft.phase==="observation"){unchanged.required=true;const label=this.node("label",this.t("Confirm că nu am modificat fizic niciun debitmetru și regimul hidraulic este comparabil.","I confirm no physical valve adjustment and comparable hydraulic conditions."));label.prepend(unchanged);form.append(label);}
+    const save=this.node("button",ref?this.t("Salvează noile citiri","Save new readings"):this.t("Salvează referința inițială","Save initial reference"));save.type="submit";save.disabled=this.journalSaving||!circuits.length;
     const message=this.node("p",draft.message,"muted");message.setAttribute("role","status");
     form.append(save,message);
     form.addEventListener("submit",async event=>{
       event.preventDefault();
       if(this.journalSaving||!this._hass) return;
       const readings=Object.fromEntries(circuits.filter(c=>draft.flows[c.id]!==undefined&&draft.flows[c.id]!=="").map(c=>[c.id,Number(draft.flows[c.id])]));
-      if(!Object.keys(readings).length|| (adjusting()&&!draft.previous_id)){
-        message.textContent=this.t("Introdu cel puțin un debit și alege referința pentru reglajul ulterior.","Enter at least one reading and select a reference for an after observation.");return;
+      if(Object.keys(readings).length!==circuits.length|| (adjusting()&&!draft.previous_id)){
+        message.textContent=this.t("Introdu toate debitele circuitelor.","Enter every circuit flow reading.");return;
       }
-      const request={type:"hyundai_controller_thermelyvo/journal_append",entry_id:entry.entry_id,manifold_id:manifold.id,readings,phase:draft.phase,note:draft.note};
+      const request={type:"hyundai_controller_thermelyvo/journal_append",entry_id:entry.entry_id,manifold_id:manifold.id,readings,phase:draft.phase,note:draft.note,hub_workflow:true,unchanged_valves:unchanged.checked};
       if(adjusting()){
         request.previous_id=draft.previous_id;
         request.adjusted_circuit_ids=circuits.filter(c=>draft.adjusted[c.id]).map(c=>c.id);
@@ -228,7 +253,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
       // The server calculates the manifold total only from complete readings.
       if(draft.sourceMethod==="sensor"){
         if(!draft.sourceEntity){message.textContent=this.t("Alege senzorul de debit.","Choose a flow sensor.");return;}
-        request.source_flow_entity_id=draft.sourceEntity;
+        if(!draft.measurement){message.textContent=this.t("Începe întâi măsurarea.","Start the measurement first.");return;}
+        request.source_flow_entity_id=draft.sourceEntity;request.measurement_token=draft.measurement.token;
       }else if(draft.source!=="")request.source_total_m3h=Number(draft.source);
       this.journalSaving=true;save.disabled=true;
       try{
@@ -243,7 +269,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       }finally{this.journalSaving=false;save.disabled=false;}
       await this.refresh();
     });
-    box.append(form);
+    if(draft.editing)box.append(form);
     const recent=this.node("div",undefined,"journal-recent");
     recent.append(this.node("h4",this.t("Ultimele observații","Recent observations")));
     for(const record of records.slice(0,5)){
@@ -1342,6 +1368,36 @@ class IrpatEfficiencyPanel extends HTMLElement {
     finally {this.setupBusy=false;await this.refresh();}
   }
 
+  roomComfortBounds(room) {
+    const lo=room.comfort_lower_c,hi=room.comfort_upper_c;
+    if(Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=-3&&lo<=0&&hi>=0&&hi<=3)return [lo,hi];
+    const old=room.comfort_tolerance_c??.3;return [-old,old];
+  }
+  comfortNumber(value,min,max) {
+    const raw=String(value).trim().replace(",",".");
+    if(!/^[+-]?(?:\d+(?:\.\d)?|\.\d)$/.test(raw))throw Error(this.t("Introdu o valoare cu maximum o zecimală.","Enter a value with at most one decimal."));
+    const n=Number(raw);
+    if(!Number.isFinite(n)||n<min||n>max)throw Error(this.t("Valoare în afara limitelor.","Value outside limits."));
+    return n;
+  }
+  comfortFields(form,lo,hi) {
+    const lower=this.setupField(form,this.t("Abatere inferioară (−3…0 °C)","Lower deviation (−3…0 °C)"),"text",lo);
+    const upper=this.setupField(form,this.t("Abatere superioară (0…+3 °C)","Upper deviation (0…+3 °C)"),"text",hi);
+    for(const input of [lower,upper]){input.inputMode="decimal";input.required=true;}
+    return [lower,upper];
+  }
+  async quickComfort(entry,ids,lower,upper) {
+    if(this.busy||this.setupBusy||this.journalSaving)return;
+    this.setupBusy=true;this.balanceMessage="";
+    try {
+      const lo=this.comfortNumber(lower,-3,0),hi=this.comfortNumber(upper,0,3);
+      const current=entry.revision||(await this._hass.callWS({type:"hyundai_controller_thermelyvo/configuration",entry_id:entry.entry_id})).revision;
+      await this._hass.callWS({type:"hyundai_controller_thermelyvo/configuration_action",entry_id:entry.entry_id,revision:current,action:"comfort_bounds",payload:{room_ids:ids,lower_c:lo,upper_c:hi}});
+      this.balanceMessage=this.t("Limite salvate. Țintele rămân neschimbate.","Limits saved. Targets are unchanged.");
+    } catch(e){this.balanceMessage=this.t("Nu s-a salvat: ","Not saved: ")+String(e?.message||"");}
+    finally{this.setupBusy=false;await this.refresh();}
+  }
+
   balanceHeader(entry) {
     const t=entry.topology, mode=this.displayMode;
     const box=this.node("section",undefined,"balance-hero card");
@@ -1368,7 +1424,17 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const target=this.setupField(f.form,this.t("Temperatură dorită (°C)","Desired temperature (°C)"),"number",same?vals[0]:22);target.min=5;target.max=40;target.step=.1;target.required=true;
       f.form.append(this.node("small",this.t("Schimbă doar țintele analizei, nu termostatele fizice.","Changes analysis targets only, not physical thermostats.")));f.finish();
     }else control.append(this.node("p",this.t("Importă mai întâi camerele.","Import rooms first.")));
-    box.append(control);if(this.balanceMessage)box.append(this.node("p",this.balanceMessage));
+    box.append(control);
+    const limits=this.node("details",undefined,"room-detail");
+    limits.append(this.node("summary",this.t("Setează toleranța pentru toate camerele","Set comfort limits for all rooms")));
+    if(t.rooms.length){
+      const pairs=t.rooms.map(r=>this.roomComfortBounds(r)),same=pairs.every(p=>p[0]===pairs[0][0]&&p[1]===pairs[0][1]);
+      const f=this.setupForm(limits,this.t("Aplică limitele tuturor camerelor","Apply limits to all rooms"),()=>this.quickComfort(entry,t.rooms.map(r=>r.id),lo.value,hi.value));
+      const [lo,hi]=this.comfortFields(f.form,same?pairs[0][0]:"",same?pairs[0][1]:"");
+      f.form.append(this.node("small",this.t("Ținta fiecărei camere rămâne obiectivul. Limitele sunt abateri acceptabile față de țintă (încălzire și răcire).","Each room target remains the objective. Limits are acceptable deviations from target (heating and cooling).")));
+      f.finish();
+    }else limits.append(this.node("p",this.t("Importă mai întâi camerele.","Import rooms first.")));
+    box.append(limits);if(this.balanceMessage)box.append(this.node("p",this.balanceMessage));
     return box;
   }
 
@@ -1407,6 +1473,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       this.adaptiveEvidenceDetails(body,s.adaptive_evidence);
       this.contextEvidenceDetails(body,s.advanced_context);
       this.weatherPredictionDetails(body,s.weather_predictions);
+      this.predictiveComfort(body,data.hub_prediction);
       this.sourceOptimizationDetails(body,s.source_optimization);
       this.dynamicRoomDetails(body,s.dynamic_rooms);
       body.append(this.node("h3",this.t("Evaluarea și învățarea reglajelor","Adjustment evaluation and learning")));
@@ -1417,6 +1484,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       body.append(this.node("h3",this.t("Istoric orar","Hourly history")));
       for(const r of data.reports){
         const d=this.node("details",undefined,"journal-record");
+        if(this.viewMode==="expert"&&r.hub_climate)d.append(this.node("small",this.t("Context climatic modelat · ","Modeled climate context · ")+Object.entries(r.hub_climate.modeled||{}).map(([k,v])=>k+": "+v+" "+(r.hub_climate.units[k]||"")).join(" · "),"muted"));
         d.append(this.node("summary",time(r.start)+" — "+r.sample_count+"/12 "+this.t("eșantioane","samples")));
         if(r.configuration_changed)d.append(this.node("p",this.t("Configurație schimbată în această oră; analiza este parțială.","Configuration changed this hour; analysis is partial.")));
         for(const v of Object.values(r.rooms)){const x=v[this.displayMode];d.append(this.node("p",v.name+" · "+format(x.mean)+" °C · "+x.count+"/12 · "+(x.within==null?"—":x.within)+this.t(" în barem"," within target")));}
@@ -1658,6 +1726,25 @@ class IrpatEfficiencyPanel extends HTMLElement {
         }
       }
       if(a.supply_candidate&&!a.common_direction)zone.append(this.node("p",(a.supply_candidate==="raise"?this.t("Echilibru de 24 h: creșterea turului de analizat.","24 h balance: review raising supply."):this.t("Echilibru de 24 h: reducerea turului de analizat.","24 h balance: review lowering supply."))+(a.supply_pending_adjustment?this.t(" Evaluează mai întâi reglajul hidraulic în curs."," Evaluate the ongoing hydraulic adjustment first."):""),"muted"));
+      if(a.status==="initial_flow_reference_required"){
+        zone.append(this.node("p",this.t("Etapa 1 · Configurează debitele inițiale ale tuturor distribuitoarelor înainte de echilibrare.","Stage 1 · Configure all initial manifold flows before balancing.")));
+        for(const mid of a.missing_manifolds||[]){
+          const m=entry.topology.manifolds.find(x=>x.id===mid);
+          if(!m)continue;
+          this.setupButton(zone,this.t("Configurează: ","Configure: ")+m.name,()=>{
+            if(this.busy||this.journalSaving||!this.confirmDiscard())return;
+            this.dashboardPage="flows";this.render();
+            this.shadowRoot.querySelector('[data-hub-manifold="'+mid+'"]')?.scrollIntoView({block:"start"});
+          });
+        }
+        box.append(zone);continue;
+      }
+      const stage=a.curve_gate==="eligible"&&!a.supply_pending_adjustment?this.t("Etapa 3 · Corectarea temperaturii de tur","Stage 3 · Supply correction"):
+        a.curve_gate==="near_targets"?this.t("Etapa 4 · Menținerea confortului","Stage 4 · Maintain comfort"):
+        a.balance_hours===24?this.t("Echilibru validat · verifică intervenția precedentă","Balance validated · review previous adjustment"):
+        this.t("Etapa 2 · Echilibrare termică / colectare date","Stage 2 · Thermal balancing / data collection");
+      zone.append(this.node("strong",stage));
+      if(a.balance_hours===24)zone.append(this.node("small",this.t("Echilibru relativ validat pe 24 h; abaterile față de ținta fiecărei camere sunt evaluate separat.","Relative balance validated over 24 h; deviations from each room target are evaluated separately."),"muted"));
       if(a.status!=="review_conditions"){
         zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Citiri suspecte: verifică senzorii înainte de reglaje.","Suspect readings: review sensors before adjustments."):labels[a.status]||a.status));
         this.qualityAndAdaptiveDetails(zone,a,names);
@@ -1718,6 +1805,23 @@ class IrpatEfficiencyPanel extends HTMLElement {
             const simple=entry.topology.sources.length>=1 && entry.topology.manifolds.length===1 && entry.topology.zones.length===1;
             if(simple && a.advice_basis!=="adaptive_relative")text.append(this.flowTrialForm(entry,id,rid));
             else text.append(this.node("small",this.t("Propunerea cantitativă nu este disponibilă pentru mai multe zone sau distribuitoare.","Quantitative trials are unavailable for multi-zone or multi-manifold systems."),"muted"));
+          }
+          if(["increase","decrease"].includes(r.direction)){
+            const mids=[...new Set(r.circuits.map(c=>c.manifold_id))];
+            for(const mid of mids){
+              const manifold=entry.topology.manifolds.find(m=>m.id===mid);
+              if(!manifold)continue;
+              const reference=entry.hub_hydraulic?.[mid]?.reference;
+              const button=this.node("button",reference?this.t("Înregistrează reglajele efectuate","Log completed adjustments"):this.t("Configurează debitele inițiale","Configure initial flows"));button.type="button";
+              button.onclick=()=>{
+                if(this.journalSaving||this.busy||!this.confirmDiscard())return;
+                const draftKey=entry.entry_id+":"+mid;
+                this.journalDrafts.set(draftKey,{flows:{},adjusted:{},phase:reference?"adjustment":"before",previous_id:reference?.id||"",source:"",note:"",open:true,message:"",editing:true});
+                this.dashboardPage="flows";this.render();
+                this.shadowRoot.querySelector('[data-hub-manifold="'+mid+'"]')?.scrollIntoView({block:"start"});
+              };
+              text.append(button);
+            }
           }
           line.append(text);zone.append(line);
         }
@@ -2034,16 +2138,39 @@ class IrpatEfficiencyPanel extends HTMLElement {
     parent.append(details);
   }
 
-
-  emitterConfiguration(room) {
+  emitterConfiguration(room,t,d) {
     const box=this.node("details",undefined,"remove-confirm");box.append(this.node("summary",this.t("Terminale termice","Heat emitters")));
     const checks={};const f=this.setupForm(box,this.t("Salvează terminalele","Save emitters"),()=>this.setupAction("advanced_emitters",{id:room.id,emitters:Object.keys(checks).filter(k=>checks[k].checked)}));
     for(const [k,ro,en] of [["floor_water","Pardoseală cu apă","Hydronic floor"],["radiator","Calorifere","Radiators"],["fan_coil","Ventiloconvectoare","Fan coils"],["wall_radiant","Pereți radianți","Radiant walls"],["ceiling_radiant","Tavan radiant","Radiant ceiling"],["floor_electric","Pardoseală electrică","Electric floor"],["other","Alt tip","Other"]]){
       const label=this.node("label",this.t(ro,en));const check=this.node("input");check.type="checkbox";check.checked=(room.hub_emitters||[]).includes(k);label.append(check);f.form.append(label);checks[k]=check;
     }
-    f.form.append(this.node("small",this.t("Pentru terminalele diferite de IPAT, recomandările specifice pardoselii rămân dezactivate; monitorizarea continuă.","For non-floor emitters, floor-specific recommendations are disabled; monitoring continues."),"muted"));
-    f.finish();return box;
+    f.form.append(this.node("small",this.t("Salvează tipurile, apoi configurează zona și datele terminalelor mai jos. Algoritmul IPAT rămâne separat.","Save types, then configure the zone and emitter data below. The floor algorithm stays separate."),"muted"));
+    f.finish();if(!(room.hub_emitters||[]).length)return box;
+    const old=room.hub_terminal||{},profiles={},labels={floor_water:["IPAT apă","Hydronic floor"],radiator:["Calorifer","Radiator"],fan_coil:["Ventiloconvector","Fan coil"],wall_radiant:["Perete radiant","Radiant wall"],ceiling_radiant:["Tavan radiant","Radiant ceiling"],floor_electric:["Pardoseală electrică","Electric floor"],other:["Alt terminal","Other emitter"]};
+    const specs={radiator:[["rated_w","Putere nominală W","Rated output W"],["rated_delta_c","ΔT nominal K","Rated ΔT K"],["exponent","Exponent documentat","Documented exponent"]],fan_coil:[["low_delta_c","ΔT inferior K","Lower ΔT K"],["high_delta_c","ΔT superior K","Upper ΔT K"],["low_w","Putere inferioară W","Lower output W"],["high_w","Putere superioară W","Upper output W"]],wall_radiant:[["area_m2","Suprafață m²","Area m²"],["coefficient_w_m2k","Coeficient W/m²K declarat","Declared coefficient W/m²K"]],ceiling_radiant:[["area_m2","Suprafață m²","Area m²"],["coefficient_w_m2k","Coeficient W/m²K declarat","Declared coefficient W/m²K"]],floor_electric:[["rated_w","Putere nominală W","Rated input W"]]};
+    const sensors={radiator:["supply","return"],fan_coil:["supply","return","fan_state"],wall_radiant:["surface"],ceiling_radiant:["surface"],floor_electric:["electric_power"]},sensorLabels={supply:["Tur local","Local supply"],return:["Retur local","Local return"],surface:["Suprafață locală","Local surface"],fan_state:["Treaptă ventilator raportată","Reported fan speed"],electric_power:["Putere electrică măsurată","Measured electric input"]};
+    const form=this.setupForm(box,this.t("Salvează configurarea terminalelor","Save emitter configuration"),()=>this.setupAction("advanced_terminal",{id:room.id,terminal:{zone_id:zone.value,reference:reference.value,profiles:Object.fromEntries(Object.entries(profiles).map(([k,fields])=>[k,Object.fromEntries(Object.entries(fields).map(([p,e])=>[p,e.value===""?null:e.type==="number"?Number(e.value):e.value]))]))}}));
+    const zone=this.setupField(form.form,this.t("Zonă termică asociată","Linked thermal zone"),"select",old.zone_id||"",[["",this.t("Selectează","Select")],...(t.zones||[]).map(z=>[z.id,z.name])]);zone.required=true;
+    const reference=this.setupField(form.form,this.t("Sursă date tehnice (opțional)","Technical reference (optional)"),"text",old.reference||"");
+    for(const k of room.hub_emitters){form.form.append(this.node("strong",this.t(...labels[k])));const fields=profiles[k]={},prev=old.profiles?.[k]||{};
+      for(const [key,ro,en] of specs[k]||[]){const e=fields[key]=this.setupField(form.form,this.t(ro,en),"number",prev[key]??"");e.step="any";e.min=".01";}
+      for(const key of sensors[k]||[]){const options=[["",this.t("Neasociat","Not linked")],...Object.values(this._hass.states||{}).filter(s=>key==="fan_state"?["sensor","select"].includes(s.entity_id?.split(".")[0]):s.entity_id?.startsWith("sensor.")&&(key==="electric_power"?["W","kW"]:["°C","°F","K","C","F"]).includes(s.attributes?.unit_of_measurement)).map(s=>[s.entity_id,s.attributes?.friendly_name||s.entity_id])];if(prev[key]&&!options.some(x=>x[0]===prev[key]))options.push([prev[key],prev[key]]);fields[key]=this.entityField(form.form,this.t(...sensorLabels[key]),prev[key]||"",options);}
+      if(k==="fan_coil")fields.fan_setting=this.setupField(form.form,this.t("Treaptă pentru tabelul declarat","Fan setting for declared table"),"text",prev.fan_setting||"");
+    }
+    form.form.append(this.node("small",this.t("Datele de catalog sunt opționale. Nu sunt puteri termice măsurate. Pentru camere mixte nu atribui automat căldura fiecărui terminal.","Catalogue data are optional. They are not measured thermal output. Mixed rooms are not automatically apportioned."),"muted"));form.finish();
+    if(old.zone_id){this.setupButton(box,this.t("Am modificat manual un terminal — începe o observație nouă","I manually adjusted an emitter — start a new observation"),()=>{if(window.confirm(this.t("Confirmi intervenția? Fereastra de analiză se reia.","Confirm intervention? The analysis window restarts.")))this.setupAction("advanced_terminal_intervention",{id:room.id,confirmed:true});},true);}
+    return box;
   }
+
+  universalEmitterPanel(entry){
+    const box=this.node("section",undefined,"card"),mode=this.displayMode||"heating",rows=entry.universal_emitters?.[mode]||{};if(!Object.keys(rows).length)return this.node("div");
+    box.append(this.node("h2",this.t("Analiză terminale universale","Universal emitter analysis")));
+    const labels={configure_terminal:["Configurează terminalele și zona","Configure emitters and zone"],configure_rooms:["Completează asocierea camerelor și senzorilor","Complete room and sensor mapping"],collecting:["Colectare 24 h","Collecting 24 h"],collecting_48h:["Colectare 48 h înainte de reglaje locale","Collecting 48 h before local adjustments"],sensor_quality_review:["Verifică senzorii","Review sensors"],insufficient_data:["Date insuficiente","Insufficient data"],near_targets:["Echilibru și confort observate","Observed balance and comfort"],review_cooling_and_condensation:["Verifică răcirea și condensul","Review cooling and condensation"],review_common_delivery:["Revizuiește aportul termic comun","Review common heat delivery"],common_not_persistent:["Abaterea comună nu este persistentă","Common deviation is not persistent"],weather_not_comparable:["Vreme necomparabilă","Weather not comparable"],review_local_delivery:["Verifică aportul termic local","Review local heat delivery"],imbalance_not_persistent:["Dezechilibru nepersistent","Imbalance is not persistent"]};
+    const guidance={review_floor_balance:["Echilibrare IPAT","Floor balancing"],review_radiator_valve_and_delivery:["Verifică robinetul, returul și aportul caloriferului","Review valve, return and radiator output"],review_fan_stage_filter_and_delivery:["Verifică treapta ventilatorului, filtrul și aportul","Review fan speed, filter and output"],review_wall_circuit_and_surface:["Verifică circuitul și temperatura peretelui","Review circuit and wall temperature"],review_ceiling_circuit_and_surface:["Verifică circuitul și temperatura tavanului","Review circuit and ceiling temperature"],review_thermostat_and_floor_limit:["Verifică termostatul și limita pardoselii","Review thermostat and floor limit"],review_documented_terminal:["Verifică terminalul conform documentației","Review documented emitter"]};
+    for(const [id,r] of Object.entries(rows)){const room=entry.topology.rooms.find(x=>x.id===id);if(!room)continue;const line=this.node("article",undefined,"room-tile");line.append(this.node("strong",room.name),this.node("p",this.t(...(labels[r.status]||[r.status,r.status]))));if(Number.isFinite(r.mean_error_c))line.append(this.node("p",this.t("Abatere medie: ","Mean deviation: ")+r.mean_error_c.toFixed(2)+" °C"));if(r.direction)line.append(this.node("p",this.t("Direcție ipotetică: ","Hypothetical direction: ")+(["raise","increase"].includes(r.direction)?this.t("creștere aport","increase delivery"):this.t("reducere aport","reduce delivery"))));if(r.common_supply_candidate)line.append(this.node("p",this.t("Candidat de revizuire tur comun după confirmarea regimului","Candidate for common supply review after operating conditions are confirmed")));for(const k of r.guidance||[])if(guidance[k])line.append(this.node("small",this.t(...guidance[k])));for(const [k,v] of Object.entries(r.references||{}))line.append(this.node("p",k+" · "+(Number.isFinite(v.reference_w)?this.t("Scenariu declarat ","Declared scenario ")+v.reference_w.toFixed(0):this.t("Intrare electrică măsurată ","Measured electric input ")+v.electric_w.toFixed(0))+" W"));box.append(line);}
+    box.append(this.node("small",this.t("Direcții consultative, nu comenzi. Verifică regimul real și intervențiile înaintea reglajelor.","Advisory directions, not commands. Review actual operation and interventions before adjustment."),"muted"));return box;
+  }
+
   advancedTelemetry(group,item,t,d) {
     const box=this.node("details",undefined,"remove-confirm");
     box.append(this.node("summary",this.t("Senzori suplimentari","Additional sensors")));
@@ -2062,6 +2189,26 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const box=this.node("details",undefined,"remove-confirm");
     box.append(this.node("summary",this.t("Costuri și randament · Expert","Costs and efficiency · Expert")));
     const num=x=>x.value===""?null:Number(x.value);
+    const plan=source.hub_tariff||{mode:"fixed"},tf=this.setupForm(box,this.t("Salvează tariful comun","Save shared tariff"),()=>this.setupAction("advanced_tariff_plan",{id:source.id,plan:mode.value==="fixed"?{mode:"fixed",price:num(fixed),currency:currency.value}:mode.value==="day_night"?{mode:"day_night",currency:currency.value,day_start:day.value,night_start:night.value,day_price:num(dayPrice),night_price:num(nightPrice)}:{mode:"dynamic",currency:currency.value,entity_id:entity.value}}));
+    const mode=this.setupField(tf.form,this.t("Tip tarif electric","Electric tariff type"),"select",plan.mode,[["fixed",this.t("Fix","Fixed")],["day_night",this.t("Zi/noapte","Day/night")],["dynamic",this.t("Dinamic","Dynamic")]]);
+    const currency=this.setupField(tf.form,this.t("Monedă","Currency"),"text",plan.currency||source.currency||"RON");
+    const fixed=this.setupField(tf.form,this.t("Tarif fix / kWh","Fixed tariff / kWh"),"number",source.tariff??"");fixed.step="any";fixed.min=0;
+    const day=this.setupField(tf.form,this.t("Început zi","Day starts"),"time",plan.day_start||"07:00");
+    const night=this.setupField(tf.form,this.t("Început noapte","Night starts"),"time",plan.night_start||"23:00");
+    const dayPrice=this.setupField(tf.form,this.t("Tarif zi / kWh","Day price / kWh"),"number",plan.day_price??"");dayPrice.step="any";dayPrice.min=0;
+    const nightPrice=this.setupField(tf.form,this.t("Tarif noapte / kWh","Night price / kWh"),"number",plan.night_price??"");nightPrice.step="any";nightPrice.min=0;
+    const candidates=[["",this.t("Selectează","Select")],...Object.values(this._hass.states||{}).filter(s=>s.entity_id?.startsWith("sensor.")&&["kWh","MWh"].includes((s.attributes?.unit_of_measurement||"").split("/")[1])).map(s=>[s.entity_id,s.attributes?.friendly_name||s.entity_id])];if(plan.entity_id&&!candidates.some(x=>x[0]===plan.entity_id))candidates.push([plan.entity_id,plan.entity_id]);
+    const entity=this.entityField(tf.form,this.t("Senzor tarif dinamic","Dynamic tariff sensor"),plan.entity_id||"",candidates);
+    const update=()=>{for(const [e,m] of [[fixed,"fixed"],[day,"day_night"],[night,"day_night"],[dayPrice,"day_night"],[nightPrice,"day_night"],[entity,"dynamic"]]){e.parentElement.hidden=mode.value!==m;e.required=mode.value===m&&e!==fixed;}};mode.addEventListener("change",update);update();tf.finish();
+    if(["heat_pump","electric"].includes(source.source_type)){
+      const p=source.hub_solar_plan||{},sale=source.hub_export_price||{};
+      const sf=this.setupForm(box,this.t("Salvează scenariul PV/baterie","Save PV/battery scenario"),()=>this.setupAction("advanced_solar_plan",{id:source.id,plan:watts.value===""?null:{additional_w:num(watts),reserve_w:num(reserve),min_soc:num(soc)},export_price:{price:num(exportPrice),currency:exportCurrency.value}}));
+      const watts=this.setupField(sf.form,this.t("Putere suplimentară W","Additional input W"),"number",p.additional_w??"");watts.step="any";watts.min=1;
+      const reserve=this.setupField(sf.form,this.t("Rezervă export W","Export reserve W"),"number",p.reserve_w??0);reserve.step="any";reserve.min=0;
+      const soc=this.setupField(sf.form,this.t("SOC minim %","Minimum SOC %"),"number",p.min_soc??0);soc.step="any";soc.min=0;soc.max=100;
+      const exportPrice=this.setupField(sf.form,this.t("Compensație export / kWh","Export compensation / kWh"),"number",sale.price??"");exportPrice.step="any";
+      const exportCurrency=this.setupField(sf.form,this.t("Monedă export","Export currency"),"text",sale.currency||plan.currency||source.currency||"RON");sf.finish();
+    }
     if(["heat_pump","electric"].includes(source.source_type)){
       const f=this.setupForm(box,this.t("Salvează COP de scenariu","Save scenario COP"),()=>this.setupAction("advanced_cop",{id:source.id,cop:num(cop)}));
       const cop=this.setupField(f.form,this.t("COP ipotetic (nu COP măsurat)","Scenario COP (not measured COP)"),"number",source.scenario_cop??"");cop.min=.1;cop.max=20;cop.step=.01;
@@ -2100,10 +2247,275 @@ class IrpatEfficiencyPanel extends HTMLElement {
     f.finish();return box;
   }
 
+  sharedEnergyPanel(entry){
+    const box=this.node("section",undefined,"card"),data=entry.hub_energy||{},econ=data.economics||{},fmt=(v,u="")=>Number.isFinite(v)?v.toFixed(3)+(u?" "+u:""):"—";
+    box.append(this.node("h2",this.t("Energie și tarife comune Termic Hub","Termic Hub shared energy and tariffs")));
+    for(const s of entry.topology.sources||[]){const d=this.node("details");d.append(this.node("summary",s.name));const rate=econ.tariffs?.[s.id],cost=econ.costs?.[s.id],solar=data.solar_advice?.[s.id];if(rate)d.append(this.node("p",this.t("Tarif actual: ","Current tariff: ")+fmt(rate.price,(rate.currency||"")+"/kWh")));if(cost)d.append(this.node("p",this.t("Cost util de scenariu: ","Scenario useful heat cost: ")+fmt(cost.amount,cost.currency+"/kWh")));for(const [k,row] of Object.entries(data.interval_costs?.[s.id]||{})){const label={daily:["Astăzi","Today"],weekly:["Săptămână","Week"],monthly:["Lună","Month"],annual:["An","Year"]}[k]||[k,k];d.append(this.node("p",this.t(...label)+": "+(row?Object.entries(row.costs||{}).map(([c,v])=>fmt(v,c)).join(", ")+" · "+fmt(row.priced_kwh,"kWh")+" / "+fmt(row.kwh,"kWh"):"—")));}if(solar)d.append(this.node("p",this.t("Scenariu PV: ","PV scenario: ")+(solar.status==="opportunity"?this.t("oportunitate consultativă","advisory opportunity"):this.t("condiții incomplete","conditions not met"))+" · "+fmt(solar.available_w,"W")));box.append(d);}
+    const grid=data.installation_summary?.grid,context=data.installation_summary?.energy_context;if(grid?.status==="measured")box.append(this.node("p",this.t("Import / export: ","Import / export: ")+fmt(grid.import_w,"W")+" / "+fmt(grid.export_w,"W")));if(context)box.append(this.node("p",this.t("Producție PV / SOC baterie: ","PV output / battery SOC: ")+fmt(context.pv_w,"W")+" / "+fmt(context.battery_soc,"%")));
+    this.predictiveComfort(box,data.prediction);
+    // Detailed joint/cooling models appear under Analysis > Expert.
+    for(const s of entry.topology.sources||[]){const opt=data.prediction?.supply_optimization?.[s.id];if(!opt)continue;const d=this.node("details");d.append(this.node("summary",s.name+" · "+this.t("Scenarii tur învățate · 3 h","Learned supply scenarios · 3 h")));const labels={collecting:["Colectare","Collecting"],unsupported_topology:["Topologie neconfirmată","Unsupported topology"],isolation_sensors_missing:["Mapează modurile și debitele independente ale surselor","Map independent source modes and flows"],configure_forecast:["Configurează prognoza meteo","Configure weather forecast"],current_regime_missing:["Lipsește ora completă de încălzire","Full heating hour missing"],forecast_missing:["Prognoză incompletă","Incomplete forecast"],model_not_validated:["Modelul necesită date și variații ale turului","Model needs data and supply variation"],validated_association:["Model observațional validat","Validated observational model"],outside_observed_domain:["În afara domeniului observat","Outside observed domain"],current_regime_changed:["Regimul actual s-a schimbat","Current regime changed"]};d.append(this.node("p",this.t(...(labels[opt.status]||[opt.status,opt.status]))));const names={baseline:["Actual","Baseline"],lower:["Tur -1°C","Supply -1°C"],higher:["Tur +1°C","Supply +1°C"],preheat:["Preîncălzire","Preheat"],defer:["Amânare","Defer"],optimized_economic_candidate:["Tur orar optimizat economic","Economically optimized hourly supply"],optimized_pv_candidate:["Tur orar optimizat PV","PV-optimized hourly supply"],optimized_comfort_candidate:["Recuperare confort","Comfort recovery"]};for(const q of opt.scenarios||[]){d.append(this.node("p",this.t(...names[q.name])+" · "+q.steps.map(h=>h.supply_c.toFixed(1)+"°C").join(" → ")+(q.all_comfort?" · OK":" · "+this.t("confort neconfirmat","comfort not confirmed"))));for(const [rid,v] of Object.entries(q.steps.at(-1).rooms)){const room=entry.topology.rooms.find(r=>r.id===rid);d.append(this.node("p",(room?.name||rid)+" · "+v.temperature_c.toFixed(2)+" ± "+v.margin_c.toFixed(2)+"°C"+(q.first_comfort_hour?.[rid]?" · "+this.t("prima oră confort ","first comfort hour ")+q.first_comfort_hour[rid]:"")));}if(Number.isFinite(q.cost))d.append(this.node("p",this.t("Cost scenariu: ","Scenario cost: ")+q.cost.toFixed(3)+" "+q.currency));if(Number.isFinite(q.pv_scenario_cost))d.append(this.node("p",this.t("Cost PV condiționat: ","Conditional PV cost: ")+q.pv_scenario_cost.toFixed(3)+" "+q.currency));}if(Number.isFinite(opt.minimum_supported_supply_c))d.append(this.node("p",this.t("Tur minim susținut: ","Lowest supported supply: ")+opt.minimum_supported_supply_c.toFixed(1)+"°C"));if(opt.comfort_candidate)d.append(this.node("p",this.t("Candidat confort: ","Comfort candidate: ")+this.t(...names[opt.comfort_candidate])));if(Number.isFinite(opt.supported_scenario_count))d.append(this.node("p",this.t("Combinații orare susținute: ","Supported hourly combinations: ")+opt.supported_scenario_count+"/27"));for(const p of opt.curve_points||[])d.append(this.node("p",this.t("Scenariu curbă locală: ","Local curve scenario: ")+p.outdoor_c+"°C → "+p.supply_c+"°C"));if(opt.economic_candidate)d.append(this.node("p",this.t("Candidat economic: ","Economic candidate: ")+this.t(...names[opt.economic_candidate])));if(opt.pv_candidate)d.append(this.node("p",this.t("Candidat PV: ","PV candidate: ")+this.t(...names[opt.pv_candidate])));d.append(this.node("small",this.t("Asociere condiționată, nu dovadă cauzală. Fără comenzi automate.","Conditional association, not causal proof. No automatic commands."),"muted"));box.append(d);}
+    for(const s of entry.topology.sources||[]){const schedule=data.prediction?.sources?.[s.id]?.tariff_schedule;if(!schedule)continue;
+      const d=this.node("details");d.append(this.node("summary",s.name+" · "+this.t("Scenariu tarife următoarele 24 h","Next 24 h tariff scenario")));
+      if(schedule.status==="scheduled_scenario"){const first=schedule.hours[0],fmt=v=>v.toFixed(3);
+        d.append(this.node("p",this.t("Diferență maximă per kWh electric: ","Maximum difference per electrical kWh: ")+fmt(schedule.difference_per_kwh)+" "+first.currency));
+        for(const h of schedule.hours)d.append(this.node("p",new Date(h.start*1000).toLocaleString()+" · "+fmt(h.amount)+" "+h.currency+"/kWh"));
+      }else d.append(this.node("p",schedule.status==="future_tariff_unavailable"?this.t("Senzorul dinamic nu furnizează tarife viitoare.","The dynamic sensor does not supply future tariffs."):this.t("Tarif neconfigurat.","Tariff not configured.")));
+      d.append(this.node("small",this.t("Compară aceeași energie electrică, nu aceeași căldură. Nu recomandă mutarea consumului.","Compares identical electricity, not identical heat. Does not recommend shifting consumption."),"muted"));box.append(d);
+    }
+    box.append(this.node("small",this.t("Aceleași date ca în Surse de căldură. Costurile pe intervale observate nu sunt factură; scenariile nu comandă echipamente.","Same data as Heating sources. Observed interval costs are not a bill; scenarios do not control equipment."),"muted"));return box;
+  }
+
+  predictiveComfort(parent,data){
+    if(!data)return;
+    const box=this.node("details");box.append(this.node("summary",this.t("Prognoză confort · regim neschimbat","Comfort forecast · unchanged operation")));
+    const states={collecting:["Colectare / model nevalidat","Collecting / model not validated"],room_data_missing:["Date cameră insuficiente","Room data missing"],configure_forecast:["Configurează prognoza meteo","Configure weather forecast"],screened:["Prognoză analizată","Forecast screened"],cold_risk:["Risc de temperatură scăzută","Low temperature risk"],warm_risk:["Risc de temperatură ridicată","High temperature risk"],both_risks:["Abatere posibilă în ambele direcții","Possible deviation in both directions"],within_screen:["În limitele analizei","Within screening limits"]};
+    for(const r of Object.values(data.rooms||{})){box.append(this.node("p",r.room+" · "+this.t(...(states[r.status]||[r.status,r.status]))));for(const h of r.horizons||[])box.append(this.node("small",new Date(h.at*1000).toLocaleString()+" · "+h.temperature_c.toFixed(2)+" °C · MAE "+h.test_mae_c.toFixed(2)+" °C · "+this.t(...states[h.status])));}
+    box.append(this.node("p",this.t("Prognoza se analizează la finalul fiecărei ore sau la actualizarea Jurnalului inteligent. MAE este eroarea medie a testului, nu un interval de încredere. Prognoza presupune regim neschimbat; nu autorizează oprirea, preîncălzirea sau modificarea turului.","Forecast is analyzed at each completed hour or on journal refresh. MAE is mean test error, not a confidence interval. Forecast assumes unchanged behavior; it does not authorize stopping, preheating or changing supply temperature."),"muted"));parent.append(box);
+  }
+
+  extendedPrediction(parent,data,roomName){
+    const en=this.uiLanguage==="en"||this.panelLanguage==="en";
+    const tr=(ro,english)=>en?english:ro;
+    const node=(tag,label)=>{const n=document.createElement(tag);if(label!==undefined)n.textContent=label;return n;};
+    const labels={collecting:["Colectare date","Collecting data"],configure_forecast:["Asociază prognoza meteo","Link weather forecast"],configure_humidity_surface:["Asociază umiditate și suprafețe","Link humidity and surfaces"],room_data_missing:["Date cameră insuficiente","Missing room data"],current_cooling_missing:["Lipsește ora completă de răcire","Full cooling hour missing"],forecast_missing:["Prognoză incompletă","Incomplete forecast"],model_not_validated:["Modelul necesită date și variații independente","Model needs data and independent variation"],validated_association:["Model observațional validat","Validated observational model"],outside_observed_domain:["În afara domeniului măsurat","Outside observed domain"],current_regime_changed:["Regim schimbat","Operating regime changed"],cooling_inactive:["Răcirea nu este activă","Cooling inactive"],condensation_screen_blocked:["Recomandări blocate: risc condens/date insuficiente","Advice blocked: condensation risk/missing data"],independent_meters_missing:["Necesită contoare independente și limite confirmate","Independent meters and confirmed boundaries needed"],current_regime_missing:["Lipsește regimul orar complet","Full operating hour missing"],screen_clear:["Screening fără risc detectat","No risk detected by screen"],humidity_missing:["Umiditate/temperatură indisponibilă","Humidity/temperature unavailable"],surface_or_supply_missing:["Suprafață/tur indisponibil","Surface/supply unavailable"],condensation_risk:["Risc condens","Condensation risk"]};
+    const status=x=>(labels[x]||[x,x])[en?1:0];
+    const add=(box,text)=>box.append(node("p",text));
+    for(const [sid,row] of Object.entries(data?.cooling_optimization||{})){
+      const d=node("details");d.append(node("summary",tr("Răcire predictivă și condens","Predictive cooling and condensation")+" · "+(roomName(sid)||sid)));add(d,status(row.status));
+      for(const [rid,q] of Object.entries(row.condensation||{})){add(d,(roomName(rid)||rid)+" · "+status(q.status)+(Number.isFinite(q.dew_point_c)?" · "+tr("Punct de rouă","Dew point")+" "+q.dew_point_c.toFixed(1)+" °C":""));}
+      if(Number.isFinite(row.minimum_screen_supply_c))add(d,tr("Prag minim de screening al turului: ","Minimum screened supply: ")+row.minimum_screen_supply_c.toFixed(1)+" °C");
+      if(Number.isFinite(row.highest_supported_cooling_supply_c))add(d,tr("Tur maxim susținut în scenarii: ","Highest supported scenario supply: ")+row.highest_supported_cooling_supply_c.toFixed(1)+" °C");
+      for(const q of row.scenarios||[]){const chosen=q.name===row.economic_candidate;add(d,(chosen?"★ ":"")+(q.name==="baseline"?tr("Referință","Baseline"):tr("Scenariu","Scenario"))+" · "+q.steps.map(h=>h.supply_c.toFixed(1)+"°C").join(" → ")+" · "+(q.all_comfort?"OK":tr("confort neconfirmat","comfort not confirmed"))+(Number.isFinite(q.cost)?" · "+q.cost.toFixed(3)+" "+q.currency:""));for(const [rid,v] of Object.entries(q.steps.at(-1).rooms))add(d,(roomName(rid)||rid)+" · "+v.temperature_c.toFixed(2)+" ± "+v.margin_c.toFixed(2)+" °C");}
+      d.append(node("small",tr("Marja configurată (2–5 K) peste punctul de rouă este screening, nu protecție fizică sau prognoză de umiditate. Nu înlocuiește protecțiile producătorului.","Configured margin (2–5 K) above dew point is screening, not a physical interlock or humidity forecast. Does not replace manufacturer protections.")));parent.append(d);
+    }
+    for(const row of Object.values(data?.joint_optimization||{})){
+      const d=node("details");d.append(node("summary",tr("Răspuns la puteri măsurate","Measured-input response")+" · "+row.names.join(" + ")));add(d,status(row.status));add(d,row.names.map((n,i)=>n+" ("+(row.types[i]==="electric"?tr("electric kW","electrical kW"):tr("termic kW","thermal kW"))+")").join(" · "));
+      for(const q of row.scenarios||[]){add(d,(q.name===row.economic_candidate?"★ ":"")+(q.name==="baseline"?tr("Referință","Baseline"):tr("Scenariu","Scenario"))+" · "+q.steps.map(h=>h.inputs_kw.map(v=>v.toFixed(2)).join(" / ")).join(" → ")+" kW · "+(q.all_comfort?"OK":tr("confort neconfirmat","comfort not confirmed"))+(Number.isFinite(q.cost)?" · "+q.cost.toFixed(3)+" "+q.currency:""));for(const [rid,v] of Object.entries(q.steps.at(-1).rooms))add(d,(roomName(rid)||rid)+" · "+v.temperature_c.toFixed(2)+" ± "+v.margin_c.toFixed(2)+" °C");}
+      d.append(node("small",tr("Puteri măsurate, nu comenzi sau capacități garantate; costul mixt nu este estimat din electricitatea auxiliară.","Measured inputs, not commands or guaranteed capacity; mixed fuel cost is not inferred from auxiliary electricity.")));parent.append(d);
+    }
+  }
+
+  renderSourceSelection(section,t) {
+    section.append(this.node("p",this.t("Alege echipamentele din catalogul Surse de căldură. Senzorii și parametrii se configurează o singură dată, în acel tab.","Choose equipment from the Heat sources catalog. Sensors and parameters are configured once in that tab.")));
+    this.setupButton(section,this.t("Deschide configuratorul surselor","Open source catalog"),()=>this.dispatchEvent(new CustomEvent("termic-hub-open-source-catalog",{bubbles:true,composed:true})),true);
+    if(!t.sources.length)section.append(this.node("p",this.t("Nu există surse în catalog. Adaugă mai întâi echipamentele.","No sources in the catalog. Add equipment first."),"muted"));
+    if(!t.zones.length){const f=this.setupForm(section,this.t("Adaugă sistem de încălzire","Add heating system"),()=>this.setupAction("add_zone",{name:name.value}));const name=this.setupField(f.form,this.t("Nume sistem","System name"),"text",this.t("Sistem principal","Main system"));name.required=true;f.finish();}
+    const opts=[["",this.t("Nicio sursă","No source")],...t.sources.map(s=>[s.id,s.name])];
+    for(const z of t.zones){
+      const row=this.node("div",undefined,"setup-item");row.append(this.node("h3",z.name));
+      const assigned=t.sources.filter(s=>s.zone_ids?.includes(z.id));
+      const existingPrimary=assigned.find(s=>s.id===z.hub_primary_source_id);
+      const f=this.setupForm(row,this.t("Salvează asocierea surselor","Save source assignment"),()=>{
+        const selected=primary.value||null;
+        const aux=checks.filter(c=>c.checked&&c.value!==selected).map(c=>c.value);
+        this.setupAction("hub_assignment",{id:z.id,strategy:strategy.value,primary:selected,auxiliaries:aux});
+      });
+      const strategy=this.setupField(f.form,this.t("Cum funcționează sistemul?","How does the system operate?"),"select",z.source_strategy||"unknown",[["unknown",this.t("Neconfigurat / fără surse","Unconfigured / no sources")],["single",this.t("Sursă unică","Single source")],["alternate",this.t("Alternativ (principală + auxiliară)","Alternate (primary + auxiliary)")],["cascade",this.t("Cascadă de pompe de căldură","Heat pump cascade")],["parallel",this.t("Surse simultane","Simultaneous sources")],["manual",this.t("Selecție manuală","Manual selection")]]);
+      const primary=this.setupField(f.form,this.t("Sursă principală","Primary source"),"select",existingPrimary?.id||"",opts);
+      const group=this.node("div",undefined,"setup-item");group.append(this.node("strong",this.t("Surse auxiliare / membri ai cascadei","Auxiliary sources / cascade members")));
+      const checks=t.sources.map(s=>{const label=this.node("label",s.name),c=this.node("input");c.type="checkbox";c.value=s.id;c.checked=assigned.some(a=>a.id===s.id)&&s.id!==existingPrimary?.id;label.prepend(c);group.append(label);return c;});
+      const sync=()=>{group.hidden=["unknown","single"].includes(strategy.value);primary.disabled=strategy.value==="unknown";if(primary.disabled)primary.value="";for(const c of checks){c.disabled=c.value===primary.value||group.hidden;if(c.disabled)c.checked=false;}};
+      strategy.onchange=primary.onchange=sync;
+      // Preserve current relationships while opening an unconfigured old zone.
+      if(assigned.length&&strategy.value==="unknown"){strategy.value=assigned.length===1?"single":"manual";if(assigned.length===1)primary.value=assigned[0].id;}
+      sync();f.form.append(group,this.node("small",this.t("Alegerea descrie instalația pentru analiză; nu trimite comenzi și nu schimbă controlerul cascadei.","This describes the installation for analysis; it sends no commands and does not change the cascade controller."),"muted"));f.finish();
+      const zf=this.setupForm(row,this.t("Confirmă modul de lucru","Confirm operating setup"),()=>this.setupAction("zone_settings",{id:z.id,operating_mode:op.value,circuit_control:cc.value}));
+      const op=this.setupField(zf.form,this.t("Cum este reglată temperatura apei?","How is water temperature controlled?"),"select",z.operating_mode,[["unknown",this.t("Nu știu","Not sure")],["weather",this.t("Automat după vreme","Weather compensation")],["fixed",this.t("Temperatură fixă","Fixed temperature")],["onoff",this.t("Pornit/oprit după termostat","Thermostat on/off")]]);
+      const cc=this.setupField(zf.form,this.t("Cum sunt reglate circuitele?","How are the loops controlled?"),"select",z.circuit_control,[["unknown",this.t("Nu știu","Not sure")],["manual",this.t("Manual, de la debitmetre","Manual flow meters")],["open",this.t("Permanent deschise","Always open")],["automatic",this.t("Automat, cu actuatoare","Automatic actuators")]]);
+      zf.finish();section.append(row);
+    }
+    for(const s of t.sources){
+      if(!s.zone_ids?.length)continue;
+      this.setupButton(section,this.t("Dezasociază din Termoreglare: ","Unlink from thermal regulation: ")+s.name,()=>{
+        if(window.confirm(this.t("Elimini asocierea din analiză? Echipamentul și senzorii rămân în catalog.","Remove this analysis association? Equipment and sensors remain in the catalog.")))this.setupAction("hub_unlink_source",{id:s.id,confirmed:true});
+      },true);
+    }
+  }
+
+  renderEquipmentDetails(section,t,d) {
+    const num=field=>field.value===""?null:Number(field.value);
+      const types=[["heat_pump",this.t("Pompă de căldură","Heat pump")],["gas",this.t("Centrală pe gaz","Gas boiler")],["electric",this.t("Electric","Electric")],["biomass",this.t("Lemne / peleți","Wood / pellets")],["district",this.t("Termoficare","District heating")],["hybrid",this.t("Hibrid","Hybrid")],["other",this.t("Altă sursă","Other source")],["unintegrated",this.t("Fără integrare","Not integrated")]];
+      for(const source of t.sources.filter(s=>s.id===this.hubEquipmentSource)){
+        const row=this.node("div",undefined,"setup-item");row.append(this.node("strong","♨️ "+source.name+" · "+(types.find(x=>x[0]===source.source_type)?.[1]||source.source_type)));
+        const f=this.setupForm(row,this.t("Aplică numele","Apply name"),()=>this.setupAction("rename",{collection:"sources",id:source.id,name:name.value}));
+        const name=this.setupField(f.form,this.t("Nume sursă","Source name"),"text",source.name);name.required=true;f.finish();
+        if(source.source_type==="heat_pump"){
+          const ref=this.node("details",undefined,"remove-confirm");ref.append(this.node("summary",this.t("Model și parametri documentați","Model and documented parameters")));
+          const fields={};
+          const form=this.setupForm(ref,this.t("Salvează referința","Save reference"),()=>this.setupAction("equipment_reference",{id:source.id,profile:model.value||null,settings:Object.fromEntries(Object.entries(fields).filter(([,v])=>v.value!=="").map(([k,v])=>[k,Number(v.value)]))}));
+          const model=this.setupField(form.form,this.t("Model confirmat","Confirmed model"),"select",source.equipment_profile||"",[["",this.t("Generic / neconfirmat","Generic / unconfirmed")],["hyundai_r32_mono_6_be30","Hyundai HYHC-V6W/D2N8-BE30"]]);
+          form.form.append(this.node("small",this.t("Selectează doar modelul exact de pe etichetă. Parametrii sunt opționali, copiați manual din controler; nu sunt comenzi. Schimbarea pornește o nouă perioadă de analiză.","Select the exact nameplate model. Optional parameters are manually copied from the controller, not commands. Changes start a new analysis epoch."),"muted"));
+          for(const [k,ro,en] of [["T4HMIN","Prag inferior încălzire (°C)","Heating lower threshold (°C)"],["T4_AHS_ON","Prag exterior AHS (°C)","AHS outdoor threshold (°C)"],["T1SETH1","Curba 9 · tur la rece (°C)","Curve 9 · cold supply (°C)"],["T1SETH2","Curba 9 · tur la cald (°C)","Curve 9 · warm supply (°C)"],["T4H1","Curba 9 · exterior rece (°C)","Curve 9 · cold outdoor (°C)"],["T4H2","Curba 9 · exterior cald (°C)","Curve 9 · warm outdoor (°C)"],["dT1SH","Histerezis tur (°C)","Supply hysteresis (°C)"],["t_INTERVAL_H","Pauză compresor (min)","Compressor pause (min)"],["t_DELAY_PUMP","Postcirculație (min)","Pump overrun (min)"],["dT1_AHS_ON","Diferență tur AHS (°C)","AHS supply difference (°C)"],["t_AHS_DELAY","Întârziere AHS (min)","AHS delay (min)"]]){
+            fields[k]=this.setupField(form.form,k+" · "+this.t(ro,en),"number",source.controller_reference?.[k]??"");fields[k].step="any";
+          }
+          for(const [k,ro,en] of [["T4HMAX","Prag superior încălzire (°C)","Heating upper threshold (°C)"],["t_T4_FRESH_H","Actualizare meteo (ore)","Weather refresh (hours)"],["dTSH","Histerezis aer (°C)","Room hysteresis (°C)"]]){
+            fields[k]=this.setupField(form.form,k+" · "+this.t(ro,en),"number",source.controller_reference?.[k]??"");fields[k].step="any";
+          }
+          for(const [k,ro,en,opts] of [
+            ["circulator_pwm1_verified","SHIMGE APM25-9-130 PWM1 și semnal duty PWM confirmate","SHIMGE APM25-9-130 PWM1 and duty signal confirmed",[["0",this.t("Neconfirmate","Unconfirmed")],["1",this.t("Confirmate","Confirmed")]]],
+            ["declared_curve","Curba de încălzire declarată","Declared heating curve",Array.from({length:9},(_,i)=>[String(i+1),String(i+1)])],
+            ["curve_regime","Regim curbă","Curve regime",[["0",this.t("Joasă","Low")],["1",this.t("Înaltă","High")]]],
+            ["emitter_type","Terminale zona 1","Zone 1 emitters",[["0","VCV"],["1",this.t("Calorifere","Radiators")],["2","IPAT"]]],
+            ["water_control","Control temperatură apă","Water temperature control",[["0",this.t("Nu","No")],["1",this.t("Da","Yes")]]],
+            ["room_control","Control temperatură cameră","Room temperature control",[["0",this.t("Nu","No")],["1",this.t("Da","Yes")]]],
+            ["external_thermostat","Mod termostat extern","External thermostat mode",[["0",this.t("Nu","No")],["1",this.t("Comutare mod","Mode switch")],["2","ON/OFF Z1"],["3","ON/OFF Z1+Z2"]]]]){
+            fields[k]=this.setupField(form.form,k+" · "+this.t(ro,en),"select",String(source.controller_reference?.[k]??""),[["",this.t("Necunoscut","Unknown")],...opts]);
+          }
+          form.finish();row.append(ref);
+          if(source.equipment_profile==="hyundai_r32_mono_6_be30"){
+            const cap=this.node("details",undefined,"remove-confirm");cap.append(this.node("summary",this.t("Import tabel capacitate documentat","Import documented capacity grid")));
+            const grid=source.capacity_reference;
+            if(grid)cap.append(this.node("p",grid.model+" · "+grid.source));
+            const imp=this.setupForm(cap,this.t("Importă referința JSON","Import JSON reference"),()=>this.setupAction("capacity_reference",{id:source.id,content:area.value}));
+            const area=this.node("textarea");area.rows=5;area.required=true;area.setAttribute("aria-label",this.t("Tabel capacitate JSON","JSON capacity table"));imp.form.append(area,this.node("small",this.t("Import local din documentația proprie, nu descărcare automată. Tabelul nu comandă echipamentul și nu stabilește limite de siguranță.","Local import from your own documentation, not an automatic download. The grid does not control equipment or define safety limits."),"muted"));imp.finish();
+            if(grid){const remove=this.setupForm(cap,this.t("Elimină referința","Remove reference"),()=>this.setupAction("capacity_reference",{id:source.id,content:null}));remove.finish();}
+            row.append(cap);
+          }
+        }
+        if(source.source_type==="gas"){
+          const ref=this.node("details",undefined,"remove-confirm");ref.append(this.node("summary",this.t("Model documentat centrală","Documented boiler model")));
+          const form=this.setupForm(ref,this.t("Salvează referința","Save reference"),()=>this.setupAction("equipment_reference",{id:source.id,profile:model.value||null,settings:{}}));
+          const model=this.setupField(form.form,this.t("Model confirmat","Confirmed model"),"select",source.equipment_profile||"",[["",this.t("Generic / neconfirmat","Generic / unconfirmed")],["ariston_genus_one_plus_wifi_24","Ariston GENUS ONE+ WI-FI 24 · 3301018"]]);
+          form.form.append(this.node("small",this.t("Confirmă codul de pe etichetă. Datele nominale G20 nu sunt date GPL.","Confirm nameplate code. G20 nominal data are not LPG data."),"muted"));form.finish();row.append(ref);
+        }
+        const roles=[
+          ["supply_temperature","Temperatură tur","Supply temperature"],["return_temperature","Temperatură retur","Return temperature"],
+          ["flow","Debit","Flow"],["electrical_power","Putere electrică","Electrical power"],
+          ["electrical_energy","Energie electrică","Electrical energy"],["thermal_power","Putere termică","Thermal power"],
+          ["thermal_energy","Energie termică","Thermal energy"],["compressor","Compresor","Compressor"],
+          ["defrost","Degivrare","Defrost"],["burner","Arzător","Burner"],["pump","Pompă de circulație","Circulation pump"],
+          ["pressure","Presiune","Pressure"],["target_supply_temperature","Țintă tur raportată","Reported supply target"],["compressor_frequency","Frecvență compresor","Compressor frequency"],["requested_compressor_frequency","Frecvență compresor cerută","Requested compressor frequency"],["pump_pwm","Semnal PWM circulator","Circulator PWM signal"],["auxiliary_heat_request","Cerere sursă auxiliară","Auxiliary heat request"]];
+        const entities=d.source_entities||[], bindings=(t.telemetry||[]).filter(b=>b.group==="sources"&&b.owner_id===source.id);
+        const readings=(d.source_readings||[]).filter(b=>b.owner_id===source.id);
+        const sensorBox=this.node("div",undefined,"setup-item");
+        sensorBox.append(this.node("h3",this.t("Senzorii echipamentului","Equipment sensors")),
+          this.node("small",this.t("Selectează entitățile existente; valorile sunt cele raportate la deschiderea formularului. Poți lăsa câmpurile necompletate.","Select existing entities; values are snapshots at form load. Fields can be left blank.")));
+        const fields={};
+        const sf=this.setupForm(sensorBox,this.t("Salvează senzorii","Save sensors"),()=>this.setupAction("source_bindings",{id:source.id,bindings:Object.fromEntries(Object.entries(fields).map(([role,field])=>[role,field.value||null]))}));
+        const isPump=source.source_type==="heat_pump";
+        const tokens=source.name.toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>=4);
+        const score=e=>tokens.reduce((n,w)=>n+Number((e.name+" "+e.entity_id).toLowerCase().includes(w)),0);
+        const optionsFor=role=>entities.filter(e=>e.roles.includes(role)).sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name))
+          .map(e=>[e.entity_id,(score(e)?"★ ":"")+e.name+" · "+(e.state??"—")+(e.unit?" "+e.unit:"")+" ("+e.entity_id+")"]);
+        for(const [role,ro,en] of roles){
+          const current=bindings.find(b=>b.role===role)?.entity_id||"";
+          if(!current&&((isPump&&role==="burner")||(!isPump&&["compressor","defrost","compressor_frequency","requested_compressor_frequency","pump_pwm","auxiliary_heat_request"].includes(role))))continue;
+          const options=[["",this.t("Neasociat","Not linked")],...optionsFor(role)];
+          if(current&&!options.some(x=>x[0]===current))options.push([current,current+" · "+this.t("Verifică entitatea","Review entity")]);
+          fields[role]=this.entityField(sf.form,this.t(ro,en),current,options);
+          const reading=readings.find(x=>x.role===role);
+          if(current)sf.form.append(this.node("small",reading?.status==="reported"?String(reading.value)+(reading.unit?" "+reading.unit:""):this.t("Citire indisponibilă sau invalidă","Unavailable or invalid reading"),"muted"));
+        }
+        sf.finish();row.append(sensorBox);
+        if(["gas","other","hybrid","unintegrated"].includes(source.source_type)){
+          const fuelBox=this.node("details",undefined,"remove-confirm");fuelBox.append(this.node("summary",this.t("Contor consum gaz / GPL din HA","Gas / LPG consumption meter from HA")));
+          if(source.fuel?.meter_entity){fuelBox.append(this.node("p",this.t("Există deja un contor de combustibil configurat în setările avansate. Nu adăuga un al doilea pentru același consum.","A fuel meter is already configured in advanced settings. Do not add a second meter for the same consumption.")));}
+          else{
+            const current=source.raw_fuel_meter||{};
+            const ff=this.setupForm(fuelBox,this.t("Salvează contorul","Save meter"),()=>this.setupAction("raw_fuel_meter",{id:source.id,kind:kind.value,entity_id:meter.value||null}));
+            const kind=this.setupField(ff.form,this.t("Combustibil","Fuel"),"select",current.kind||"natural_gas",[["natural_gas",this.t("Gaz natural","Natural gas")],["lpg","GPL / LPG"]]);
+            const options=[["",this.t("Fără contor (manual)","No meter (manual)")],...entities.filter(e=>["kWh","m3","L","kg"].includes(e.counter_unit)).map(e=>[e.entity_id,e.name+" · "+e.counter_unit+" ("+e.entity_id+")"])];
+            if(current.entity_id&&!options.some(x=>x[0]===current.entity_id))options.push([current.entity_id,current.entity_id]);
+            const meter=this.entityField(ff.form,this.t("Contor cumulativ","Cumulative meter"),current.entity_id||"",options);
+            ff.form.append(this.node("small",this.t("Alege un contor cumulativ de consum, nu nivelul rezervorului sau puterea instantanee. Unitatea se preia din HA. Nu este necesară conversia în kWh.","Select a cumulative consumption meter, not tank level or instantaneous power. Unit is read from HA; no kWh conversion is needed.")));ff.finish();
+          }
+          row.append(fuelBox);
+        }
+        const props=this.node("details",undefined,"remove-confirm");props.append(this.node("summary",this.t("Agent termic și măsurători","Fluid and measurements")));
+        const pf=this.setupForm(props,this.t("Salvează proprietățile","Save properties"),()=>this.setupAction("source_properties",{id:source.id,fluid_type:source.fluid_type||"unknown",density_kg_m3:source.density_kg_m3??null,cp_j_kgk:source.cp_j_kgk??null,tariff:num(tariff),currency:currency.value||null,power_boundary_confirmed:power.checked,energy_boundary_confirmed:energy.checked}));
+        const tariff=this.setupField(pf.form,this.t("Tarif electric / kWh","Electric tariff / kWh"),"number",source.tariff??"");
+        const currency=this.setupField(pf.form,this.t("Monedă (RON, EUR)","Currency (RON, EUR)"),"text",source.currency||"");
+        const check=(label,value)=>{const l=this.node("label",label),c=this.node("input");c.type="checkbox";c.checked=value===true;l.prepend(c);pf.form.append(l);return c;};
+        const power=check(this.t("Confirm limitele măsurătorilor de putere","Confirm compatible power boundaries"),source.power_boundary_confirmed);
+        const energy=check(this.t("Confirm limitele contoarelor de energie","Confirm compatible energy boundaries"),source.energy_boundary_confirmed);
+        pf.form.append(this.node("small",this.t("Agentul termic se configurează separat în Surse de căldură. Confirmă limitele numai dacă măsurătorile sunt compatibile.","Configure the heat transfer fluid separately in Heat sources. Confirm boundaries only for compatible measurements."),"muted"));pf.finish();row.append(props);
+        if(["heat_pump","hybrid"].includes(source.source_type)){
+          const signed=this.node("details",undefined,"remove-confirm");signed.append(this.node("summary",this.t("Măsurarea pierderilor la degivrare","Defrost heat loss measurement")));
+          const powerBinding=bindings.find(b=>b.role==="thermal_power")?.entity_id;
+          const df=this.setupForm(signed,this.t("Salvează confirmarea","Save confirmation"),()=>this.setupAction("defrost_signed_power",{id:source.id,confirmed:flag.checked}));
+          const label=this.node("label",this.t("Confirm: puterea termică este pozitivă către instalație și negativă când se extrage căldură","Confirm: thermal power is positive toward the system and negative when heat is extracted"));
+          const flag=this.node("input");flag.type="checkbox";flag.checked=Boolean(powerBinding&&source.defrost_signed_power_entity===powerBinding&&source.power_boundary_confirmed);flag.disabled=!powerBinding||source.power_boundary_confirmed!==true;label.prepend(flag);df.form.append(label,this.node("small",this.t("Necesită senzor de putere termică și limite de măsurare confirmate. Nu confirma pentru senzori care afișează numai valori pozitive.","Requires thermal power sensor and confirmed measurement boundaries. Do not confirm for unsigned sensors."),"muted"));df.finish();row.append(signed);
+        }
+        const modes=this.node("details",undefined,"remove-confirm");modes.append(this.node("summary",this.t("Regim de funcționare raportat","Reported operating mode")));
+        const modeFields={}, existing=source.mode_binding||{};
+        const mof=this.setupForm(modes,this.t("Salvează regimurile","Save operating modes"),()=>this.setupAction("source_mode",{id:source.id,entity_id:modeSensor.value||null,states:Object.fromEntries(Object.entries(modeFields).map(([k,v])=>[k,v.value]))}));
+        const modeOptions=[["",this.t("Neasociat","Not linked")],...entities.filter(e=>e.entity_id.startsWith("sensor.")).sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name)).map(e=>[e.entity_id,e.name+" · "+(e.state??"—")])];
+        if(existing.entity_id&&!modeOptions.some(x=>x[0]===existing.entity_id))modeOptions.push([existing.entity_id,existing.entity_id]);
+        const modeSensor=this.entityField(mof.form,this.t("Senzor regim","Mode sensor"),existing.entity_id||"",modeOptions);
+        for(const [k,ro,en] of [["heating","Încălzire","Heating"],["cooling","Răcire","Cooling"],["dhw","ACM","Domestic hot water"],["standby","Așteptare","Standby"],["defrost","Degivrare","Defrost"],["off","Oprit","Off"]]){
+          modeFields[k]=this.setupField(mof.form,this.t(ro,en),"text",Object.keys(existing.mapping||{}).find(raw=>existing.mapping[raw]===k)||"");
+        }
+        mof.form.append(this.node("small",this.t("Introdu exact stările raportate de senzor; nu sunt comenzi.","Enter exact reported sensor states; these are not commands."),"muted"));mof.finish();row.append(modes);
+        row.append(this.advancedEconomics(source,d));
+        section.append(row);
+      }
+  }
+  externalMeterPanel(entry){
+    const box=this.node("section",undefined,"card");
+    box.append(this.node("h2",this.t("Contoare externe de energie","External energy meters")));
+    const rows=entry.hub_energy?.external_meters||{};
+    if(!Object.keys(rows).length){
+      box.append(this.node("p",this.t("Asociază un contor extern din configuratorul Surse de căldură.","Associate an external meter from the Heat Sources catalog.")));
+      this.setupButton(box,this.t("Configurează contoarele","Configure meters"),()=>this.dispatchEvent(new CustomEvent("termic-hub-open-source-catalog",{bubbles:true,composed:true})),true);
+    }
+    const labels={daily:["Zi","Day"],weekly:["Săptămână","Week"],monthly:["Lună","Month"],annual:["An","Year"]},fmt=v=>Number.isFinite(v)?v.toFixed(2)+" kWh":"—";
+    const periodValue=v=>!v?"—":v.unallocated_boundary_kwh>0?"≥ "+fmt(v.kwh):fmt(v.kwh);
+    for(const [sid,row] of Object.entries(rows)){
+      const d=this.node("details");d.append(this.node("summary",(row.source_name||entry.topology.sources.find(s=>s.id===sid)?.name||sid)+(row.archived?this.t(" · Arhivat"," · Archived"):"")));
+      d.append(this.node("small",row.entity_id,"muted"),this.node("p",this.t("Contorizare începută: ","Metering started: ")+(row.started_at?new Date(row.started_at*1000).toLocaleString():this.t("Așteptăm prima citire validă","Waiting for first valid reading"))));
+      if(row.archived)d.append(this.node("small",this.t("Contor înlocuit sau dezasociat; istoricul rămâne separat.","Meter replaced or detached; history is retained separately.")+(row.ended_at?" · "+new Date(row.ended_at*1000).toLocaleString():""),"muted"));
+      const grid=this.node("div",undefined,"grid");
+      for(const [p,label] of Object.entries(labels))grid.append(this.card(this.t(...label),periodValue(row.current[p])));
+      d.append(grid);
+      const select=this.node("select");select.setAttribute("aria-label",this.t("Perioadă consum","Consumption period"));
+      for(const [p,label] of Object.entries(labels))select.append(new Option(this.t(...label),p));
+      const history=this.node("div",undefined,"energy-chart-rows");
+      const draw=()=>{
+        history.replaceChildren();const all=row.history[select.value]||[],values=all.slice(-60).reverse(),max=Math.max(0,...values.map(v=>v.kwh));
+        for(const v of values){const r=this.node("div",undefined,"journal-record"),track=this.node("div",undefined,"energy-chart-track"),bar=this.node("div",undefined,"energy-chart-bar");bar.style.width=(max>0?v.kwh/max*100:0)+"%";track.append(bar);r.append(this.node("strong",v.period+" · "+periodValue(v)),track,this.node("small",Object.entries(v.costs||{}).map(([c,n])=>n.toFixed(2)+" "+c).join(" · ")||this.t("Cost neconfirmat","Cost unconfirmed"),"muted"));if(v.unallocated_boundary_kwh>0)r.append(this.node("small",this.t("Consum la granița perioadei, nealocat exact: până la ","Boundary consumption, exact allocation unknown: up to ")+fmt(v.unallocated_boundary_kwh),"muted"));history.append(r);}
+        if(!values.length)history.append(this.node("p",this.t("Nu există încă intervale contorizate.","No recorded intervals yet.")));
+        if(all.length>values.length)history.append(this.node("small",this.t("Se afișează ultimele 60 perioade.","Showing the latest 60 periods.")));
+      };select.onchange=draw;draw();
+      d.append(select,history,this.node("small",this.t("Consum observat după configurare, nu index total. Golurile și resetările nu sunt completate artificial. Intervalul de la miezul nopții este inclus doar în perioadele care îl cuprind integral. ","Observed consumption after setup, not total meter index. Gaps and resets are not filled. Midnight intervals are included only in periods containing the entire interval. ")+this.t("Discontinuități: ","Discontinuities: ")+row.discontinuities,"muted"));box.append(d);
+    }
+    return box;
+  }
+  climatePanel(entry){
+    const box=this.node("section",undefined,"card"),cfg=entry.topology.hub_climate,data=entry.hub_climate;
+    box.append(this.node("h2",this.t("Climă și prognoză","Climate and forecast")));
+    box.append(this.node("p",cfg?(data?.status==="modeled"?this.t("Date meteorologice modelate disponibile.","Modeled weather available."):this.t("Preluarea automată este configurată. Așteptăm date valide.","Automatic collection is configured. Waiting for valid data.")):this.t("Activează preluarea automată folosind locația Home Assistant.","Enable automatic collection using the Home Assistant location.")));
+    const fields=[["temperature_2m","Temperatură exterioară","Outdoor temperature"],["relative_humidity_2m","Umiditate exterioară","Outdoor humidity"],["dew_point_2m","Punct de rouă exterior","Outdoor dew point"],["shortwave_radiation","Radiație solară","Solar radiation"],["wind_speed_10m","Vânt","Wind"],["wind_direction_10m","Direcție vânt","Wind direction"],["cloud_cover","Nebulozitate","Cloud cover"],["precipitation","Precipitații","Precipitation"],["soil_temperature_0cm","Sol 0 cm","Soil 0 cm"],["soil_temperature_6cm","Sol 6 cm","Soil 6 cm"],["soil_temperature_18cm","Sol 18 cm","Soil 18 cm"],["soil_temperature_54cm","Sol 54 cm","Soil 54 cm"],["soil_moisture_0_to_1cm","Umiditate sol 0–1 cm","Soil moisture 0–1 cm"],["soil_moisture_1_to_3cm","Umiditate sol 1–3 cm","Soil moisture 1–3 cm"],["soil_moisture_3_to_9cm","Umiditate sol 3–9 cm","Soil moisture 3–9 cm"],["soil_moisture_9_to_27cm","Umiditate sol 9–27 cm","Soil moisture 9–27 cm"],["soil_moisture_27_to_81cm","Umiditate sol 27–81 cm","Soil moisture 27–81 cm"]];
+    if(data?.status==="modeled"){
+      const grid=this.node("div",undefined,"grid");
+      for(const [id,ro,en] of fields.slice(0,this.viewMode==="expert"?fields.length:5))grid.append(this.card(this.t(ro,en),Number.isFinite(data.modeled[id])?data.modeled[id].toFixed(1)+" "+data.units[id]:"—"));
+      box.append(grid,this.node("small",this.t("Model meteo, nu senzori locali. Valabil la: ","Weather model, not local sensors. Valid at: ")+new Date(data.valid_at*1000).toLocaleString(),"muted"));
+    }
+    const link=this.node("a","Open-Meteo · CC BY 4.0");link.href="https://open-meteo.com/";link.target="_blank";link.rel="noopener noreferrer";box.append(link);
+    const settings=this.node("details");settings.append(this.node("summary",this.t("Locație și preluare automată","Location and automatic collection")));
+    const form=this.node("form",undefined,"setup-form"),mode=this.node("select");mode.setAttribute("aria-label",this.t("Locație climatică","Climate location"));
+    mode.append(new Option(this.t("Locația Home Assistant","Home Assistant location"),"home"),new Option(this.t("Alte coordonate","Other coordinates"),"custom"),new Option(this.t("Dezactivat","Disabled"),"off"));mode.value=cfg?"home":"home";
+    const lat=this.setupField(form,this.t("Latitudine","Latitude"),"number",cfg?.latitude??"");lat.min=-90;lat.max=90;lat.step="any";
+    const lon=this.setupField(form,this.t("Longitudine","Longitude"),"number",cfg?.longitude??"");lon.min=-180;lon.max=180;lon.step="any";
+    if(cfg&&Number.isFinite(cfg.latitude)&&Number.isFinite(cfg.longitude))mode.value="custom";
+    form.prepend(mode);
+    const update=()=>{lat.parentElement.hidden=lon.parentElement.hidden=mode.value!=="custom";lat.required=lon.required=mode.value==="custom";};mode.onchange=update;update();
+    const consent=this.node("input");consent.type="checkbox";const cl=this.node("label",this.t("Accept transmiterea coordonatelor aproximative către Open-Meteo pentru date meteo (utilizare necomercială).","I consent to sharing approximate coordinates with Open-Meteo for weather data (non-commercial use)."));cl.prepend(consent);form.append(cl);
+    const save=this.node("button",this.t("Salvează locația","Save location"));save.type="submit";const status=this.node("p","","muted");form.append(save,status);
+    form.onsubmit=async e=>{e.preventDefault();if(mode.value!=="off"&&!consent.checked){status.textContent=this.t("Confirmă acordul pentru serviciul meteo.","Confirm consent to the weather service.");return;}save.disabled=true;try{const payload={enabled:mode.value!=="off",use_home:mode.value==="home"};if(mode.value==="custom"){payload.latitude=Number(lat.value);payload.longitude=Number(lon.value);}await this._hass.callWS({type:"hyundai_controller_thermelyvo/configuration_action",entry_id:entry.entry_id,revision:entry.revision,action:"hub_climate",payload});await this.refresh();}catch(e){status.textContent=e.message||"—";}finally{save.disabled=false;}};
+    settings.append(form);box.append(settings,this.node("small",this.t("Senzorii locali rămân referința măsurată. Umiditatea exterioară nu înlocuiește senzorii interiori pentru condens. Temperatura solului modelată nu este cea de sub fundație.","Local sensors remain the measured reference. Outdoor humidity cannot replace indoor condensation sensors. Modeled soil temperature is not the temperature beneath the foundation."),"muted"));
+    return box;
+  }
+
   renderSetup(main) {
     const d=this.setup,t=d.topology;
     const box=this.node("section",undefined,"setup");
     main.append(box);
+    if(this.hubEquipmentSource){
+      if(this.setupError)box.append(this.node("p",this.setupError,"status-warm"));
+      if(this.setupMessage)box.append(this.node("p",this.setupMessage,"status-within"));
+      this.renderEquipmentDetails(box,t,d);return;
+    }
     const head=this.node("div",undefined,"setup-head");
     head.append(this.node("h2",this.t("Configurează casa","Set up your home")));
     this.setupButton(head,this.t("Înapoi la dashboard","Back to dashboard"),()=>{this.setup=null;this.setupMessage='';this.setupError='';this.refresh();},true);
@@ -2198,9 +2610,13 @@ class IrpatEfficiencyPanel extends HTMLElement {
         const heat=this.setupField(f.form,this.t("Temperatură dorită iarna (°C)","Desired winter temperature (°C)"),"number",room.heating_target_c);
         const cool=this.setupField(f.form,this.t("Temperatură dorită vara (°C)","Desired summer temperature (°C)"),"number",room.cooling_target_c);
         f.finish();
-        row.append(this.emitterConfiguration(room),this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));
-        const cf=this.setupForm(row,this.t("Salvează toleranța","Save tolerance"),()=>this.setupAction("comfort_tolerance",{id:room.id,value:Number(tol.value)}));
-        const tol=this.setupField(cf.form,this.t("Toleranță confort ± °C","Comfort tolerance ± °C"),"number",room.comfort_tolerance_c??.3);tol.min=.1;tol.max=2;tol.step=.1;tol.required=true;cf.form.append(this.node("small",this.t("Pentru afișarea confortului; pragurile algoritmului hidraulic rămân neschimbate.","For comfort display; hydraulic algorithm thresholds remain unchanged."),"muted"));cf.finish();
+        row.append(this.emitterConfiguration(room,t,d),this.roomPhysicsForm(room,d.room_physics_preview?.[room.id]),this.advancedContextForm(t,room),this.advancedTelemetry('rooms',room,t,d));
+        const cf=this.setupForm(row,this.t("Salvează toleranța","Save tolerance"),()=>{
+          try{this.setupAction("comfort_bounds",{room_ids:[room.id],lower_c:this.comfortNumber(lo.value,-3,0),upper_c:this.comfortNumber(hi.value,0,3)});}
+          catch(e){this.setupError=String(e.message);this.render();}
+        });
+        const [low,high]=this.roomComfortBounds(room),[lo,hi]=this.comfortFields(cf.form,low,high);
+        cf.form.append(this.node("small",this.t("Limite de confort, nu ținte noi. Echilibrarea hidraulică și protecția la condens rămân independente.","Comfort limits, not new targets. Hydraulic balancing and condensation protection remain independent."),"muted"));cf.finish();
         const mfCond=this.setupForm(row,this.t("Salvează marja anti-condens","Save condensation margin"),()=>this.setupAction("condensation_margin",{id:room.id,value:Number(cm.value)}));
         const cm=this.setupField(mfCond.form,this.t("Marjă avertizare condens (°C)","Condensation warning margin (°C)"),"number",room.condensation_margin_c??2);cm.min=2;cm.max=5;cm.step=.1;cm.required=true;mfCond.form.append(this.node("small",this.t("Prag informativ, nu protecție fizică. Respectă cerințele producătorului.","Advisory threshold, not physical protection. Follow manufacturer requirements."),"muted"));mfCond.finish();
         if(t.floors.length>1){const mf=this.setupForm(row,this.t("Mută camera","Move room"),()=>this.setupAction("move_room",{id:room.id,floor_id:floor.value}));const floor=this.setupField(mf.form,this.t("Etaj","Floor"),"select",room.floor_id,floorOptions);mf.finish();}
@@ -2256,6 +2672,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
           const cn=this.setupField(cf.form,this.t("Nume","Name"),"text",c.name);cn.required=true;
           const cp=this.setupField(cf.form,this.t("Poziție","Position"),"number",c.position);cp.required=true;cp.min=1;cp.step=1;
           const cl=this.setupField(cf.form,this.t("Lungime (m)","Length (m)"),"number",c.length_m??"");cl.min=0.01;
+          if(Number.isFinite(c.hub_legacy_flow_lmin))details.append(this.node("p",this.t("Debit declarat AHS (nu măsurare actuală): ","Declared AHS flow (not current measurement): ")+c.hub_legacy_flow_lmin+" L/min","muted"));
           cf.finish();row.append(details);
           this.setupRemove(row,"circuits",c.id,this.t("Circuit ","Loop ")+c.position);
         }
@@ -2275,139 +2692,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         f.finish();
       }else section.append(this.node("p",this.t("Adaugă mai întâi un etaj.","Add a floor first.")));
     }
-    if(this.setupStep===4){
-      section.append(this.node("p",this.t("Ce echipament încălzește casa? Poți adăuga mai multe surse.","What equipment heats the home? You can add multiple sources.")));
-      const types=[["heat_pump",this.t("Pompă de căldură","Heat pump")],["gas",this.t("Centrală pe gaz","Gas boiler")],["electric",this.t("Electric","Electric")],["biomass",this.t("Lemne / peleți","Wood / pellets")],["district",this.t("Termoficare","District heating")],["hybrid",this.t("Hibrid","Hybrid")],["other",this.t("Altă sursă","Other source")],["unintegrated",this.t("Fără integrare","Not integrated")]];
-      for(const source of t.sources){
-        const row=this.node("div",undefined,"setup-item");row.append(this.node("strong","♨️ "+source.name+" · "+(types.find(x=>x[0]===source.source_type)?.[1]||source.source_type)));
-        const f=this.setupForm(row,this.t("Aplică numele","Apply name"),()=>this.setupAction("rename",{collection:"sources",id:source.id,name:name.value}));
-        const name=this.setupField(f.form,this.t("Nume sursă","Source name"),"text",source.name);name.required=true;f.finish();
-        if(source.source_type==="heat_pump"){
-          const ref=this.node("details",undefined,"remove-confirm");ref.append(this.node("summary",this.t("Model și parametri documentați","Model and documented parameters")));
-          const fields={};
-          const form=this.setupForm(ref,this.t("Salvează referința","Save reference"),()=>this.setupAction("equipment_reference",{id:source.id,profile:model.value||null,settings:Object.fromEntries(Object.entries(fields).filter(([,v])=>v.value!=="").map(([k,v])=>[k,Number(v.value)]))}));
-          const model=this.setupField(form.form,this.t("Model confirmat","Confirmed model"),"select",source.equipment_profile||"",[["",this.t("Generic / neconfirmat","Generic / unconfirmed")],["hyundai_r32_mono_6_be30","Hyundai HYHC-V6W/D2N8-BE30"]]);
-          form.form.append(this.node("small",this.t("Selectează doar modelul exact de pe etichetă. Parametrii sunt opționali, copiați manual din controler; nu sunt comenzi. Schimbarea pornește o nouă perioadă de analiză.","Select the exact nameplate model. Optional parameters are manually copied from the controller, not commands. Changes start a new analysis epoch."),"muted"));
-          for(const [k,ro,en] of [["T4HMIN","Prag inferior încălzire (°C)","Heating lower threshold (°C)"],["T4_AHS_ON","Prag exterior AHS (°C)","AHS outdoor threshold (°C)"],["T1SETH1","Curba 9 · tur la rece (°C)","Curve 9 · cold supply (°C)"],["T1SETH2","Curba 9 · tur la cald (°C)","Curve 9 · warm supply (°C)"],["T4H1","Curba 9 · exterior rece (°C)","Curve 9 · cold outdoor (°C)"],["T4H2","Curba 9 · exterior cald (°C)","Curve 9 · warm outdoor (°C)"],["dT1SH","Histerezis tur (°C)","Supply hysteresis (°C)"],["t_INTERVAL_H","Pauză compresor (min)","Compressor pause (min)"],["t_DELAY_PUMP","Postcirculație (min)","Pump overrun (min)"],["dT1_AHS_ON","Diferență tur AHS (°C)","AHS supply difference (°C)"],["t_AHS_DELAY","Întârziere AHS (min)","AHS delay (min)"]]){
-            fields[k]=this.setupField(form.form,k+" · "+this.t(ro,en),"number",source.controller_reference?.[k]??"");fields[k].step="any";
-          }
-          for(const [k,ro,en] of [["T4HMAX","Prag superior încălzire (°C)","Heating upper threshold (°C)"],["t_T4_FRESH_H","Actualizare meteo (ore)","Weather refresh (hours)"],["dTSH","Histerezis aer (°C)","Room hysteresis (°C)"]]){
-            fields[k]=this.setupField(form.form,k+" · "+this.t(ro,en),"number",source.controller_reference?.[k]??"");fields[k].step="any";
-          }
-          for(const [k,ro,en,opts] of [
-            ["circulator_pwm1_verified","SHIMGE APM25-9-130 PWM1 și semnal duty PWM confirmate","SHIMGE APM25-9-130 PWM1 and duty signal confirmed",[["0",this.t("Neconfirmate","Unconfirmed")],["1",this.t("Confirmate","Confirmed")]]],
-            ["declared_curve","Curba de încălzire declarată","Declared heating curve",Array.from({length:9},(_,i)=>[String(i+1),String(i+1)])],
-            ["curve_regime","Regim curbă","Curve regime",[["0",this.t("Joasă","Low")],["1",this.t("Înaltă","High")]]],
-            ["emitter_type","Terminale zona 1","Zone 1 emitters",[["0","VCV"],["1",this.t("Calorifere","Radiators")],["2","IPAT"]]],
-            ["water_control","Control temperatură apă","Water temperature control",[["0",this.t("Nu","No")],["1",this.t("Da","Yes")]]],
-            ["room_control","Control temperatură cameră","Room temperature control",[["0",this.t("Nu","No")],["1",this.t("Da","Yes")]]],
-            ["external_thermostat","Mod termostat extern","External thermostat mode",[["0",this.t("Nu","No")],["1",this.t("Comutare mod","Mode switch")],["2","ON/OFF Z1"],["3","ON/OFF Z1+Z2"]]]]){
-            fields[k]=this.setupField(form.form,k+" · "+this.t(ro,en),"select",String(source.controller_reference?.[k]??""),[["",this.t("Necunoscut","Unknown")],...opts]);
-          }
-          form.finish();row.append(ref);
-          if(source.equipment_profile==="hyundai_r32_mono_6_be30"){
-            const cap=this.node("details",undefined,"remove-confirm");cap.append(this.node("summary",this.t("Import tabel capacitate documentat","Import documented capacity grid")));
-            const grid=source.capacity_reference;
-            if(grid)cap.append(this.node("p",grid.model+" · "+grid.source));
-            const imp=this.setupForm(cap,this.t("Importă referința JSON","Import JSON reference"),()=>this.setupAction("capacity_reference",{id:source.id,content:area.value}));
-            const area=this.node("textarea");area.rows=5;area.required=true;area.setAttribute("aria-label",this.t("Tabel capacitate JSON","JSON capacity table"));imp.form.append(area,this.node("small",this.t("Import local din documentația proprie, nu descărcare automată. Tabelul nu comandă echipamentul și nu stabilește limite de siguranță.","Local import from your own documentation, not an automatic download. The grid does not control equipment or define safety limits."),"muted"));imp.finish();
-            if(grid){const remove=this.setupForm(cap,this.t("Elimină referința","Remove reference"),()=>this.setupAction("capacity_reference",{id:source.id,content:null}));remove.finish();}
-            row.append(cap);
-          }
-        }
-        if(source.source_type==="gas"){
-          const ref=this.node("details",undefined,"remove-confirm");ref.append(this.node("summary",this.t("Model documentat centrală","Documented boiler model")));
-          const form=this.setupForm(ref,this.t("Salvează referința","Save reference"),()=>this.setupAction("equipment_reference",{id:source.id,profile:model.value||null,settings:{}}));
-          const model=this.setupField(form.form,this.t("Model confirmat","Confirmed model"),"select",source.equipment_profile||"",[["",this.t("Generic / neconfirmat","Generic / unconfirmed")],["ariston_genus_one_plus_wifi_24","Ariston GENUS ONE+ WI-FI 24 · 3301018"]]);
-          form.form.append(this.node("small",this.t("Confirmă codul de pe etichetă. Datele nominale G20 nu sunt date GPL.","Confirm nameplate code. G20 nominal data are not LPG data."),"muted"));form.finish();row.append(ref);
-        }
-        const roles=[
-          ["supply_temperature","Temperatură tur","Supply temperature"],["return_temperature","Temperatură retur","Return temperature"],
-          ["flow","Debit","Flow"],["electrical_power","Putere electrică","Electrical power"],
-          ["electrical_energy","Energie electrică","Electrical energy"],["thermal_power","Putere termică","Thermal power"],
-          ["thermal_energy","Energie termică","Thermal energy"],["compressor","Compresor","Compressor"],
-          ["defrost","Degivrare","Defrost"],["burner","Arzător","Burner"],["pump","Pompă de circulație","Circulation pump"],
-          ["pressure","Presiune","Pressure"],["target_supply_temperature","Țintă tur raportată","Reported supply target"],["compressor_frequency","Frecvență compresor","Compressor frequency"],["requested_compressor_frequency","Frecvență compresor cerută","Requested compressor frequency"],["pump_pwm","Semnal PWM circulator","Circulator PWM signal"],["auxiliary_heat_request","Cerere sursă auxiliară","Auxiliary heat request"]];
-        const entities=d.source_entities||[], bindings=(t.telemetry||[]).filter(b=>b.group==="sources"&&b.owner_id===source.id);
-        const readings=(d.source_readings||[]).filter(b=>b.owner_id===source.id);
-        const sensorBox=this.node("div",undefined,"setup-item");
-        sensorBox.append(this.node("h3",this.t("Senzorii echipamentului","Equipment sensors")),
-          this.node("small",this.t("Selectează entitățile existente; valorile sunt cele raportate la deschiderea formularului. Poți lăsa câmpurile necompletate.","Select existing entities; values are snapshots at form load. Fields can be left blank.")));
-        const fields={};
-        const sf=this.setupForm(sensorBox,this.t("Salvează senzorii","Save sensors"),()=>this.setupAction("source_bindings",{id:source.id,bindings:Object.fromEntries(Object.entries(fields).map(([role,field])=>[role,field.value||null]))}));
-        const isPump=source.source_type==="heat_pump";
-        const tokens=source.name.toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>=4);
-        const score=e=>tokens.reduce((n,w)=>n+Number((e.name+" "+e.entity_id).toLowerCase().includes(w)),0);
-        const optionsFor=role=>entities.filter(e=>e.roles.includes(role)).sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name))
-          .map(e=>[e.entity_id,(score(e)?"★ ":"")+e.name+" · "+(e.state??"—")+(e.unit?" "+e.unit:"")+" ("+e.entity_id+")"]);
-        for(const [role,ro,en] of roles){
-          const current=bindings.find(b=>b.role===role)?.entity_id||"";
-          if(!current&&((isPump&&role==="burner")||(!isPump&&["compressor","defrost","compressor_frequency","requested_compressor_frequency","pump_pwm","auxiliary_heat_request"].includes(role))))continue;
-          const options=[["",this.t("Neasociat","Not linked")],...optionsFor(role)];
-          if(current&&!options.some(x=>x[0]===current))options.push([current,current+" · "+this.t("Verifică entitatea","Review entity")]);
-          fields[role]=this.entityField(sf.form,this.t(ro,en),current,options);
-          const reading=readings.find(x=>x.role===role);
-          if(current)sf.form.append(this.node("small",reading?.status==="reported"?String(reading.value)+(reading.unit?" "+reading.unit:""):this.t("Citire indisponibilă sau invalidă","Unavailable or invalid reading"),"muted"));
-        }
-        sf.finish();row.append(sensorBox);
-        if(["gas","other","hybrid","unintegrated"].includes(source.source_type)){
-          const fuelBox=this.node("details",undefined,"remove-confirm");fuelBox.append(this.node("summary",this.t("Contor consum gaz / GPL din HA","Gas / LPG consumption meter from HA")));
-          if(source.fuel?.meter_entity){fuelBox.append(this.node("p",this.t("Există deja un contor de combustibil configurat în setările avansate. Nu adăuga un al doilea pentru același consum.","A fuel meter is already configured in advanced settings. Do not add a second meter for the same consumption.")));}
-          else{
-            const current=source.raw_fuel_meter||{};
-            const ff=this.setupForm(fuelBox,this.t("Salvează contorul","Save meter"),()=>this.setupAction("raw_fuel_meter",{id:source.id,kind:kind.value,entity_id:meter.value||null}));
-            const kind=this.setupField(ff.form,this.t("Combustibil","Fuel"),"select",current.kind||"natural_gas",[["natural_gas",this.t("Gaz natural","Natural gas")],["lpg","GPL / LPG"]]);
-            const options=[["",this.t("Fără contor (manual)","No meter (manual)")],...entities.filter(e=>["kWh","m3","L","kg"].includes(e.counter_unit)).map(e=>[e.entity_id,e.name+" · "+e.counter_unit+" ("+e.entity_id+")"])];
-            if(current.entity_id&&!options.some(x=>x[0]===current.entity_id))options.push([current.entity_id,current.entity_id]);
-            const meter=this.entityField(ff.form,this.t("Contor cumulativ","Cumulative meter"),current.entity_id||"",options);
-            ff.form.append(this.node("small",this.t("Alege un contor cumulativ de consum, nu nivelul rezervorului sau puterea instantanee. Unitatea se preia din HA. Nu este necesară conversia în kWh.","Select a cumulative consumption meter, not tank level or instantaneous power. Unit is read from HA; no kWh conversion is needed.")));ff.finish();
-          }
-          row.append(fuelBox);
-        }
-        const props=this.node("details",undefined,"remove-confirm");props.append(this.node("summary",this.t("Agent termic și măsurători","Fluid and measurements")));
-        const pf=this.setupForm(props,this.t("Salvează proprietățile","Save properties"),()=>this.setupAction("source_properties",{id:source.id,fluid_type:fluid.value,density_kg_m3:num(density),cp_j_kgk:num(cp),tariff:num(tariff),currency:currency.value||null,power_boundary_confirmed:power.checked,energy_boundary_confirmed:energy.checked}));
-        const fluid=this.setupField(pf.form,this.t("Agent termic","Heat transfer fluid"),"select",source.fluid_type||"unknown",[["unknown",this.t("Necunoscut","Unknown")],["water",this.t("Apă","Water")],["propylene_glycol",this.t("Propilen glicol","Propylene glycol")],["ethylene_glycol",this.t("Etilen glicol","Ethylene glycol")],["other",this.t("Altul","Other")]]);
-        const density=this.setupField(pf.form,this.t("Densitate (kg/m³)","Density (kg/m³)"),"number",source.density_kg_m3??"");
-        const cp=this.setupField(pf.form,this.t("Căldură specifică (J/kg·K)","Specific heat (J/kg·K)"),"number",source.cp_j_kgk??"");
-        const tariff=this.setupField(pf.form,this.t("Tarif electric / kWh","Electric tariff / kWh"),"number",source.tariff??"");
-        const currency=this.setupField(pf.form,this.t("Monedă (RON, EUR)","Currency (RON, EUR)"),"text",source.currency||"");
-        const check=(label,value)=>{const l=this.node("label",label),c=this.node("input");c.type="checkbox";c.checked=value===true;l.prepend(c);pf.form.append(l);return c;};
-        const power=check(this.t("Confirm limitele măsurătorilor de putere","Confirm compatible power boundaries"),source.power_boundary_confirmed);
-        const energy=check(this.t("Confirm limitele contoarelor de energie","Confirm compatible energy boundaries"),source.energy_boundary_confirmed);
-        pf.form.append(this.node("small",this.t("Introdu densitatea și căldura specifică împreună, din datele agentului termic. Confirmă limitele numai dacă măsurătorile sunt compatibile.","Enter density and specific heat together from the fluid data. Confirm boundaries only for compatible measurements."),"muted"));pf.finish();row.append(props);
-        if(["heat_pump","hybrid"].includes(source.source_type)){
-          const signed=this.node("details",undefined,"remove-confirm");signed.append(this.node("summary",this.t("Măsurarea pierderilor la degivrare","Defrost heat loss measurement")));
-          const powerBinding=bindings.find(b=>b.role==="thermal_power")?.entity_id;
-          const df=this.setupForm(signed,this.t("Salvează confirmarea","Save confirmation"),()=>this.setupAction("defrost_signed_power",{id:source.id,confirmed:flag.checked}));
-          const label=this.node("label",this.t("Confirm: puterea termică este pozitivă către instalație și negativă când se extrage căldură","Confirm: thermal power is positive toward the system and negative when heat is extracted"));
-          const flag=this.node("input");flag.type="checkbox";flag.checked=Boolean(powerBinding&&source.defrost_signed_power_entity===powerBinding&&source.power_boundary_confirmed);flag.disabled=!powerBinding||source.power_boundary_confirmed!==true;label.prepend(flag);df.form.append(label,this.node("small",this.t("Necesită senzor de putere termică și limite de măsurare confirmate. Nu confirma pentru senzori care afișează numai valori pozitive.","Requires thermal power sensor and confirmed measurement boundaries. Do not confirm for unsigned sensors."),"muted"));df.finish();row.append(signed);
-        }
-        const modes=this.node("details",undefined,"remove-confirm");modes.append(this.node("summary",this.t("Regim de funcționare raportat","Reported operating mode")));
-        const modeFields={}, existing=source.mode_binding||{};
-        const mof=this.setupForm(modes,this.t("Salvează regimurile","Save operating modes"),()=>this.setupAction("source_mode",{id:source.id,entity_id:modeSensor.value||null,states:Object.fromEntries(Object.entries(modeFields).map(([k,v])=>[k,v.value]))}));
-        const modeOptions=[["",this.t("Neasociat","Not linked")],...entities.filter(e=>e.entity_id.startsWith("sensor.")).sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name)).map(e=>[e.entity_id,e.name+" · "+(e.state??"—")])];
-        if(existing.entity_id&&!modeOptions.some(x=>x[0]===existing.entity_id))modeOptions.push([existing.entity_id,existing.entity_id]);
-        const modeSensor=this.entityField(mof.form,this.t("Senzor regim","Mode sensor"),existing.entity_id||"",modeOptions);
-        for(const [k,ro,en] of [["heating","Încălzire","Heating"],["cooling","Răcire","Cooling"],["dhw","ACM","Domestic hot water"],["standby","Așteptare","Standby"],["defrost","Degivrare","Defrost"],["off","Oprit","Off"]]){
-          modeFields[k]=this.setupField(mof.form,this.t(ro,en),"text",Object.keys(existing.mapping||{}).find(raw=>existing.mapping[raw]===k)||"");
-        }
-        mof.form.append(this.node("small",this.t("Introdu exact stările raportate de senzor; nu sunt comenzi.","Enter exact reported sensor states; these are not commands."),"muted"));mof.finish();row.append(modes);
-        row.append(this.advancedEconomics(source,d));
-        this.setupRemove(row,"sources",source.id,source.name);section.append(row);
-      }
-      for(const zone of t.zones){
-        const row=this.node("div",undefined,"setup-item");row.append(this.node("h3",zone.name));
-        const zf=this.setupForm(row,this.t("Confirmă modul de lucru","Confirm operating setup"),()=>this.setupAction("zone_settings",{id:zone.id,operating_mode:op.value,circuit_control:cc.value}));
-        const op=this.setupField(zf.form,this.t("Cum este reglată temperatura apei?","How is water temperature controlled?"),"select",zone.operating_mode,[["unknown",this.t("Nu știu","Not sure")],["weather",this.t("Automat după vreme","Weather compensation")],["fixed",this.t("Temperatură fixă","Fixed temperature")],["onoff",this.t("Pornit/oprit după termostat","Thermostat on/off")]]);
-        const cc=this.setupField(zf.form,this.t("Cum sunt reglate circuitele?","How are the loops controlled?"),"select",zone.circuit_control,[["unknown",this.t("Nu știu","Not sure")],["manual",this.t("Manual, de la debitmetre","Manual flow meters")],["open",this.t("Permanent deschise","Always open")],["automatic",this.t("Automat, cu actuatoare","Automatic actuators")]]);
-        zf.form.append(this.node("small",this.t("Recomandările sunt disponibile doar cu tur fix sau compensat meteo și circuite manuale/deschise.","Advice requires fixed or weather-compensated supply and manual/open loops.")));zf.finish();row.append(this.advancedHybrid(zone));section.append(row);
-      }
-      const f=this.setupForm(section,this.t("Adaugă sursă","Add source"),()=>this.setupAction("add_source",{name:name.value,source_type:kind.value,zone_ids:zones.filter(x=>x.checked).map(x=>x.value)}));
-      const name=this.setupField(f.form,this.t("Nume sursă nouă","New source name"),"text");name.required=true;
-      const kind=this.setupField(f.form,this.t("Tip echipament","Equipment type"),"select","heat_pump",types);
-      const zones=t.zones.map(z=>{const label=this.node("label",z.name);const input=this.node("input");input.type="checkbox";input.value=z.id;input.checked=t.zones.length===1;label.prepend(input);f.form.append(label);return input;});
-      f.finish();
-    }
+    if(this.setupStep===4)this.renderSourceSelection(section,t);
     if(this.setupStep===5){
       section.append(this.node("p",this.t("Poți încheia configurarea chiar dacă nu ai toți senzorii sau circuitele. Analizele care au nevoie de date lipsă rămân indisponibile.","You can finish without every sensor or loop. Analyses that require missing data remain unavailable.")));
       for(const [icon,label,done] of steps.slice(0,5))section.append(this.node("p",icon+" "+label+" — "+(done?this.t("Configurat","Configured"):this.t("De verificat","Review needed"))));
@@ -2430,7 +2715,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       ["Echilibrare hidraulică","Hydraulic balancing","Notează toate debitele reale într-o observație inițială. Respectă limitele de debit și presiune ale producătorului; nu opri protecțiile. Un debit egal nu garantează un necesar egal. Când modifici fizic un debitmetru, recitește toate circuitele și înregistrează reglajul.","Record all actual flows in an initial observation. Follow manufacturer flow and pressure limits; never disable safeguards. Equal flow does not imply equal demand. After physically adjusting a flow meter, remeasure every loop and log the change."],
       ["Recomandări și stabilizare","Advice and settling","Algoritmul solicită minimum 48 h de observație și 90% citiri comune pe fiecare interval de 6 ore; direcția trebuie susținută în minimum 3 din 4 intervale pe zi, fără abatere inversă semnificativă. Nu regla repetat în perioada de stabilizare. Compară abaterile relative și condițiile meteo. Valorile de probă sunt orientative, nu comenzi sau garanții.","The algorithm requires at least 48 h of observation and 90% common readings per six-hour block; direction must be supported by at least 3 of 4 blocks per day, with no significant reversal. Avoid repeated adjustments during settling. Compare relative errors and weather. Trial values are advisory, not commands or guarantees."],
       ["Curba de compensare meteo","Weather compensation curve","Dacă toate camerele sunt aproximativ echilibrate, dar prea reci sau prea calde, verifică nivelul curbei în condiții comparabile. O singură cameră rece nu justifică ridicarea curbei pentru toată casa. Nu interpreta o abatere de 1°C ca o modificare obligatorie de 1°C pe tur.","If rooms are relatively balanced but all too cold or warm, review curve level under comparable conditions. One cold room does not justify raising the whole-house curve. A 1°C error does not imply a mandatory 1°C supply adjustment."],
-      ["Senzori, calibrare și toleranță","Sensors, calibration and tolerance","Folosește temperatura reală, nu ținta termostatului. Corecția locală se adaugă după conversia în °C, fără modificarea entității HA. Verifică senzorul cu o referință adecvată. Toleranța individuală schimbă indicatorul de confort, nu pragurile de reglaj. Modificările de configurație reiau colectarea eligibilă.","Use actual temperature, not the thermostat target. Local correction is added after °C conversion without modifying HA entities. Verify with a suitable reference. Individual tolerance changes comfort display, not adjustment thresholds. Configuration changes restart eligible collection."],
+      ["Senzori, calibrare și toleranță","Sensors, calibration and tolerance","Folosește temperatura reală, nu ținta termostatului. Corecția locală se adaugă după conversia în °C, fără modificarea entității HA. Verifică senzorul cu o referință adecvată. Limitele individuale sunt abateri acceptabile în analiza confortului; ținta rămâne obiectivul. Modificările de configurație reiau colectarea eligibilă.","Use actual temperature, not the thermostat target. Local correction is added after °C conversion without modifying HA entities. Verify with a suitable reference. Individual limits are acceptable deviations in comfort analysis; the target remains the objective. Configuration changes restart eligible collection."],
       ["Istoric și acoperirea datelor","History and coverage","Datele lipsă nu sunt zero. Istoricul detaliat păstrează 8 zile, iar mediile zilnice eligibile până la 365 zile UTC încheiate. Nu se inventează date anterioare instalării. Citirile brute din Recorder pot fi consultate separat. Mediile pe termen lung pot proveni din configurații diferite și nu sunt folosite la reglaje.","Missing data is not zero. Detailed history retains eight days and eligible daily means up to 365 completed UTC days. No invented pre-installation readings. Existing raw Recorder readings can be viewed separately. Long-term means can span configurations and are not used for adjustments."],
       ["Consum electric, gaz și GPL","Electricity, gas and LPG","În Energie poți salva facturi sau cantități oricând. Alege kWh, m³, litri sau kg conform combustibilului, și lei/euro. Alimentarea rezervorului nu înseamnă consum. Contoarele HA trebuie să reprezinte indexul cumulativ, nu puterea sau nivelul rezervorului. Datele manuale și automate nu se însumează.","In Energy you can record bills or quantities whenever you choose. Select kWh, m³, liters or kg as applicable, and RON/EUR. A refill is not consumption. HA counters must represent cumulative consumption, not power or tank level. Manual and automatic records are not summed."],
       ["COP, putere și energie","COP, power and energy","Puterea se exprimă în W/kW, energia în kWh. Raportul Q/E agregat este energia termică asociată împărțită la energia electrică asociată. Acoperirea redusă sau excluderea ACM, standby și degivrare înseamnă că raportul nu este COP integral. Nu media rapoarte instantanee pentru consumul lunar.","Power is W/kW; energy is kWh. Aggregated Q/E is matched thermal energy divided by matched electricity. Low coverage or excluding DHW, standby and defrost means the ratio is not full-period COP. Do not average instantaneous ratios for monthly performance."],
@@ -2763,19 +3048,22 @@ class IrpatEfficiencyPanel extends HTMLElement {
         grid.append(this.card(this.t(ro,en),(t[key]||[]).length));
       if(this.dashboardPage==="energy"){
         if(entry.energy_save_failed)main.append(this.node("p",this.t("Istoricul electric nu a putut fi salvat.","Electricity history could not be saved."),"status-warm"));
-        main.append(this.weeklyReport(entry),this.energyHistory(entry),this.fuelEconomics(entry),this.manualEnergy(entry),this.hybridCost(entry));
+        main.append(this.externalMeterPanel(entry),this.sharedEnergyPanel(entry),this.weeklyReport(entry),this.energyHistory(entry),this.fuelEconomics(entry),this.manualEnergy(entry),this.hybridCost(entry));
         if(this.viewMode==='expert')main.append(this.areaMetrics(entry));
         if(this.viewMode==="expert")main.append(this.exportData(entry),this.configurationBackup(entry));
         continue;
       }
       if(this.dashboardPage==="analysis"){
+        main.append(this.balanceHeader(entry),this.balancePanel(entry),this.climatePanel(entry));
+        this.predictiveComfort(main,entry.hub_energy?.prediction);
+        if(this.viewMode==="expert")this.extendedPrediction(main,entry.hub_energy?.prediction,id=>[...(entry.topology.rooms||[]),...(entry.topology.sources||[])].find(x=>x.id===id)?.name);
         main.append(this.intelligencePanel(entry),this.liveDiagnostics(entry),this.defrostHistory(entry),this.modeHistory(entry),this.alertSettings(entry));
         if(this.viewMode==="expert")main.append(grid,this.thermalDiagnostics(entry),this.weatherObservations(entry),this.inertiaReview(entry),this.buildingReports(entry),this.exportData(entry),this.configurationBackup(entry));
         else main.append(this.node("p",this.t("Activează Expert pentru analiza curbei meteo, inerției, rapoarte și export.","Select Expert for weather curve, inertia, reports and export."),"page-intro"));
         continue;
       }
       const showRooms=this.dashboardPage==="home";
-      if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry));
+      if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry),this.universalEmitterPanel(entry));
       else main.append(this.node("p",this.t("Distribuitoare, observații de debit și reglaje manuale.","Distributors, flow observations and manual adjustments."),"page-intro"));
       const rooms = new Map((t.rooms||[]).map(r=>[r.id,r]));
       for (const floor of t.floors||[]) {
@@ -2858,7 +3146,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         else main.append(this.node("p",this.t("Activează Expert pentru profilurile de referință.","Select Expert for reference profiles."),"page-intro"));
       }
     }
-    main.append(this.node("p",this.t("Temperaturile sunt instantanee, cu toleranță de confort individuală (implicit ±0,3°C). Pragurile recomandărilor hidraulice rămân separate. Citirile expirate (peste 2 ore) sau cu timestamp în viitor sunt excluse. Istoricul local eșantionează la 5 minute, păstrează 8 zile și exclude rapoartele HA mai vechi de 2 ore; golurile rămân vizibile. Debitele se înregistrează manual în jurnal; nu sunt citiri live. Nu se transmit comenzi instalației.","Temperatures are snapshots, with individual comfort tolerance (default ±0.3°C). Hydraulic advice thresholds remain separate. Stale reports (over 2 hours old) and future timestamps are excluded. Local history samples every 5 minutes, retains 8 days and excludes HA reports older than 2 hours; gaps remain visible. Flows are recorded manually in the journal; they are not live readings. No commands are sent to equipment."),"muted"));
+    main.append(this.node("p",this.t("Temperaturile sunt instantanee, cu limite individuale de confort (implicit −0,3/+0,3°C). Pragurile recomandărilor hidraulice rămân separate. Citirile expirate (peste 2 ore) sau cu timestamp în viitor sunt excluse. Istoricul local eșantionează la 5 minute, păstrează 8 zile și exclude rapoartele HA mai vechi de 2 ore; golurile rămân vizibile. Debitele se înregistrează manual în jurnal; nu sunt citiri live. Nu se transmit comenzi instalației.","Temperatures are snapshots, with individual comfort limits (default −0.3/+0.3°C). Hydraulic advice thresholds remain separate. Stale reports (over 2 hours old) and future timestamps are excluded. Local history samples every 5 minutes, retains 8 days and excludes HA reports older than 2 hours; gaps remain visible. Flows are recorded manually in the journal; they are not live readings. No commands are sent to equipment."),"muted"));
     main.addEventListener('input',event=>{const form=event.target?.closest?.('form');if(form)form.dataset.unsaved='true';});
     main.addEventListener('submit',event=>{if(event.target?.dataset&&!event.target.dataset.manualLedger)delete event.target.dataset.unsaved;});
     root.append(main);
