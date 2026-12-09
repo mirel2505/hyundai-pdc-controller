@@ -1,0 +1,6 @@
+# Termic Hub 0.7.11 — feedback checkpoint
+
+- Use explicitly selected weather entity from HA registry platform meteo_romania. No hardcoded locality or automatic selection. Legacy direct Open-Meteo settings inactive; no direct API calls by Termic Hub. Weather entity name supplies locality. Read available weather fields, normalize units, derive dew point. Solar/soil sensors only when uniquely tied to the same device, no fabricated depth. Hourly forecast only if supported. Preserve history and separate identity. Portable restore requires reselecting weather source.
+- Common-temperature reference notification only in Expert Analysis; setup keeps shared sensor markers. Genuine incompatible configuration warning remains. Do not merge physical rooms or loops.
+- Flow capture: source and start controls before entries, live countdown, prevent entry before sensor window opens, explicit restart confirmation before clearing readings, enable save only after 20s and all required readings, no initial adjustment checkboxes. Backend measurement and stability validation unchanged. Date/phase spacing fixed.
+- CI candidate and core required; validated exact-tree publication through release branch only. No live HA changes. Real installation and testing not yet confirmed.

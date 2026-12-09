@@ -230,6 +230,8 @@ def build(upstream):
     apply_shared_balance(TARGET)
     from separate_hydraulics_patch import apply as apply_separate_hydraulics
     apply_separate_hydraulics(TARGET)
+    from ui_0711_patch import apply as apply_ui_0711
+    apply_ui_0711(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.10.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.10.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.11.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.11.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.10.js");
+      await import("/hyundai_controller/panel-0.7.11.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -43,6 +43,12 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
             source_total_m3h:1.5,context:{source_flow:{entity_id:req.source_flow_entity_id,method:"sensor"}}};
           entry.journal.push(row);entry.hub_hydraulic[req.manifold_id]={reference:row,source_live_m3h:1.5,model:{status:"calibration_required",estimated_lmin:{}}};
           return row;
+        }
+        if(req.type.endsWith("/configuration_action")&&req.action==="hub_climate"){
+          window.climateSelection=req.payload;
+          topology.hub_climate={provider:"meteo_romania",entity_id:req.payload.entity_id};
+          entry.hub_climate={status:"modeled",location_name:"Meteo România - City B",valid_at:Date.now()/1000,modeled:{temperature_2m:2},units:{temperature_2m:"°C"},hourly_supported:false};
+          return {revision:"two",topology};
         }
         if(req.type.endsWith("/configuration_action")&&req.action==="comfort_bounds"){
           window.savedBounds=req.payload;
@@ -103,6 +109,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       e.topology.manifolds=[{id:"m",name:"Distribuitor test",floor_id:"f",zone_id:"z"}];
       e.topology.circuits=[{id:"a",name:"Bucla A",position:1,manifold_id:"m",room_id:"r"},{id:"b1",name:"Bucla B",position:2,manifold_id:"m",room_id:"r"}];
       e.hub_hydraulic={m:{reference:null,model:{status:"calibration_required",estimated_lmin:{}}}};
+      e.hub_weather_options=[{entity_id:"weather.city_a",name:"Meteo România - City A",available:true},{entity_id:"weather.city_b",name:"Meteo România - City B",available:true}];
       e.balance_advice={z:{name:"Main heating",status:"initial_flow_reference_required",missing_manifolds:["m"],rooms:{}}};
       e.hub_energy={external_meters:{p:{entity_id:"sensor.external",source_name:"Hyundai",started_at:Date.UTC(2026,1,12)/1000,discontinuities:0,current:{daily:{kwh:2},monthly:{kwh:12}},history:{daily:[{period:"2026-02-12",kwh:2,costs:{RON:2.4}}],monthly:[{period:"2026-02-01",kwh:12,costs:{RON:14.4}}]}}}};
       const parent=document.querySelector("hyundai-pdc-panel-v0601");
@@ -119,10 +126,16 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     const flow=child.locator('[data-hub-manifold="m"]');
     await flow.getByText("Configurează debitele inițiale",{exact:true}).waitFor();
     await flow.getByLabel("Entitate debit sursă").selectOption("sensor.test_flow");
+    const readings=flow.locator(".flow-fields input[type=number]");
+    assert.equal(await readings.nth(0).isDisabled(),true);
+    assert.equal(await flow.getByText("Reglat fizic",{exact:true}).count(),0);
+    assert.equal(await flow.getByRole("button",{name:"Salvează referința inițială"}).isDisabled(),true);
+    await page.clock.install();
     await flow.getByRole("button",{name:"Începe măsurarea debitmetrelor"}).click();
     await page.waitForFunction(()=>!!window.measurementRequest);
-    const readings=flow.locator(".flow-fields input[type=number]");
     await readings.nth(0).fill("1");await readings.nth(1).fill("0.9");
+    assert.equal(await flow.getByRole("button",{name:"Salvează referința inițială"}).isDisabled(),true);
+    await page.clock.fastForward(21000);
     await flow.getByRole("button",{name:"Salvează referința inițială"}).click();
     await page.waitForFunction(()=>window.journalRequest?.phase==="before");
     assert.deepEqual(await page.evaluate(()=>window.journalRequest.readings),{a:1,b1:.9});
@@ -140,6 +153,11 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await meter.getByText("2026-02-01 · 12.00 kWh",{exact:true}).waitFor();
     await analysis.click();
     await child.getByRole("heading",{name:"Climă și prognoză",exact:true}).waitFor();
+    assert.equal(await child.getByLabel("Entitate Meteo România").inputValue(),"");
+    await child.getByLabel("Entitate Meteo România").selectOption("weather.city_b");
+    await child.getByRole("button",{name:"Salvează sursa meteo"}).click();
+    await page.waitForFunction(()=>window.climateSelection?.entity_id==="weather.city_b");
+    await child.getByRole("heading",{name:"City B",exact:true}).waitFor();
     const nav=child.locator(".dashboard-nav button");
     for(let i=0;i<await nav.count();i++){
       await nav.nth(i).click();
