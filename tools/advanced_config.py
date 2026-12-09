@@ -6,7 +6,7 @@ from .ha_registry_reader import read_entities
 from .topology_edit import edit_item
 from .topology import TopologyError
 
-EXTRA_ACTIONS = {"advanced_telemetry", "advanced_fuel", "advanced_cop",
+EXTRA_ACTIONS = {"hub_assignment", "hub_unlink_source", "advanced_telemetry", "advanced_fuel", "advanced_cop",
                  "advanced_hybrid", "advanced_circuit", "advanced_emitters", "advanced_terminal", "advanced_terminal_intervention", "advanced_tariff_plan", "advanced_solar_plan"}
 
 
@@ -40,6 +40,13 @@ def candidates(hass):
 
 
 def apply(hass, topology, action, payload):
+    if action == "hub_assignment":
+        from .source_assignment import configure_assignment
+        return configure_assignment(topology,payload["id"],payload["strategy"],payload.get("primary"),payload["auxiliaries"])
+    if action == "hub_unlink_source":
+        if payload.get("confirmed") is not True:raise TopologyError("remove_confirmation_required")
+        from .source_assignment import unlink_source
+        return unlink_source(topology,payload["id"])
     if action == "advanced_tariff_plan":
         from ..tariff_scenarios import configure
         from .source_settings import set_source_settings
