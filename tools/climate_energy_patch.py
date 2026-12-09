@@ -12,6 +12,21 @@ def apply(target):
             s=s.replace(old,new)
         p.write_text(s)
 
+    from shutil import copy2
+    copy2(Path(__file__).parent/"climate_features.py",target/"climate_features.py")
+    edit("forecast_model.py",[
+        ('from statistics import mean','from statistics import mean\nfrom .climate_features import select as select_climate'),
+        ('        vs,ts=_score(model,valid),_score(model,test)',
+         '''        vs,ts=_score(model,valid),_score(model,test)
+        selected=select_climate(by_time,train,valid,test,t,x,model,_fit,predict)
+        if selected:
+            model,x=selected["model"],selected["x"]
+            vs,ts=selected["validation"],selected["test"]
+            item["climate_features"]={"group":selected["group"],"fields":selected["features"],
+                                      "validation":vs,"test":ts}
+        else:
+            item["climate_features"]={"status":"not_validated_or_unavailable"}''')
+    ])
     edit("intelligence_monitor.py",[
         ('from .advanced_context import read_context, forecast_points','from .advanced_context import read_context, forecast_points\nfrom .. import climate_context'),
         ('        self.forecast_cache=None\n\n    async def async_load', '        self.forecast_cache=None\n        self.hub_climate_cache=None\n\n    async def async_load'),
