@@ -41,7 +41,7 @@
       const grid=this.node("div",undefined,"grid");
       for(const [id,ro,en] of fields)if(Number.isFinite(data.modeled[id]))grid.append(this.card(this.t(ro,en),data.modeled[id].toFixed(id==="soil_moisture"?3:1)+" "+data.units[id]));
       box.append(grid,this.node("p",this.t("Raportat în Home Assistant: ","Reported in Home Assistant: ")+new Date(data.valid_at*1000).toLocaleString(),"muted"));
-      if(this.viewMode==="expert"&&data.hourly_supported===false)box.append(this.node("p",this.t("Entitatea nu furnizează prognoză orară; nu completăm orele din prognoza zilnică.","The entity does not expose hourly forecasts; daily forecasts are not interpolated."),"muted"));
+      if(data.hourly_supported===false)box.append(this.node("p",this.t("Prognoza orară nu este disponibilă de la această entitate. Echilibrarea termică și analiza hidraulică continuă normal; scenariile care necesită prognoză orară rămân indisponibile.","Hourly forecasts are unavailable from this entity. Thermal balancing and hydraulic analysis continue; hourly forecast scenarios remain unavailable."),"muted"));
     }
     const settings=this.node("details");settings.open=!active;settings.append(this.node("summary",this.t("Locație și sursă meteo","Location and weather source")));
     const form=this.node("form",undefined,"setup-form"),select=this.node("select");select.setAttribute("aria-label",this.t("Entitate Meteo România","Meteo Romania entity"));

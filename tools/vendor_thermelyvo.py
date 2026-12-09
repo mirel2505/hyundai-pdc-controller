@@ -232,6 +232,8 @@ def build(upstream):
     apply_separate_hydraulics(TARGET)
     from ui_0711_patch import apply as apply_ui_0711
     apply_ui_0711(TARGET)
+    from audit_0712_patch import apply as apply_audit_0712
+    apply_audit_0712(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

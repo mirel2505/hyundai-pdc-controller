@@ -98,6 +98,11 @@ def parse_anm(attributes,extras):
         if key=="soil_temperature":put(key,temperature(value,unit),-100,100)
         elif key=="soil_moisture" and unit=="m³/m³":put(key,number(value),0,1)
         elif key=="shortwave_radiation" and unit=="W/m²":put(key,number(value),0,2000)
+    # Same-device sensors with explicit units take precedence; Meteo Romania's
+    # native weather attributes are SI quantities, without declared soil depth.
+    if "shortwave_radiation" not in data:put("shortwave_radiation",number(attributes.get("shortwave_radiation")),0,2000)
+    if "soil_temperature" not in data:put("soil_temperature",number(attributes.get("soil_temperature")),-100,100)
+    if "soil_moisture" not in data:put("soil_moisture",number(attributes.get("soil_moisture")),0,1)
     return data
 
 def extra_readings(hass,entry,now):
@@ -127,10 +132,14 @@ def current(hass,topology,now):
     result["location_name"]=state.name
     features=state.attributes.get("supported_features",0)
     result["hourly_supported"]=type(features) is int and bool(features&2)
+    result["daily_supported"]=type(features) is int and bool(features&1)
     if state.state in ("unknown","unavailable"):return result
     stamp=reported_at(state)
     if not 0<=now-stamp<=2*HOUR:return result
-    data=parse_anm(state.attributes,extra_readings(hass,entry,now))
+    try:
+        data=parse_anm(state.attributes,extra_readings(hass,entry,now))
+    except (TypeError,ValueError,OverflowError):
+        return result
     if data:result.update(status="modeled",valid_at=stamp,modeled=data,model_run_at=None)
     return result
 
