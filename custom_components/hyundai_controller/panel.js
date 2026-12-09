@@ -116,6 +116,8 @@ function thermelyvoHass(hass,provider,language){
 }
 
 const UI_EN=Object.freeze({
+  "Încălzirea era pornită, dar s-a oprit în timpul modificării curbei. Reactivezi încălzirea zonei 1?":"Heating was on but stopped during the curve change. Re-enable zone 1 heating?",
+  "Se verifică stabilizarea și starea încălzirii…":"Checking stabilization and heating status…",
   "Temperatură exterioară de verificat":"Outdoor temperature to inspect",
   "Compară cu curba 1 · încălzire joasă Hyundai R32":"Compare with curve 1 · Hyundai R32 low-temperature heating",
   "Referință: tabel Hyundai R32, temperatură joasă. Curba 9: interpolare calculată; rotunjirea controlerului nu este confirmată.":"Reference: Hyundai R32 low-temperature table. Curve 9: calculated interpolation; controller rounding is not confirmed.",
@@ -2412,6 +2414,60 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(key==="curve")this.renderCurve9Editor();
     this.$("#editor").showModal();
   }
+  // A service-register write may turn zone 1 off on actual Midea firmware.
+  // Never infer that an initially OFF zone should be started.
+  async curveHeatingSnapshot(){
+    const id="switch."+this._panel.config.prefix+"_water_flow_temperature_control_zone_1";
+    const read=async id=>(await bounded(()=>this._hass.callApi("GET","states/"+id),10000,"Citire HA expirată.")).state;
+    const state=await read(id);
+    if(!["on","off"].includes(state))throw Error("Starea încălzirii zonei 1 este indisponibilă.");
+    const keys=["mode","weather","defrost","t4hmin","ambient_temperature_trigger_for_ahs","t4hmax"];
+    const settings=Object.fromEntries(await Promise.all(keys.map(async k=>[k,await read(this.id(k))])));
+    if(settings.mode!=="Heat"||settings.weather!=="on"||settings.defrost!=="off"||this.transitionBusy())throw Error("Regimul de încălzire sau compensarea meteo nu permite modificarea curbei.");
+    return {id,state,settings,read};
+  }
+  async restoreCurveHeating(before,expected){
+    // Verify the exact requested curve/points before considering a restart.
+    // Wait for delayed state reports, not merely the immediate service response.
+    const verify=async()=>{
+      for(const [k,val] of Object.entries(expected)){
+        if(number(await before.read(this.id(k)))!==Number(val))throw Error("Parametru neconfirmat: "+k);
+      }
+      for(const [k,val] of Object.entries(before.settings)){
+        if(await before.read(this.id(k))!==val)throw Error("Regim schimbat în timpul configurării: "+k);
+      }
+      if(this.transitionBusy())throw Error("Comutare AHS în curs.");
+      const state=await before.read(before.id);
+      if(!["on","off"].includes(state))throw Error("Starea încălzirii este indisponibilă.");
+      return state;
+    };
+    await new Promise(resolve=>setTimeout(resolve,15000));
+    let state=await verify();
+    if(before.state==="off"){
+      if(state!=="off")throw Error("Încălzirea a fost activată din exterior; verifică instalația.");
+      return false;
+    }
+    if(state==="on")return false;
+    const outside=number(await before.read(this.id("outside")));
+    const ceiling=number(before.settings.t4hmax),min=number(before.settings.t4hmin),ahs=number(before.settings.ambient_temperature_trigger_for_ahs);
+    const fault=await before.read("sensor."+this._panel.config.prefix+"_current_fault_error_code");
+    if(outside===null||ceiling===null||min===null||ahs===null||min!==ahs||outside>=ceiling||fault!=="OK")
+      throw Error("Reactivarea nu este sigură: verifică temperatura exterioară, pragurile AHS și codul de eroare. Încălzirea rămâne oprită.");
+    // An external OFF and the firmware side effect cannot be distinguished
+    // reliably from state history alone. Obtain explicit consent after OFF.
+    if(!window.confirm(this.uiText("Încălzirea era pornită, dar s-a oprit în timpul modificării curbei. Reactivezi încălzirea zonei 1?")))
+      throw Error("Curba a fost salvată. Încălzirea rămâne oprită la cererea utilizatorului.");
+    state=await verify();
+    if(state==="off"){
+      const nowOutside=number(await before.read(this.id("outside")));
+      const nowFault=await before.read("sensor."+this._panel.config.prefix+"_current_fault_error_code");
+      if(nowOutside===null||nowOutside>=ceiling||nowFault!=="OK")throw Error("Condițiile de reactivare s-au schimbat.");
+      await this.confirmedWrite(before.id,"on","off");
+    }
+    await new Promise(resolve=>setTimeout(resolve,10000));
+    if(await verify()!=="on")throw Error("Reactivarea încălzirii nu a rămas confirmată.");
+    return true;
+  }
   renderCurve9Editor(){
     const keys=["t4h1","t1seth1","t4h2","t1seth2"],labels9=["Exterior rece (°C)","Tur la rece (°C)","Exterior cald (°C)","Tur la cald (°C)"];
     const box=document.createElement("details");box.id="curve9-config";box.className="surface";
@@ -2472,6 +2528,9 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       if(!window.confirm(this.uiText("Salvezi cele patru puncte ale curbei 9? Curba activă rămâne neschimbată.")))return;
       this.busy=true;save.disabled=true;const done=[];
       try{
+        const before=await this.curveHeatingSnapshot();
+        const initialCurve=number(await before.read(this.id("curve")));
+        if(initialCurve===null||initialCurve===9)throw Error("Curba activă s-a schimbat.");
         // Preflight every register and active curve before the first write.
         for(const k of [...keys,"curve"]){const fresh=await this._hass.callApi("GET","states/"+this.id(k));if(!usable(fresh?.state)|| (k==="curve"?Number(fresh.state)===9:fresh.state!==originals[k]))throw Error("Stare schimbată: "+k);}
         // Maintain valid outdoor order when moving either endpoint.
@@ -2483,6 +2542,8 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
           if(!usable(curve?.state)||Number(curve.state)===9||this.state("defrost")!=="off"||this.transitionBusy())throw Error("Curba sau regimul pompei s-a schimbat.");
           await this.confirmedWrite(this.id(k),v[k],originals[k]);done.push(k);
         }
+        note.textContent=this.uiText("Se verifică stabilizarea și starea încălzirii…");
+        await this.restoreCurveHeating(before,{...v,curve:initialCurve});
         note.textContent=this.uiText("Punctele au fost confirmate. Poți selecta acum curba 9.");
         for(const k of keys)originals[k]=String(v[k]);
       }catch(e){note.textContent=this.uiText("Salvare neconfirmată sau parțială. Redeschide configuratorul înainte de activare.")+" "+done.join(", ")+" · "+e.message;}
@@ -2502,7 +2563,7 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     if(domain==="switch")action=value==="on"?"turn_on":"turn_off";
     if(key==="weather")return this.writeWeather("pdc",id,value,this.original);
     this.busy=true;report("Se trimite comanda…");
-    try{this.refresh();await this.confirmedWrite(id,domain==="number"?Number(value):value,this.original);report("Comandă confirmată în Home Assistant.");}
+    try{this.refresh();const before=key==="curve"?await this.curveHeatingSnapshot():null;await this.confirmedWrite(id,domain==="number"?Number(value):value,this.original);if(before){report(this.uiText("Se verifică stabilizarea și starea încălzirii…"));await this.restoreCurveHeating(before,{curve:Number(value)});}report("Comandă confirmată în Home Assistant.");}
     catch(error){report("Comanda a eșuat. "+(error.message??String(error)));}
     finally{this.busy=false;this.refresh();}
   }
