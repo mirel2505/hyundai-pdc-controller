@@ -95,7 +95,7 @@ function applyTermicHubTheme(child){
   return ()=>{labelObserver.disconnect();observer.disconnect();root.querySelector("style[data-termic-hub-theme]")?.remove();};
 }
 
-const THERMELYVO_COMMANDS=new Set("configuration configuration_action overview journal_append profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy room_chart hybrid_cost local_alerts intervention_add configuration_backup weekly_report intelligence".split(" "));
+const THERMELYVO_COMMANDS=new Set("configuration configuration_action overview journal_append measurement_start profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy room_chart hybrid_cost local_alerts intervention_add configuration_backup weekly_report intelligence".split(" "));
 function thermelyvoProvider(info){
   if(!info||!["legacy","embedded"].includes(info.mode))return null;
   const legacy=info.mode==="legacy";
