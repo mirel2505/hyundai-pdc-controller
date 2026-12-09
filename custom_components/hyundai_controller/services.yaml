@@ -1,0 +1,25 @@
+select_heat_source:
+  name: Select heat source
+  description: Explicitly request a supported AHS source mode. Does not issue automatic commands.
+  fields:
+    mode:
+      name: Operating mode
+      required: true
+      selector:
+        select:
+          options:
+            - label: Automatic (weather)
+              value: weather
+            - label: Gas boiler
+              value: gas
+            - label: Heat pump
+              value: pdc
+    threshold:
+      name: Outdoor switching threshold
+      default: -5
+      selector:
+        number:
+          min: -15
+          max: 10
+          step: 1
+          unit_of_measurement: "°C"
