@@ -24,6 +24,7 @@ from .thermal_review import zone_weather
 from .balance_advice import recommendations
 from .hybrid_evidence import isolation_samples, mode_key, read_modes
 from .telemetry_reader import read_telemetry
+from .thermal_scope import fingerprint as thermal_fingerprint, legacy_fingerprint
 
 OUTDOOR_KEY = "__outdoor__"
 
@@ -47,7 +48,7 @@ class RoomHistory:
 
     @staticmethod
     def fingerprint(topology):
-        return hashlib.sha256(json.dumps(topology, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return thermal_fingerprint(topology)
 
     def diagnostics(self, topology, journal):
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) else None
@@ -91,6 +92,15 @@ class RoomHistory:
                 raise ValueError("Invalid daily temperature archive")
             self.configuration_hash = stored.get("configuration_hash")
             self.configuration_since = stored.get("configuration_since")
+            # Migrate only if the previous full hash proves the exact current configuration.
+            # Otherwise retain the archive and require a new verified window.
+            topology=self.entry.options.get("topology",empty_topology())
+            if self.configuration_hash==legacy_fingerprint(topology):
+                old=self.configuration_hash
+                self.configuration_hash=self.fingerprint(topology)
+                for days in self.daily_archive.values():
+                    for row in days.values():
+                        if row.get("configuration_hash")==old:row["configuration_hash"]=self.configuration_hash
         self._cancel = async_track_time_interval(self.hass, self.async_sample, timedelta(minutes=5))
 
     async def async_sample(self, now):

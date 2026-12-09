@@ -6,6 +6,7 @@ simulation of changed equipment settings. No future realized weather features.
 from collections import defaultdict
 from math import isfinite,sqrt
 from statistics import mean
+from .climate_features import select as select_climate
 
 HOUR=3600
 HORIZONS=(1,3,6,12,24)
@@ -138,6 +139,14 @@ def analyze(reports,now):
         if len(train)<48 or len(valid)<16 or len(test)<16: continue
         model=_fit(train)
         vs,ts=_score(model,valid),_score(model,test)
+        selected=select_climate(by_time,train,valid,test,t,x,model,_fit,predict)
+        if selected:
+            model,x=selected["model"],selected["x"]
+            vs,ts=selected["validation"],selected["test"]
+            item["climate_features"]={"group":selected["group"],"fields":selected["features"],
+                                      "validation":vs,"test":ts}
+        else:
+            item["climate_features"]={"status":"not_validated_or_unavailable"}
         if not vs or not ts:
             item["status"]="out_of_domain";continue
         item["test"]=ts
