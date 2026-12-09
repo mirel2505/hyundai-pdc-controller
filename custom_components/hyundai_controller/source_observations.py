@@ -68,6 +68,7 @@ class SourceObservations:
         self.counters={}
         self.activity_days={}
         self.source_costs={}
+        self.external_meters={}
         self.cancel=None
         self.lock=asyncio.Lock()
         self.closed=False
@@ -83,6 +84,8 @@ class SourceObservations:
             self.counters=deepcopy(raw.get("counters",{})) if raw else {}
             self.activity_days=deepcopy(raw.get("activity_days",{})) if raw else {}
             self.source_costs=deepcopy(raw.get("source_costs",{})) if raw else {}
+            self.external_meters=deepcopy(raw.get("external_meters",{})) if raw else {}
+            for row in self.external_meters.values():row["previous"]=None
             for row in self.source_costs.values():row["previous"]=None
             for row in self.auxiliary.values():row.update(last_at=None,last_value=None,last_changed=None)
             for row in self.counters.values():row["previous"]=None
@@ -117,6 +120,13 @@ class SourceObservations:
                     if key:
                         rate=tariff_scenarios.interval_rate(self.hass,source,sample["stamp"])
                         auxiliary_history.update_counter(self.source_costs,key,sample,tz,rate)
+                    cfg=source.get("hub_external_meter")
+                    if cfg:
+                        from .external_meter import advance
+                        row=self.external_meters.setdefault(cfg["activation"],{})
+                        ext_sample=sample if meter==cfg["entity_id"] else None
+                        rate=tariff_scenarios.interval_rate(self.hass,source,ext_sample["stamp"]) if ext_sample else None
+                        advance(row,ext_sample,now,tz,rate)
                 for device in topo.get("hub_devices",[]):
                     if device["kind"] not in ("heater_stage","dhw_tank","circulator","actuator","mixing_valve","three_way_valve"):continue
                     identifier=device["id"];bindings=device["bindings"]
@@ -132,7 +142,7 @@ class SourceObservations:
                     rate=tariff_scenarios.interval_rate(self.hass,parent,sample["stamp"]) if sample else None
                     auxiliary_history.update_counter(self.counters,identifier,sample,tz,rate)
             try:
-                await self.store.async_save({"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters),"activity_days":deepcopy(self.activity_days),"source_costs":deepcopy(self.source_costs)})
+                await self.store.async_save({"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters),"activity_days":deepcopy(self.activity_days),"source_costs":deepcopy(self.source_costs),"external_meters":deepcopy(self.external_meters)})
             except Exception:
                 self.healthy=False
                 _LOGGER.exception("Source activity save failed")
@@ -273,4 +283,7 @@ def overview(hass,entry,topology):
         parent=s.get("hub_source",{}).get("parent_id")
         if not parent:continue
         heaters[s["id"]]={"parent_id":parent,"simultaneous":simultaneous_activity(activity.get(s["id"],{}),activity.get(parent,{}))}
-    return {"activity":activity,"interval_costs":monitor.cost_overview(topology) if monitor else {},"auxiliary_history":monitor.auxiliary_overview(topology) if monitor else {},"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}
+    from .external_meter import overview as external_overview
+    tz=dt_util.get_time_zone(hass.config.time_zone)
+    external=external_overview(monitor.external_meters,topology,tz,dt_util.utcnow().timestamp()) if monitor and monitor.healthy and tz else {}
+    return {"external_meters":external,"activity":activity,"interval_costs":monitor.cost_overview(topology) if monitor else {},"auxiliary_history":monitor.auxiliary_overview(topology) if monitor else {},"energy":energy,"cascades":cascade_totals(topology,telemetry,energy,activity),"heaters":heaters}
