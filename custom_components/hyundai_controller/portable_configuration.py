@@ -30,7 +30,7 @@ BASE={
 }
 MEAS=("fluid_type","density_kg_m3","cp_j_kgk","tariff","currency","power_boundary_confirmed","energy_boundary_confirmed")
 EXTRA={
-    "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c"},
+    "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c","hub_primary_source_id"},
     "rooms":{"ha_area_id","comfort_tolerance_c","comfort_lower_c","comfort_upper_c","condensation_margin_c","room_physics","advanced_context","hub_emitters","hub_terminal","hub_terminal_intervention_at"},
     "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
     "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
@@ -124,6 +124,13 @@ def prepare(hass,current,content,mapping,revision):
                 if "room_physics" in old:t=configure_room(t,new,old["room_physics"])
             if group=="bindings" and "offset_c" in old:item["offset_c"]=number(old["offset_c"],-5,5)
             if group=="circuits" and "hub_legacy_flow_lmin" in old:item["hub_legacy_flow_lmin"]=number(old["hub_legacy_flow_lmin"],0,10)
+    for old in desired["zones"]:
+        if "hub_primary_source_id" in old:
+            z=row("zones",ref(old["id"]))
+            primary=ref(old["hub_primary_source_id"])
+            if not any(x["id"]==primary and z["id"] in x.get("zone_ids",[]) for x in t["sources"]):
+                raise ValueError("invalid_primary_source")
+            z["hub_primary_source_id"]=primary
     if desired.get("outdoor_entity_id"):
         eid=entity(desired["outdoor_entity_id"])
         if eid not in temps or not eid.startswith(("sensor.","weather.")) or eid in {b["entity_id"] for b in t["bindings"]}:raise ValueError("invalid_outdoor_entity")
