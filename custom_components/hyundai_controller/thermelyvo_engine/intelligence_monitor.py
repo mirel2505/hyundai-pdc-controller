@@ -12,6 +12,7 @@ from .telemetry_reader import read_telemetry
 from .live_diagnostics import live_diagnostics
 from .adaptive_evidence import NUMERIC_ROLES
 from .advanced_context import read_context, forecast_points
+from .. import climate_context
 
 class IntelligenceMonitor:
     def __init__(self,hass,entry):
@@ -29,6 +30,7 @@ class IntelligenceMonitor:
         self.closed=False
         self.forecast_hour=None
         self.forecast_cache=None
+        self.hub_climate_cache=None
 
     async def async_load(self):
         stored=await self.store.async_load()
@@ -83,7 +85,7 @@ class IntelligenceMonitor:
                 try:
                     from .. import cooling_optimizer,joint_optimizer
                     def calculate_extended():
-                        return {"cooling":cooling_optimizer.evaluate(topology,updated,epoch,stamp),"joint":joint_optimizer.evaluate(topology,updated,epoch,stamp)}
+                        return {"cooling":cooling_optimizer.evaluate(topology,updated,epoch,stamp,thermal_only=True),"joint":joint_optimizer.evaluate(topology,updated,epoch,stamp,thermal_only=True)}
                     result=await self.hass.async_add_executor_job(calculate_extended)
                     self.hub_extended_cache={"epoch":epoch,"hour":hour,**result}
                 except Exception:
@@ -91,7 +93,7 @@ class IntelligenceMonitor:
             if same and hour==end and stamp-end<SLOT and not history.save_failed:
                 try:
                     from ..supply_optimizer import evaluate as evaluate_supply
-                    result=await self.hass.async_add_executor_job(evaluate_supply,deepcopy(topology),updated[-720:],epoch,stamp)
+                    result=await self.hass.async_add_executor_job(evaluate_supply,deepcopy(topology),updated[-720:],epoch,stamp,True)
                     self.hub_supply_cache={"epoch":epoch,"hour":hour,"sources":result}
                 except Exception:
                     self.hub_supply_cache=None
@@ -111,6 +113,7 @@ class IntelligenceMonitor:
             self.epoch=epoch
             self.topology=deepcopy(topology)
             self.pending={}
+        self.topology=deepcopy(topology)
         telemetry=read_telemetry(self.hass,topology)
         slow_telemetry=read_telemetry(self.hass,topology,max_age=7200)
         modes=read_modes(self.hass,topology,dt_util.utcnow().timestamp())
@@ -142,7 +145,7 @@ class IntelligenceMonitor:
             "advanced_context":read_context(self.hass,topology,captured_at),
             "room_report_times":report_times,
             "telemetry":{":".join(s[k] for k in ("group","owner_id","role")):
-                {k:s.get(k) for k in ("value","unit","status","timestamp")} for s in telemetry},
+                {k:s.get(k) for k in ("entity_id","value","unit","status","timestamp")} for s in telemetry},
             "slow_telemetry":{**{":".join(s[k] for k in ("group","owner_id","role")):
                 {k:s.get(k) for k in ("entity_id","value","unit","status","timestamp")} for s in slow_telemetry if s["role"] in NUMERIC_ROLES},
                 **{"rooms:"+rid+":temperature:"+r["entity_id"]:{"entity_id":r["entity_id"],"value":r.get("temperature_c"),"unit":"°C","status":"reported","timestamp":report_times[rid][r["entity_id"]]}
@@ -151,10 +154,16 @@ class IntelligenceMonitor:
             "metrics":live_diagnostics(topology,telemetry,rooms,stamp)["sources"]}
         # Explicitly selected weather entity only. Read-only forecast action, once/hour.
         eid=topology.get("advanced_context",{}).get("forecast_entity")
-        if self.forecast_hour!=(hour,epoch):
-            self.forecast_hour=(hour,epoch)
+        weather_key=(hour,epoch,climate_context.forecast_identity(topology))
+        if self.forecast_hour!=weather_key:
+            self.forecast_hour=weather_key
             self.forecast_cache=None
-            if eid and self.hass.services.has_service("weather","get_forecasts"):
+            self.hub_climate_cache=await climate_context.fetch(self.hass,topology)
+            if self.hub_climate_cache and self.hub_climate_cache.get("status")=="modeled":
+                forecast=self.hub_climate_cache["forecast"]
+                if forecast["issued_at"]<hour+HOUR and forecast["points"]:
+                    self.forecast_cache=forecast
+            if eid and not climate_context.modeled_identity(topology) and self.hass.services.has_service("weather","get_forecasts"):
                 state=self.hass.states.get(eid)
                 if state is not None:
                     try:
@@ -167,6 +176,8 @@ class IntelligenceMonitor:
                     except Exception:
                         # Unsupported or unavailable forecast must not stop monitoring.
                         self.forecast_cache=None
+        if self.hub_climate_cache is not None:
+            self.pending[str(int(stamp)//SLOT*SLOT)]["hub_climate"]=self.hub_climate_cache
         if self.forecast_cache is not None:
             self.pending[str(int(stamp)//SLOT*SLOT)]["weather_forecast"]=self.forecast_cache
         try:

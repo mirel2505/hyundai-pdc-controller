@@ -4,7 +4,7 @@ from datetime import datetime
 from math import isfinite
 from statistics import mean
 from copy import deepcopy
-from .temperature import comfort_tolerance
+from .temperature import comfort_bounds, error_within
 from .thermal_response import observed_hour, response_summary
 from .room_model import analyze as analyze_room_model
 from .room_physics import hourly_context, summarize as summarize_physics
@@ -26,9 +26,11 @@ def stats(values, target=None, tolerance=None):
     numbers=[v for v in values if finite(v)]
     result={"count":len(numbers),"expected":12,"mean":mean(numbers) if numbers else None,
             "min":min(numbers) if numbers else None,"max":max(numbers) if numbers else None}
-    if finite(target) and finite(tolerance):
-        result.update(target_c=target,tolerance_c=tolerance,
-            within=sum(abs(v-target)<=tolerance+1e-9 for v in numbers))
+    if finite(target) and (finite(tolerance) or isinstance(tolerance, (tuple,list))):
+        lo,hi = tolerance if isinstance(tolerance,(tuple,list)) else (-tolerance,tolerance)
+        result.update(target_c=target,tolerance_c=hi if lo==-hi else None,
+            comfort_lower_c=lo,comfort_upper_c=hi,
+            within=sum(error_within(v-target,tolerance) for v in numbers))
     return result
 
 def stamp(row):
@@ -73,16 +75,19 @@ def make_report(topology,epoch,start,samples,journal,advice,*,configuration_chan
     for r in topology.get("rooms",[]):
         rid=r["id"]
         values=[x["rooms"].get(rid) for x in rows]
-        rooms[rid]={"name":r["name"],"heating":stats(values,r.get("heating_target_c"),comfort_tolerance(r)),
-                    "cooling":stats(values,r.get("cooling_target_c"),comfort_tolerance(r))}
+        rooms[rid]={"name":r["name"],"heating":stats(values,r.get("heating_target_c"),comfort_bounds(r)),
+                    "cooling":stats(values,r.get("cooling_target_c"),comfort_bounds(r))}
     owners={r["id"]:r["name"] for key in ("rooms","sources","manifolds") for r in topology.get(key,[])}
     telemetry=[]
     for b in topology.get("telemetry",[]):
         key=":".join(b[k] for k in ("group","owner_id","role"))
         readings=[x["telemetry"].get(key,{}) for x in rows]
+        # Never mix two informational meter identities after a non-thermal edit.
+        if b["role"] in ("electrical_power","electrical_energy"):
+            readings=[r if r.get("entity_id")==b["entity_id"] else {} for r in readings]
         values=[r.get("value") for r in readings if r.get("status")=="reported"]
         telemetry.append({"group":b["group"],"owner_id":b["owner_id"],"owner":owners.get(b["owner_id"],""),
-             "role":b["role"],"unit":next((r["unit"] for r in readings if r.get("unit")),None),
+             "role":b["role"],"entity_id":b["entity_id"],"unit":next((r["unit"] for r in readings if r.get("unit")),None),
              "numeric":stats(values),"on":sum(v is True for v in values),"off":sum(v is False for v in values),
              "statuses":dict(Counter(r.get("status","unavailable") for r in readings))})
     modes={s["id"]:{"name":s["name"],"samples":dict(Counter(
@@ -109,16 +114,18 @@ def make_report(topology,epoch,start,samples,journal,advice,*,configuration_chan
     forecasts=[x["weather_forecast"] for x in rows if isinstance(x.get("weather_forecast"),dict) and finite(x["weather_forecast"].get("issued_at")) and start<=x["weather_forecast"]["issued_at"]<end]
     forecast=max(forecasts,key=lambda x:x["issued_at"]) if forecasts and not configuration_changed else None
     context=context_hour(samples,start) if not configuration_changed else {}
+    from ..climate_context import capture_hour
+    climate=capture_hour(rows,start) if not configuration_changed else None
     physics=hourly_context(topology,observation,hydraulics,start) if not configuration_changed else {}
     distribution_review={}
     distribution=flow_distribution(topology,journal,observation,start,epoch,review=distribution_review) if not configuration_changed else {}
     from .. import cooling_optimizer,joint_optimizer
-    extended={} if configuration_changed else {"cooling":cooling_optimizer.hour(topology,samples,start),"joint":joint_optimizer.hour(topology,samples,start)}
-    return {"start":start,"end":end,"epoch":epoch,"sample_count":len(rows),"expected":12,"hub_extended":extended,
+    extended={} if configuration_changed else {"cooling":cooling_optimizer.hour(topology,samples,start,thermal_only=True),"joint":joint_optimizer.hour(topology,samples,start,thermal_only=True)}
+    return {"start":start,"end":end,"epoch":epoch,"sample_count":len(rows),"expected":12,"hub_extended":extended,"hub_climate":climate,
             "thermal_observation":observation,
             "adaptive_reports":hourly_reports(samples,start) if not configuration_changed else {},
             "advanced_context":context,
-            "source_optimization":hourly_review(topology,observation,physics,diagnostics,context,start,hydraulics) if not configuration_changed else {},
+            "source_optimization":hourly_review(topology,observation,physics,diagnostics,context,start,hydraulics,thermal_only=True) if not configuration_changed else {},
             "weather_forecast":forecast,
             "adaptive_distribution":distribution,
             "adaptive_distribution_review":distribution_review,
@@ -150,7 +157,7 @@ def summary(reports,now):
         effects={}
         for r in rows:
             for t in r["telemetry"]:
-                k=(r["epoch"],t["group"],t["owner_id"],t["role"],t["unit"])
+                k=(r["epoch"],t["group"],t["owner_id"],t["role"],t["unit"],t.get("entity_id"))
                 v=telemetry.setdefault(k,{"owner":t["owner"],"role":t["role"],"unit":t["unit"],
                     "count":0,"sum":0.0,"min":None,"max":None,"on":0,"off":0,"expected":0})
                 n=t["numeric"]
@@ -170,7 +177,7 @@ def summary(reports,now):
                     m=v[mode]
                     k=(rid,mode,r["epoch"])
                     out=rooms.setdefault(k,{"id":rid,"name":v["name"],"mode":mode,
-                         "target_c":m.get("target_c"),"tolerance_c":m.get("tolerance_c"),
+                         "target_c":m.get("target_c"),"tolerance_c":m.get("tolerance_c"),"comfort_lower_c":m.get("comfort_lower_c"),"comfort_upper_c":m.get("comfort_upper_c"),
                          "count":0,"expected":0,"within":0,"sum":0.0,
                          "first":r["start"],"last":r["start"]})
                     out["last"]=r["start"]
@@ -213,7 +220,7 @@ def summary(reports,now):
                      "adaptive_evidence":summarize_adaptive(rows),
                      "advanced_context":summarize_context(rows),
                      "weather_predictions":analyze_forecast(rows,now) if key in ("30d","all") else [],
-                     "source_optimization":summarize_optimization(rows),
+                     "source_optimization":summarize_optimization(rows,thermal_only=True),
                      "dynamic_rooms":summarize_dynamic(rows,now) if key in ("30d","all") else []}
     return result
 
