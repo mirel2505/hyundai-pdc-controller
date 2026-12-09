@@ -228,6 +228,8 @@ def build(upstream):
     apply_shared_sensors(TARGET)
     from shared_balance_patch import apply as apply_shared_balance
     apply_shared_balance(TARGET)
+    from separate_hydraulics_patch import apply as apply_separate_hydraulics
+    apply_separate_hydraulics(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

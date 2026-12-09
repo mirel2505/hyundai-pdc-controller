@@ -1,16 +1,13 @@
-"""Analysis-only projection of rooms with identical temperature references.
+"""Independent observation selection for rooms with identical temperature references.
 
 Physical room IDs, circuits, journal, storage and configuration are never changed.
 Shared readings are one observation, not independent evidence about each room.
 """
-from copy import deepcopy
 from .temperature import comfort_bounds
 from .weather_history import valid
 
 
 def project(topology, series=None):
-    if "_hub_shared_groups" in topology:
-        return topology,series,topology["_hub_shared_groups"]
     bindings={}
     owners={}
     for b in topology["bindings"]:
@@ -42,26 +39,36 @@ def project(topology, series=None):
         if topology.get("outdoor_entity_id") in {e for e,_,_ in signature}:continue
         groups[rid]=peers
     if not groups:return topology,series,{}
-    t=deepcopy(topology)
-    representative={rid:rep for rep,ids in groups.items() for rid in ids}
-    t["_hub_shared_groups"]=groups
-    t["rooms"]=[r for r in t["rooms"] if representative.get(r["id"],r["id"])==r["id"]]
-    for r in t["rooms"]:
-        ids=groups.get(r["id"])
-        if ids:
-            areas=[rooms[i].get("area_m2") for i in ids]
-            r["area_m2"]=sum(areas) if all(valid(a) and a>0 for a in areas) else None
-    t["bindings"]=[b for b in t["bindings"] if representative.get(b["room_id"],b["room_id"])==b["room_id"]]
-    for c in t["circuits"]:
-        rid=c.get("room_id")
-        if rid in representative:c["room_id"]=representative[rid]
-    if series is None:return t,None,groups
+    # Only observations are normalized. The physical topology is never
+    # projected, copied with altered ownership, or merged.
+    if series is None:return topology,None,groups
     s=dict(series)
     for rep,ids in groups.items():
-        # Require matching valid samples for all aliases in the same slot.
-        # Old, asynchronous or conflicting history is not used as group evidence.
         s[rep]={k:v for k,v in series.get(rep,{}).items() if valid(v)
                 and all(valid(series.get(i,{}).get(k)) and abs(series[i][k]-v)<=.05+1e-9 for i in ids)}
-        for rid in ids:
-            if rid!=rep:s.pop(rid,None)
-    return t,s,groups
+    return topology,s,groups
+
+
+def shared_members(groups):
+    return {i for ids in groups.values() for i in ids}
+
+
+def unresolved_conflicts(topology, groups):
+    from .topology import temperature_conflicts
+    return temperature_conflicts(topology)-shared_members(groups)
+
+
+def reference_rooms(rooms, groups):
+    """Deduplicate statistical observations, not the physical room inventory."""
+    aliases={i for rep,ids in groups.items() for i in ids if i!=rep}
+    by_id={r["id"]:r for r in rooms}
+    result=[]
+    for r in rooms:
+        rid=r["id"]
+        if rid in aliases:continue
+        row=dict(r)
+        if rid in groups:
+            areas=[by_id[i].get("area_m2") for i in groups[rid] if i in by_id]
+            row["area_m2"]=sum(areas) if len(areas)==len(groups[rid]) and all(valid(a) and a>0 for a in areas) else None
+        result.append(row)
+    return result
