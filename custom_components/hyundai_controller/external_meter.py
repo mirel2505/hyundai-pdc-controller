@@ -106,17 +106,25 @@ def group_days(days, period, boundaries=None):
 def overview(records, topology, timezone, now):
     today=datetime.fromtimestamp(now,timezone).date()
     result={}
-    for source in topology["sources"]:
-        cfg=source.get("hub_external_meter")
-        if not cfg:continue
-        row=records.get(cfg["activation"],{})
+    active=set()
+    def summarize(row,entity,name,archived):
         days=row.get("days",{})
         histories={p:group_days(days,p,row.get("boundary_intervals",{})) for p in ("daily","weekly","monthly","annual")}
         current={}
         for p,start in (("daily",today),("weekly",today-timedelta(days=today.weekday())),("monthly",today.replace(day=1)),("annual",today.replace(month=1,day=1))):
             current[p]=next((v for v in reversed(histories[p]) if v["period"]==start.isoformat()),None)
-        result[source["id"]]={"entity_id":cfg["entity_id"],"started_at":row.get("started_at"),"initial_index_kwh":row.get("initial_index_kwh"),
-                              "initial_report_at":row.get("initial_report_at"),"discontinuities":row.get("discontinuities",0),
-                              "current":current,"history":histories,"basis":"observed_deltas_only","timezone":str(timezone),
-                              "boundary_kwh":sum(v["kwh"] for v in row.get("boundary_intervals",{}).values())}
+        return {"entity_id":entity,"source_name":name,"archived":archived,
+                "started_at":row.get("started_at"),"ended_at":row.get("ended_at"),
+                "initial_index_kwh":row.get("initial_index_kwh"),
+                "initial_report_at":row.get("initial_report_at"),"discontinuities":row.get("discontinuities",0),
+                "current":current,"history":histories,"basis":"observed_deltas_only","timezone":str(timezone),
+                "boundary_kwh":sum(v["kwh"] for v in row.get("boundary_intervals",{}).values())}
+    for source in topology["sources"]:
+        cfg=source.get("hub_external_meter")
+        if not cfg:continue
+        active.add(cfg["activation"])
+        result[source["id"]]=summarize(records.get(cfg["activation"],{}),cfg["entity_id"],source["name"],False)
+    for activation,row in records.items():
+        if activation in active or not row.get("entity_id") or not row.get("started_at"):continue
+        result["archive:"+activation]=summarize(row,row["entity_id"],row.get("source_name",row["entity_id"]),True)
     return result
