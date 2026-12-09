@@ -33,6 +33,13 @@ def current_reference(topology, mid, journal):
     return None
 
 
+def missing_references(topology, zone_ids, journal):
+    """Every populated manifold served by the coupled source needs a full baseline."""
+    return [m["id"] for m in topology["manifolds"]
+            if m["zone_id"] in zone_ids and circuit_ids(topology,m["id"])
+            and current_reference(topology,m["id"],journal) is None]
+
+
 def window_quality(samples, start, end):
     """Require a stable, continuously sampled positive flow over the reading window."""
     if not valid(start) or not valid(end) or not 20 <= end-start <= 1200 or len(samples) < 3:
