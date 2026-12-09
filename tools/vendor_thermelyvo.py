@@ -32,6 +32,7 @@ def build(upstream):
     shutil.copy2(ROOT / "tools/unified_options.py", TARGET / "unified_options.py")
     shutil.copy2(ROOT / "tools/advanced_config.py", TARGET / "advanced_config.py")
     shutil.copy2(ROOT / "tools/universal_emitters.py", TARGET / "universal_emitters.py")
+    shutil.copy2(ROOT / "tools/source_assignment.py", TARGET / "source_assignment.py")
     shutil.copy2(ROOT / "LICENSE", TARGET.parent / "LICENSE")
     shutil.copy2(ROOT / "NOTICE.md", TARGET.parent / "NOTICE.md")
     # Keep all pure calculations, history, stores and frontend. Isolate HA
@@ -185,6 +186,32 @@ def build(upstream):
     path.write_text(text)
     from comfort_limits_patch import apply as apply_comfort_limits
     apply_comfort_limits(TARGET)
+    # Catalog configuration belongs to Heat sources. Thermal setup only selects
+    # existing identities; no duplicate source creation or sensor mapping.
+    path = TARGET / "frontend/panel.js"
+    text = path.read_text()
+    start = text.index("    if(this.setupStep===4){")
+    end = text.index("    if(this.setupStep===5){", start)
+    old = text[start:end]
+    # Preserve the detailed native equipment editor for the equipment-only view.
+    begin = old.index("      const types=")
+    finish = old.index("      for(const zone of t.zones){",begin)
+    details = old[begin:finish]
+    details = details.replace("for(const source of t.sources){", "for(const source of t.sources.filter(s=>s.id===this.hubEquipmentSource)){",1)
+    details = details.replace('        this.setupRemove(row,"sources",source.id,source.name);section.append(row);','        section.append(row);',1)
+    text = text[:start] + "    if(this.setupStep===4)this.renderSourceSelection(section,t);\n" + text[end:]
+    text = replace(text, "  renderSetup(main) {", (ROOT / "tools/source_selection_ui.js").read_text() + "\n  renderEquipmentDetails(section,t,d) {\n    const num=field=>field.value===\"\"?null:Number(field.value);\n"+details+"  }\n  renderSetup(main) {",count=1)
+    text = replace(text, "    main.append(box);\n    const head=this.node", """    main.append(box);
+    if(this.hubEquipmentSource){
+      if(this.setupError)box.append(this.node("p",this.setupError,"status-warm"));
+      if(this.setupMessage)box.append(this.node("p",this.setupMessage,"status-within"));
+      this.renderEquipmentDetails(box,t,d);return;
+    }
+    const head=this.node""", count=1)
+    path.write_text(text)
+    path = TARGET / "fuel_economics.py"
+    path.write_text(replace(path.read_text(),'STRATEGIES = ("unknown", "alternate", "parallel", "cascade", "manual")','STRATEGIES = ("unknown", "single", "alternate", "parallel", "cascade", "manual")',count=1))
+
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.
     (TARGET / "UPSTREAM.md").write_text(
