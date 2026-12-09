@@ -56,6 +56,12 @@ async def async_setup_entry(hass, entry):
         await async_start_embedded(hass, entry)
     except Exception:
         _LOGGER.exception("ThermelYVO startup failed; source controls remain available")
+    # Catalog is usable even if optional thermal analysis is not running.
+    try:
+        from .source_inventory import bootstrap_legacy_catalog
+        await bootstrap_legacy_catalog(hass, entry)
+    except Exception:
+        _LOGGER.exception("Existing equipment could not be adopted; manual catalog configuration remains available")
     from .source_observations import SourceObservations, RUNTIME
     observations=SourceObservations(hass,entry)
     hass.data.setdefault(RUNTIME,{})[entry.entry_id]=observations
