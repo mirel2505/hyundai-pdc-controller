@@ -220,6 +220,9 @@ def build(upstream):
     path = TARGET / "fuel_economics.py"
     path.write_text(replace(path.read_text(),'STRATEGIES = ("unknown", "alternate", "parallel", "cascade", "manual")','STRATEGIES = ("unknown", "single", "alternate", "parallel", "cascade", "manual")',count=1))
 
+    from hydraulic_patch import apply as apply_hydraulic_workflow
+    apply_hydraulic_workflow(TARGET)
+
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.
     (TARGET / "UPSTREAM.md").write_text(
