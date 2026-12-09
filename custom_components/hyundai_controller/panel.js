@@ -116,6 +116,23 @@ function thermelyvoHass(hass,provider,language){
 }
 
 const UI_EN=Object.freeze({
+  "Detectat automat":"Automatically detected",
+  "Agent termic · circuite hidraulice":"Heat transfer fluid · hydraulic circuits",
+  "Concentrație declarată (%)":"Declared concentration (%)",
+  "Densitate (kg/m³)":"Density (kg/m³)",
+  "Salvează agentul termic":"Save heat transfer fluid",
+  "Agent termic salvat.":"Heat transfer fluid saved.",
+  "Selectează sursele care folosesc același circuit hidraulic. Pentru circuite separate, salvează grupurile separat.":"Select sources sharing the same hydraulic circuit. Save separate circuits separately.",
+  "Proprietățile se introduc împreună din fișa agentului termic; concentrația nu este convertită automat în proprietăți.":"Enter both properties from the fluid data sheet; concentration is not automatically converted to properties.",
+  "Senzori și mapări":"Sensors and mappings",
+  "Comenzi și control · Expert":"Commands and control · Expert",
+  "Tarife și randament":"Tariffs and efficiency",
+  "Măsurători și stări · Expert":"Measurements and states · Expert",
+  "Verifică valoarea câmpului indicat.":"Check the indicated field.",
+  "Selectează cel puțin o sursă.":"Select at least one source.",
+  "Se salvează…":"Saving…",
+  "Tarife energetice":"Energy tariffs",
+  "Setări Termic Hub":"Termic Hub settings",
   "Configurează curba 9":"Configure curve 9",
   "Exterior rece (°C)":"Cold outdoor temperature (°C)",
   "Tur la rece (°C)":"Cold-point supply (°C)",
