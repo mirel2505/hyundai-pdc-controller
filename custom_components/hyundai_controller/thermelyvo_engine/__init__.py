@@ -64,6 +64,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             component = factory()
             created.append((key, stop, component))
             await getattr(component, start)()
+            if key=="journals":
+                try:
+                    await component.async_migrate_hydraulic_identity(entry.options.get("topology",{}))
+                except Exception:
+                    _LOGGER.exception("Hydraulic reference identity migration failed; retained original journal")
         await panel.async_register(hass)
         for key, _, component in created:
             runtime[key][eid] = component

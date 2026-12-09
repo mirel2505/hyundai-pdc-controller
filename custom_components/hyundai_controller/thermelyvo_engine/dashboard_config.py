@@ -7,7 +7,7 @@ import json
 from .topology import TopologyError, add_item, empty_topology
 from . import advanced_config
 from .topology_edit import edit_item
-from .topology_remove import remove_selection
+from .topology_remove import remove_selection, remove_room_configuration
 from .registry_import import import_all, import_floor, import_room, _link, confirm_sensors
 from .room_setup import room_candidates
 from .ha_registry_reader import read_structure, read_entities
@@ -113,9 +113,10 @@ def apply_action(hass, topology, action, p):
         floors, areas = read_structure(hass)
         fallback = p.get("fallback_floor")
         selected = p.get("area_ids")
-        if selected is not None and (not isinstance(selected, list) or len(set(selected)) != len(selected)
-                                     or not set(selected) <= areas.keys()):
+        if (not isinstance(selected,list) or not selected or not all(isinstance(aid,str) for aid in selected)
+                or len(set(selected))!=len(selected) or not set(selected)<=areas.keys()):
             raise TopologyError("invalid_reference")
+        existing_rooms={r["id"] for r in data["rooms"]}
         if p.get("single_native_floor"):
             data, fallback = import_floor(data, floors, p["single_native_floor"])
         elif p.get("fallback_name"):
@@ -132,21 +133,20 @@ def apply_action(hass, topology, action, p):
         if p.get("single_floor") is True:
             if not any(f["id"] == fallback for f in data["floors"]):
                 raise TopologyError("invalid_reference")
-            for aid in selected if selected is not None else areas:
-                linked = next((r for r in data["rooms"] if r.get("ha_area_id") == aid), None)
-                if linked:
-                    linked["floor_id"] = fallback
-                else:
-                    data, _ = _link(data, "rooms", "ha_area_id", aid, areas[aid]["name"], fallback)
-        elif selected is not None:
+            for aid in selected:
+                linked=next((r for r in data["rooms"] if r.get("ha_area_id")==aid),None)
+                if linked is None:
+                    data,_=_link(data,"rooms","ha_area_id",aid,areas[aid]["name"],fallback)
+        else:
             for aid in selected:
                 if areas[aid].get("floor_id") not in floors and not fallback:
                     continue
                 data, _ = import_room(data, floors, areas, aid, fallback)
-        else:
-            data = import_all(data, floors, areas, fallback)
         entities = list(temperature_entities(hass).values())
         for room in data["rooms"]:
+            # An import is additive and explicit. Never reconfigure existing
+            # room sensors or move existing circuits as a side effect.
+            if room["id"] in existing_rooms or room.get("ha_area_id") not in selected:continue
             _, preferred = room_candidates(hass, data, room, entities)
             if preferred:
                 data = confirm_sensors(data, room["id"], entities, preferred)
@@ -178,6 +178,18 @@ def apply_action(hass, topology, action, p):
             if room["id"] in ids:
                 data = edit_item(data, "rooms", room["id"], room["name"], **{mode+"_target_c": p["value"]})
         return data
+    if action == "comfort_bounds":
+        from .temperature import valid_bounds
+        ids = p.get("room_ids")
+        lo, hi = p.get("lower_c"), p.get("upper_c")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i,str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {r["id"] for r in data["rooms"]}:
+            raise TopologyError("invalid_reference")
+        if not valid_bounds(lo, hi):
+            raise TopologyError("invalid_number")
+        for room in data["rooms"]:
+            if room["id"] in ids:
+                room["comfort_lower_c"], room["comfort_upper_c"] = round(lo, 1), round(hi, 1)
+        return data
     if action == "condensation_margin":
         room = next((r for r in data["rooms"] if r["id"] == p["id"]), None)
         value = p["value"]
@@ -195,6 +207,9 @@ def apply_action(hass, topology, action, p):
         value = p["value"]
         if item is None or type(value) not in (float,int) or not isfinite(value) or not lo <= value <= hi:
             raise TopologyError("invalid_number")
+        if action == "comfort_tolerance":
+            item.pop("comfort_lower_c", None)
+            item.pop("comfort_upper_c", None)
         default = .3 if action == "comfort_tolerance" else 0
         if value == default:
             item.pop(key, None)
@@ -217,12 +232,19 @@ def apply_action(hass, topology, action, p):
         if p["collection"] not in ("floors", "zones", "sources", "manifolds"):
             raise TopologyError("invalid_reference")
         return edit_item(data, p["collection"], p["id"], p["name"])
-    if action == "bind":
+    if action in ("bind", "replace_sensor"):
         entity = temperature_entities(hass).get(p["entity_id"])
         if not entity or not p["entity_id"].startswith(("sensor.", "climate.")):
             raise TopologyError("invalid_entity")
         if any(b["entity_id"] == p["entity_id"] for b in data.get("telemetry", [])):
             raise TopologyError("duplicate_entity")
+        if action == "replace_sensor":
+            binding=next((b for b in data["bindings"] if b["id"]==p["id"]),None)
+            if binding is None:
+                raise TopologyError("invalid_reference")
+            if binding["entity_id"]==p["entity_id"]:
+                return data
+            return edit_item(data,"bindings",binding["id"],entity["name"][:120],entity_id=p["entity_id"])
         return add_item(data, "bindings", entity["name"][:120], room_id=p["room_id"],
                         entity_id=p["entity_id"])[0]
     if action == "outdoor":
@@ -288,7 +310,7 @@ def apply_action(hass, topology, action, p):
         meter = next((b["entity_id"] for b in data.get("telemetry", [])
                       if b["group"] == "sources" and b["owner_id"] == source["id"]
                       and b["role"] == "thermal_power"), None)
-        if p["confirmed"] and (not meter or source.get("power_boundary_confirmed") is not True):
+        if p["confirmed"] and not meter:
             raise TopologyError("invalid_boundary")
         if p["confirmed"]:
             source["defrost_signed_power_entity"] = meter
@@ -343,6 +365,9 @@ def apply_action(hass, topology, action, p):
     if action == "remove":
         if p.get("confirmed") is not True:
             raise TopologyError("remove_confirmation_required")
+        if p["collection"]=="rooms":
+            return remove_room_configuration(data,p["id"],confirmed=True,
+                sensor_target=p.get("sensor_target"),binding_id=p.get("binding_id"))
         return remove_selection(data, p["collection"], [p["id"]], confirmed=True,
                                 detach_zone_sources=p.get("detach_zone_sources", False))
     raise TopologyError("invalid_reference")

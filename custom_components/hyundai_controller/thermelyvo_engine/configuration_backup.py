@@ -13,7 +13,7 @@ FORMAT = "thermelyvo.configuration"
 MAX_BYTES = 256 * 1024
 FIELDS = {k: {"name"} for k in COLLECTIONS}
 FIELDS["rooms"].update(("area_m2", "heating_target_c", "cooling_target_c",
-                        "comfort_tolerance_c", "condensation_margin_c", "room_physics"))
+                        "comfort_tolerance_c", "comfort_lower_c", "comfort_upper_c", "condensation_margin_c", "room_physics"))
 FIELDS["bindings"].add("offset_c")
 FIELDS["circuits"].add("length_m")
 FIELDS["sources"].update(("tariff", "currency"))
@@ -92,6 +92,15 @@ def prepare(current, content, entry_id, generation, revision):
                 else:
                     raise ValueError("invalid_backup_number")
             if group=="rooms":
+                from .temperature import valid_bounds
+                if "comfort_lower_c" in new or "comfort_upper_c" in new:
+                    lo,hi=new.get("comfort_lower_c"),new.get("comfort_upper_c")
+                    if not valid_bounds(lo,hi):
+                        raise ValueError("invalid_backup_number")
+                    item.update(comfort_lower_c=lo,comfort_upper_c=hi)
+                else:
+                    item.pop("comfort_lower_c",None)
+                    item.pop("comfort_upper_c",None)
                 result=configure_room(result,old["id"],new.get("room_physics",{}))
                 item=next(r for r in result[group] if r["id"]==old["id"])
             if group=="sources":
