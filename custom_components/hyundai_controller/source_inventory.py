@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, device_registry as dr
-from .thermelyvo_bridge import DOMAIN, EMBEDDED, OPTION, owner_for, lock, status
+from .thermelyvo_bridge import DOMAIN, EMBEDDED, OPTION, owner_for, lock, status, catalog_ready
 from .thermelyvo_engine.topology import add_item, rename_item, empty_topology
 from .thermelyvo_engine.dashboard_config import revision
 from .thermelyvo_engine.embedded_entry import EntryView, update_options
@@ -193,18 +193,56 @@ def registry_entities(hass):
     return sorted(result,key=lambda x:x["entity_id"])
 
 
+async def bootstrap_legacy_catalog(hass, owner):
+    """Import already selected legacy devices once without equipment commands."""
+    if not catalog_ready(hass, owner) or not owner.data.get("prefix"):
+        return
+    async with lock(hass, owner):
+        view = EntryView(hass, owner.entry_id)
+        if view.options.get("hub_catalog_initialized"):
+            return
+        import asyncio
+        async with hass.data.setdefault(EMBEDDED, {}).setdefault("draft_locks", {}).setdefault(view.entry_id, asyncio.Lock()):
+            t = deepcopy(view.options.get("topology", empty_topology()))
+            prefix = owner.data["prefix"]
+            candidate = next((x for x in midea_candidates(hass) if x["prefix"] == prefix), None)
+            matches = [m for m in matching_sources(t, prefix) if m["strong"]]
+            if candidate and len(matches) <= 1:
+                old = next((x for x in t["sources"] if matches and x["id"] == matches[0]["id"]), None)
+                if old is None or old.get(KEY, {}).get("prefix") != prefix:
+                    mapped = {b["role"] for b in t.get("telemetry", []) if old and b["group"] == "sources" and b["owner_id"] == old["id"]}
+                    payload = {"name": old["name"] if old else owner.options.get("pump_name") or candidate["name"] or prefix,
+                               "source_type": "heat_pump", "profile": "midea", "prefix": prefix,
+                               "bindings": {r:e for r,e in candidate["bindings"].items() if r not in mapped},
+                               "control_enabled": False, "manufacturer": candidate.get("manufacturer") or "", "model": candidate.get("model") or ""}
+                    if old:
+                        payload["id"] = old["id"]
+                    t = apply(hass,t,payload)
+            boilers = legacy_boilers(hass,t)
+            if len(boilers) == 1:
+                b = boilers[0]
+                matches = [m for m in b["existing_sources"] if m["strong"]]
+                if not matches and b["bindings"].get("burner") and b["bindings"].get("supply_temperature"):
+                    t = apply(hass,t,{"name":owner.options.get("boiler_name") or b["name"],"source_type":"gas","profile":"generic",
+                                      "bindings":b["bindings"],"manufacturer":b.get("manufacturer") or "", "model":b.get("model") or "",
+                                      "control_enabled":False})
+            update_options(hass,view,options={**view.options,"topology":t,"hub_catalog_initialized":True})
+
+
 def snapshot(hass, entry):
     from . import cascade_control, auxiliary_control
     from .shared_energy import snapshot as shared_snapshot
     t = entry.options.get("topology", empty_topology())
     shared=shared_snapshot(hass,entry,t)
-    return {"revision":revision(entry), "sources":deepcopy(t["sources"]),
+    boilers=legacy_boilers(hass,t)
+    legacy_boiler_ids=[m["id"] for b in boilers for m in b["existing_sources"] if m["strong"]] if len(boilers)==1 else []
+    return {"catalog_initialized": bool(entry.options.get("hub_catalog_initialized")), "legacy_boiler_ids":legacy_boiler_ids,"revision":revision(entry), "sources":deepcopy(t["sources"]),
             "zones":deepcopy(t["zones"]), "rooms":deepcopy(t["rooms"]), "floors":deepcopy(t["floors"]), "manifolds":deepcopy(t["manifolds"]),
             "legacy_primary":entry.owner.data.get("prefix") or None, "bindings":deepcopy(t.get("telemetry",[])),
             "device_types":installation_devices.DEVICE_TYPES,
             "device_units":{role:installation_devices.units(role) for roles in installation_devices.DEVICE_TYPES.values() for role in roles},
             "midea":[{**candidate,"existing_sources":matching_sources(t,candidate["prefix"])} for candidate in midea_candidates(hass)],
-            "registry_devices":registry_devices(hass,t), "registry_entities":registry_entities(hass), "legacy_boilers":legacy_boilers(hass,t),
+            "registry_devices":registry_devices(hass,t), "registry_entities":registry_entities(hass), "legacy_boilers":boilers,
             "controls":{s["id"]:describe(hass,s) for s in t["sources"]},
             "cascade_controls":cascade_control.overview(hass,t),
             "auxiliary_controls":{d["id"]:auxiliary_control.capabilities(hass,t,d) for d in t.get("hub_devices",[])},
@@ -370,8 +408,8 @@ def apply(hass, topology, payload):
 @callback
 def ws_inventory(hass,connection,msg):
     owner=owner_for(hass,msg["entry_id"])
-    if owner is None or status(hass,owner)["mode"]!="embedded":
-        connection.send_error(msg["id"],"configuration_unavailable","Initialize or migrate Termoreglare first")
+    if owner is None or not catalog_ready(hass,owner):
+        connection.send_error(msg["id"],"configuration_unavailable","Equipment catalog unavailable; verify the integration or explicit legacy migration")
         return
     connection.send_result(msg["id"],snapshot(hass,EntryView(hass,owner.entry_id)))
 
@@ -386,12 +424,12 @@ async def ws_save(hass,connection,msg):
         connection.send_error(msg["id"],"invalid_reference","Unknown installation")
         return
     async with lock(hass,owner):
-        if status(hass,owner)["mode"]!="embedded":
-            connection.send_error(msg["id"],"configuration_unavailable","Initialize or migrate Termoreglare first")
+        if not catalog_ready(hass,owner):
+            connection.send_error(msg["id"],"configuration_unavailable","Equipment catalog unavailable; verify the integration or explicit legacy migration")
             return
         view=EntryView(hass,owner.entry_id)
         import asyncio
-        locks=hass.data[EMBEDDED].setdefault("draft_locks",{})
+        locks=hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{})
         async with locks.setdefault(view.entry_id,asyncio.Lock()):
             if revision(view)!=msg["revision"]:
                 connection.send_error(msg["id"],"configuration_changed","Reload configuration")
@@ -415,16 +453,14 @@ async def ws_remove(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded": raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner): raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
             import asyncio
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]: raise ValueError("configuration_changed")
                 t=view.options.get("topology",empty_topology())
                 sid=msg["source_id"]
                 if any(s.get(KEY,{}).get("parent_id")==sid for s in t["sources"]) or any(d.get("source_id")==sid for d in t.get("hub_devices",[])): raise ValueError("object_in_use")
-                if any(s["id"]==sid and s.get(KEY,{}).get("prefix")==owner.data.get("prefix") and owner.data.get("prefix") for s in t["sources"]):
-                    raise ValueError("legacy_primary")
                 t=remove_item(t,"sources",sid,confirmed=True)
                 update_options(hass,view,options={**view.options,"topology":t})
                 connection.send_result(msg["id"],snapshot(hass,view))
@@ -443,10 +479,10 @@ async def ws_device_save(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner):raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
             import asyncio
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
                 t=installation_devices.apply(hass,view.options.get("topology",empty_topology()),msg["payload"])
                 update_options(hass,view,options={**view.options,"topology":t})
@@ -462,8 +498,8 @@ def ws_catalog_export(hass,connection,msg):
     from . import catalog_backup
     from .thermelyvo_engine.storage_identity import generation
     owner=owner_for(hass,msg["entry_id"])
-    if owner is None or status(hass,owner)["mode"]!="embedded":
-        connection.send_error(msg["id"],"configuration_unavailable","Initialize or migrate Termoreglare first")
+    if owner is None or not catalog_ready(hass,owner):
+        connection.send_error(msg["id"],"configuration_unavailable","Equipment catalog unavailable; verify the integration or explicit legacy migration")
         return
     view=EntryView(hass,owner.entry_id)
     try:
@@ -486,9 +522,9 @@ async def ws_catalog_restore(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner):raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
                 t,review=catalog_backup.prepare(view.options.get("topology",empty_topology()),msg["content"],view.entry_id,generation(view),msg["revision"])
                 if msg.get("confirmed") is True:
@@ -514,9 +550,9 @@ async def ws_legacy_migrate(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner):raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
                 t,review=prepare(hass,owner,view.options.get("topology",empty_topology()),msg["revision"],msg.get("floor_id"),msg.get("manifold_id"))
                 if msg.get("confirmed") is True:
@@ -534,7 +570,7 @@ async def ws_legacy_migrate(hass,connection,msg):
 def ws_configuration_export(hass,connection,msg):
     from .portable_configuration import export
     owner=owner_for(hass,msg["entry_id"])
-    if owner is None or status(hass,owner)["mode"]!="embedded":
+    if owner is None or not catalog_ready(hass,owner):
         connection.send_error(msg["id"],"configuration_unavailable","Initialize Termoreglare")
         return
     try:connection.send_result(msg["id"],{"content":export(EntryView(hass,owner.entry_id).options.get("topology",empty_topology()))})
@@ -549,7 +585,7 @@ async def ws_configuration_restore(hass,connection,msg):
     from .portable_configuration import prepare
     from .thermelyvo_bridge import reset_configuration
     owner=owner_for(hass,msg["entry_id"])
-    if owner is None or status(hass,owner)["mode"]!="embedded":
+    if owner is None or not catalog_ready(hass,owner):
         connection.send_error(msg["id"],"configuration_unavailable","Initialize Termoreglare")
         return
     def review(view):
@@ -585,9 +621,9 @@ async def ws_cascade_command(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner):raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
                 t=view.options["topology"];source=next((s for s in t["sources"] if s["id"]==msg["leader_id"]),None)
                 if source is None:raise ValueError("invalid_reference")
@@ -611,9 +647,9 @@ async def ws_auxiliary_command(hass,connection,msg):
         return
     async with lock(hass,owner):
         try:
-            if status(hass,owner)["mode"]!="embedded":raise ValueError("configuration_unavailable")
+            if not catalog_ready(hass,owner):raise ValueError("configuration_unavailable")
             view=EntryView(hass,owner.entry_id)
-            async with hass.data[EMBEDDED].setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
+            async with hass.data.setdefault(EMBEDDED,{}).setdefault("draft_locks",{}).setdefault(view.entry_id,asyncio.Lock()):
                 if revision(view)!=msg["revision"]:raise ValueError("configuration_changed")
                 t=view.options["topology"];d=next((x for x in t.get("hub_devices",[]) if x["id"]==msg["device_id"]),None)
                 if d is None:raise ValueError("invalid_reference")
