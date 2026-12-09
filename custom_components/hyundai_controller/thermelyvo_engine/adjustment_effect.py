@@ -7,6 +7,7 @@ from datetime import datetime
 from statistics import mean
 
 from .curve_gate import coupled_zones
+from .shared_thermal_groups import project
 from .flow_observations import intervention_events
 from .journal import compare_snapshots
 from .hybrid_evidence import window_source
@@ -53,6 +54,7 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
 
     if not valid(now) or not valid(since) or not rooms:
         return result("unavailable")
+    topology,series,groups=project(topology,series)
     zones = coupled_zones(topology, zone_id)
     mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
     relevant = [(row, _stamp(row)) for row in journal
@@ -83,6 +85,8 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
         return result("configuration_changed", **context)
     rid = circuit["room_id"]
     context.update(room_id=rid, circuit_id=cid)
+    if rid in groups:
+        return result("shared_reference_adjustment", **context)
     refs = [(row, stamp) for row, stamp in relevant
             if row.get("id") == after.get("previous_id") and row.get("id")]
     if len(refs) != 1:

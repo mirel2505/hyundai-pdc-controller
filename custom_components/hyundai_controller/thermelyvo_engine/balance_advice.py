@@ -10,10 +10,13 @@ from .calculations import balancing_capability
 from .adjustment_effect import latest_effect, apply_effect_guard
 from .adjustment_memory import effect_token, enrich_effect, learning_summary
 from .curve_gate import gate, coupled_zones, floor_compatible
+from .hydraulic_workflow import missing_references
+from .temperature import comfort_bounds, error_within
 from .weather_history import daily_observations
 from .flow_observations import intervention_events
 from .thermal_balance import analyze_zone
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project
 from .weather_history import valid
 from .sensor_quality import quality_flags
 from .hybrid_evidence import window_source
@@ -27,6 +30,7 @@ MAX_WEATHER_CHANGE = 2.0
 
 def pending_supply_review(topology, series, now, journal, since, zone_id, group_rooms, reviews=()):
     """Shared guard for Home and Expert, including a different coupled zone."""
+    topology,series,_=project(topology,series)
     zones=coupled_zones(topology,zone_id)
     mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
     events=intervention_events([r for r in journal if mids.get(r["manifold_id"]) in zones])
@@ -42,6 +46,22 @@ def pending_supply_review(topology, series, now, journal, since, zone_id, group_
 
 
 def recommendations(topology, series, now, journal, since, reviews=()):
+    projected,observations,groups=project(topology,series)
+    result=_recommendations(projected,observations,now,journal,since,reviews)
+    for row in result.values():
+        row["measurement_groups"]={rep:ids for rep,ids in groups.items()
+            if any(c.get("room_id") in ids and any(m["id"]==c["manifold_id"] and m["zone_id"] in coupled_zones(topology,next(z["id"] for z in topology["zones"] if result[z["id"]] is row)) for m in topology["manifolds"]) for c in topology["circuits"])}
+        for rep,ids in row["measurement_groups"].items():
+            if rep in row["rooms"]:
+                advice=row["rooms"][rep]
+                advice["shared_room_ids"]=ids
+                advice.pop("learning",None)
+        if row.get("status")=="configure_rooms" and temperature_conflicts(projected):
+            row["status"]="shared_reference_incompatible"
+    return result
+
+
+def _recommendations(topology, series, now, journal, since, reviews=()):
     """Return reasons to wait or a directional hypothesis for each heating zone."""
     end = int(now) // SLOT * SLOT
     start = end - 2 * DAY
@@ -93,6 +113,10 @@ def recommendations(topology, series, now, journal, since, reviews=()):
             continue
         if not topology.get("outdoor_entity_id"):
             row["status"] = "configure_outdoor"
+            continue
+        missing=missing_references(topology,group,journal)
+        if missing:
+            row.update(status="initial_flow_reference_required",curve_gate="initial_flow_reference_required",missing_manifolds=missing)
             continue
         gate_status, sign, group_rooms, _ = gate(topology, series, journal, zid, now, since)
         row["curve_gate"] = gate_status
@@ -201,7 +225,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 direction = "decrease"
             elif all(r < -TOLERANCE - 1e-9 for r in residuals):
                 direction = "increase"
-            elif all(abs(e) <= TOLERANCE + 1e-9 for e in errors):
+            elif all(error_within(e,comfort_bounds(next(r for r in rooms if r["id"]==rid))) for e in errors):
                 direction = "hold"
             else:
                 direction = "observe"
@@ -220,7 +244,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 if not persistent:
                     room["direction"] = "observe"
                     room["persistence_guard"] = True
-            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or abs(b["errors"][rid]) > TOLERANCE + 1e-9 for b in evidence):
+            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or not error_within(b["errors"][rid],comfort_bounds(next(r for r in rooms if r["id"]==rid))) for b in evidence):
                 room["direction"] = "observe"
                 room["persistence_guard"] = True
         effect = latest_effect(topology, series, now, journal, since, zid, row["rooms"])

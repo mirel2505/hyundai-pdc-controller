@@ -7,6 +7,7 @@ from .curve_gate import gate, balanced_day, balanced_hours, SETTLING
 from .flow_observations import intervention_events
 from .inertia import cooling_drift
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project
 from .weather_history import daily_observations
 
 SLOT = 300
@@ -15,6 +16,7 @@ DAY = 86400
 
 def zone_weather(topology, series, end, since):
     """Shared source for displayed and reviewed weather observations."""
+    topology,series,_=project(topology,series)
     if not topology.get('outdoor_entity_id') or not finite(since):
         return {}
     membership = {}
@@ -41,6 +43,7 @@ def zone_weather(topology, series, end, since):
 
 def review_curve(topology, series, journal, zone_id, end, starts, *, now, since, reviewed=False, reviews=()):
     """Recompute selected disjoint windows; manual review is not mode evidence."""
+    topology,series,_=project(topology,series)
     if reviewed is not True:
         raise ValueError('review_required')
     if (type(end) is not int or end % SLOT or not finite(now) or end > now
