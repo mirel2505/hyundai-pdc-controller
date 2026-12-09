@@ -32,7 +32,7 @@ MEAS=("fluid_type","density_kg_m3","cp_j_kgk","tariff","currency","power_boundar
 EXTRA={
     "floors":{"ha_floor_id"},"zones":{"source_strategy","declared_switch_c","hub_primary_source_id"},
     "rooms":{"ha_area_id","comfort_tolerance_c","comfort_lower_c","comfort_upper_c","condensation_margin_c","room_physics","advanced_context","hub_emitters","hub_terminal","hub_terminal_intervention_at"},
-    "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
+    "bindings":{"offset_c"},"sources":set(MEAS)|{"hub_glycol_percent","hub_source","mode_binding","fuel","raw_fuel_meter","scenario_cop","equipment_profile","controller_reference","capacity_reference","defrost_signed_power_entity","hub_tariff","hub_export_price","hub_solar_plan"},
     "manifolds":set(),"circuits":{"hub_legacy_flow_lmin"},
 }
 META={"profile","prefix","manufacturer","model","capacity_kw","cascade_group","cascade_role","cascade_strategy","subtype","parent_id","activity_entity","controls","control_enabled","device_id","cascade_controller"}
@@ -187,6 +187,9 @@ def prepare(hass,current,content,mapping,revision):
             fields.update(power_boundary_confirmed=False,energy_boundary_confirmed=False)
             t=set_source_settings(t,sid,**fields)
             if old.get("power_boundary_confirmed") or old.get("energy_boundary_confirmed"):notes.append({"field":"measurement_boundary","before":old["name"],"after":"reconfirmation_required"})
+        if "hub_glycol_percent" in old:
+            from .source_inventory import configure_hydraulic_fluid
+            t=configure_hydraulic_fluid(t,[sid],old.get("fluid_type","unknown"),old.get("density_kg_m3"),old.get("cp_j_kgk"),old["hub_glycol_percent"])
         if old.get("defrost_signed_power_entity"):
             entity(old["defrost_signed_power_entity"]);notes.append({"field":"signed_defrost","before":old["name"],"after":"reconfirmation_required"})
         if "mode_binding" in old:
