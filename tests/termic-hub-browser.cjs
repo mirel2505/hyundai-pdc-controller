@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.20.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.20.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.21.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.21.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.20.js");
+      await import("/hyundai_controller/panel-0.7.21.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -163,6 +163,64 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await flow.getByRole("button",{name:"Modifică manual debitele / înregistrează reglajele"}).click();
     assert.equal(await flow.getByText("Reglat fizic",{exact:true}).count(),2);
     await flow.getByRole("button",{name:"Anulează",exact:true}).click();
+    
+// Same reviewed advice on Circuits, Home and Analysis; never invent per-loop
+    // direction for shared sensors or rooms with multiple physical loops.
+    await page.evaluate(()=>{
+      const e=window.entry;
+      e.topology.rooms.push({id:"r2",floor_id:"f",name:"Dormitor",heating_target_c:22},{id:"r3",floor_id:"f",name:"Hol",heating_target_c:22},{id:"r4",floor_id:"f",name:"Dressing",heating_target_c:22});
+      e.topology.circuits.push({id:"c",name:"Bucla C",position:3,manifold_id:"m",room_id:"r2"},{id:"d",name:"Bucla D",position:4,manifold_id:"m",room_id:"r3"},{id:"e",name:"Bucla E",position:5,manifold_id:"m",room_id:"r4"});
+      const cs=e.topology.circuits;
+      e.balance_advice={z:{name:"Main heating",status:"review_conditions",window_end:1000,coverage:1,outdoor_means_c:[1,1],rooms:{
+        r:{direction:"decrease",mean_error_c:1,relative_error_c:.8,circuits:cs.slice(0,2)},
+        r2:{direction:"increase",mean_error_c:-1,relative_error_c:-.8,circuits:[cs[2]]},
+        r3:{direction:"observe",mean_error_c:0,relative_error_c:0,circuits:[cs[3]],shared_room_ids:["r3","r4"]},
+        r4:{direction:"observe",mean_error_c:0,relative_error_c:0,circuits:[cs[4]],shared_room_ids:["r3","r4"]}
+      }}};
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
+    const advice=child.locator(".loop-advice");
+    assert.equal(await advice.count(),5);
+    assert.equal(await advice.filter({hasText:"Confirmă analiza"}).count(),5);
+    assert.equal(await child.getByText("Deschide ușor",{exact:true}).count(),0);
+    const gate=child.locator(".flow-advice-gate");
+    await gate.locator("input[type=checkbox]").check();
+    await gate.getByRole("button",{name:"Verifică recomandările"}).click();
+    assert.equal(await advice.filter({hasText:"Cameră: redu debitul"}).count(),2);
+    assert.equal(await advice.filter({hasText:"fără indicație individuală"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    assert.equal(await advice.filter({hasText:"Senzor comun"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Închide ușor"}).count(),0);
+    assert.equal(await child.getByText("Calculează un reglaj de probă",{exact:false}).count(),0);
+    await child.locator('button[data-page="home"]').click();
+    await child.getByText(/Verifică o mică creștere a debitului/).waitFor();
+    await child.locator('button[data-page="flows"]').click();
+    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    await child.getByRole("button",{name:"Expert",exact:true}).click();
+    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    await child.getByRole("button",{name:"Utilizator",exact:true}).click();
+    await page.setViewportSize({width:320,height:850});
+    assert.equal((await themed("termic-hub-thermelyvo-panel")).overflow,false);
+    await page.setViewportSize({width:393,height:852});
+    await page.evaluate(()=>{
+      const e=window.entry;
+      e.balance_advice.z.window_end=1300;
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
+    assert.equal(await advice.filter({hasText:"Confirmă analiza"}).count(),5);
+    await page.evaluate(()=>{
+      const e=window.entry;
+      e.balance_advice.z.status="collecting";
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
+    assert.equal(await advice.count(),0);
+    await page.evaluate(()=>{
+      const e=window.entry;
+      e.topology.rooms=e.topology.rooms.slice(0,1);
+      e.topology.circuits=e.topology.circuits.slice(0,2);
+      e.balance_advice={};
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
     await child.locator('button[data-page="energy"]').click();
     const meter=child.locator("summary").filter({hasText:/^Hyundai$/}).first().locator("..");
     await meter.locator("summary").click();
