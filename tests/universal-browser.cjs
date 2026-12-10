@@ -18,9 +18,10 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  window.commands=[];window.saved=[];window.cascadeCommands=[];window.restoreRequests=[];
  const states={"binary_sensor.burner":{entity_id:"binary_sensor.burner",state:"off",attributes:{friendly_name:"Arzător"}},
  "number.boiler_target":{entity_id:"number.boiler_target",state:"35",attributes:{min:25,max:60,step:1,unit_of_measurement:"°C"}},
- "sensor.pv":{entity_id:"sensor.pv",state:"1500",attributes:{unit_of_measurement:"W"}}};
+ "sensor.pv":{entity_id:"sensor.pv",state:"1500",attributes:{unit_of_measurement:"W"}},
+ "sensor.test_live_supply":{entity_id:"sensor.test_live_supply",state:"31",attributes:{unit_of_measurement:"°C"},last_reported:"2026-01-01T10:00:00Z"}};
  const source={id:"gas",name:"Centrală generică",source_type:"gas",hub_source:{profile:"generic",activity_entity:"binary_sensor.burner",control_enabled:true,controls:{target:"number.boiler_target"}},zone_ids:[]};
- const inv={revision:"one",sources:[source],zones:[],rooms:[],bindings:[],midea:[],devices:[],device_types:{pv:["power","energy"]},device_units:{power:["W","kW"],energy:["kWh"]},controls:{gas:{target:{entity_id:"number.boiler_target",kind:"number",value:35,minimum:25,maximum:60,step:1,reason:null}}}};
+ const inv={revision:"one",sources:[source],zones:[],rooms:[],bindings:[{group:"sources",owner_id:"gas",role:"supply_temperature",entity_id:"sensor.test_live_supply"}],midea:[],devices:[],device_types:{pv:["power","energy"]},device_units:{power:["W","kW"],energy:["kWh"]},controls:{gas:{target:{entity_id:"number.boiler_target",kind:"number",value:35,minimum:25,maximum:60,step:1,reason:null}}}};
  window.inventory=inv;
  el.panel={config:{entry_id:"owner",prefix:"",source_mode:"universal"}};
  el.hass={user:{is_admin:true},states,callWS:async req=>{
@@ -39,6 +40,24 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  await root.getByRole("heading",{name:"Centrală generică"}).waitFor();
  assert.equal(await root.locator("#primary-legacy").isVisible(),false);
  assert.match(await root.locator("#source-cards").textContent(),/OFF/);
+ // HA reports update the existing telemetry button, with no inventory reload.
+ const telemetry=root.locator('[data-live-source-entity="sensor.test_live_supply"]');
+ assert.equal(await telemetry.textContent(),"31 °C");
+ await page.evaluate(()=>{
+   const el=document.querySelector("hyundai-pdc-panel-v0601");
+   window.liveSourceNode=el.$('[data-live-source-entity="sensor.test_live_supply"]');
+   el.inventoryLastRefresh=Date.now();
+   const old=el.hass||el._hass;
+   el.hass={...old,states:{...old.states,"sensor.test_live_supply":{...old.states["sensor.test_live_supply"],state:"32",last_reported:"2026-01-01T10:00:10Z"}}};
+ });
+ assert.equal(await telemetry.textContent(),"32 °C");
+ assert.equal(await page.evaluate(()=>window.liveSourceNode===document.querySelector("hyundai-pdc-panel-v0601").$('[data-live-source-entity="sensor.test_live_supply"]')),true);
+ assert.match(await telemetry.getAttribute("title"),/Nu dovedește o citire Modbus nouă/);
+ await page.evaluate(()=>{
+   const el=document.querySelector("hyundai-pdc-panel-v0601"),old=el._hass;
+   el.hass={...old,states:{...old.states,"sensor.test_live_supply":{...old.states["sensor.test_live_supply"],state:"unavailable"}}};
+ });
+ assert.equal(await telemetry.textContent(),"Necunoscut");
  await root.locator("#source-cards").getByText("Comenzi echipament",{exact:true}).click();
  await root.locator("#source-cards").getByRole("button",{name:"35",exact:true}).click();
  const dialog=root.locator("#source-command-dialog");await dialog.waitFor();
