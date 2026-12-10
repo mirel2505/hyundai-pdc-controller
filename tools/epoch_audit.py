@@ -34,6 +34,8 @@ def next_audit(previous, saved_hash, since, topology, stamp):
     hydraulic = hydraulic_fingerprint(topology)
     prior_fields = prior.get("fields")
     comparable = saved_hash is not None and prior.get("thermal_hash") == saved_hash and isinstance(prior_fields, dict)
+    if comparable and saved_hash == current and type(since) in (int, float) and isfinite(since):
+        return deepcopy(prior)
     fields = field_digests(topology)
     rows = prior.get("transitions", [])
     rows = deepcopy(rows[-MAX_TRANSITIONS:]) if isinstance(rows, list) else []

@@ -217,3 +217,14 @@ test("thermal action errors notify once, preserve rejection and ignore passive r
   await assert.rejects(proxy.callWS({type:"hyundai_controller_thermelyvo/configuration_action",action:"remove"}),e=>e===failure);
   assert.deepEqual(notices,[[failure,"remove"]]);
 });
+
+test("legacy delta rejects old, future, unaligned and incompatible HA readings",()=>{
+  const panel=Object.create(HyundaiPanel.prototype),now=Date.now();
+  const temp=(value,age,unit="°C")=>({state:String(value),attributes:{unit_of_measurement:unit},last_reported:new Date(now-age*1000).toISOString()});
+  assert.equal(panel.reportedTemperatureDelta(temp(35,10),temp(30,20),now),5);
+  assert.equal(panel.reportedTemperatureDelta(temp(35,10),temp(30,311),now),null);
+  assert.equal(panel.reportedTemperatureDelta(temp(35,901),temp(30,901),now),null);
+  assert.equal(panel.reportedTemperatureDelta(temp(35,-1),temp(30,10),now),null);
+  assert.equal(panel.reportedTemperatureDelta(temp(35,10,"°F"),temp(30,10),now),null);
+  assert.equal(panel.reportedTemperatureDelta(undefined,temp(30,10),now),null);
+});

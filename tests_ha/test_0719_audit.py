@@ -77,3 +77,37 @@ def test_one_snapshot_per_entity_and_distinct_hydraulic_status():
     assert alignment["role_status"] == {"supply_temperature":"reported","return_temperature":"stale","flow":"invalid"}
     assert alignment["heat_triplet"]["status"] == "missing_or_stale"
     assert hydraulic_alignment({},1000)["role_status"]["flow"] == "unmapped"
+
+
+def test_age_restriction_matches_strict_read_without_second_read():
+    from custom_components.hyundai_controller.thermelyvo_engine.telemetry_reader import restrict_age
+    rows=[{"status":"reported","value":35,"age_seconds":901},
+          {"status":"reported","value":0,"age_seconds":900},
+          {"status":"invalid","value":None,"age_seconds":1000},
+          {"status":"unavailable","value":None,"age_seconds":None}]
+    old=deepcopy(rows)
+    strict=restrict_age(rows)
+    assert [r["status"] for r in strict]==["stale","reported","stale","unavailable"]
+    assert [r["value"] for r in strict]==[None,0,None,None]
+    assert rows==old
+
+
+def test_paired_informational_power_never_combines_meter_identities():
+    from custom_components.hyundai_controller.thermelyvo_engine.thermal_response import observed_hour
+    t, _, p, _ = fixture()
+    t["sources"][0]["power_boundary_confirmed"]=True
+    t["sources"][0]["mode_binding"]={"entity_id":"sensor.mode","mapping":{"heat":"heating","defrost":"defrost"}}
+    t["telemetry"]=[{"group":"sources","owner_id":p,"role":role,"entity_id":entity}
+        for role,entity in (("thermal_power","sensor.heat"),("electrical_power","sensor.new"))]
+    slots={}
+    for stamp in range(0,3600,300):
+        at=stamp+1
+        slots[str(stamp)]={"captured_at":at,"rooms":{},"modes":{p:{"status":"reported","mode":"heating"}},
+            "telemetry":{"sources:"+p+":"+role:{"status":"reported","value":value,"unit":"W","timestamp":at,"entity_id":entity}
+              for role,value,entity in (("thermal_power",5000,"sensor.heat"),("electrical_power",1000,"sensor.new" if stamp else "sensor.old"))}}
+    # Room-level output also consumes indoor/outdoor samples, supplied here only as missing.
+    report=observed_hour(t,slots,0)
+    assert "aligned_measured_heating" not in report["sources"][p]
+    slots["0"]["telemetry"]["sources:"+p+":electrical_power"]["entity_id"]="sensor.new"
+    report=observed_hour(t,slots,0)
+    assert report["sources"][p]["aligned_measured_heating"]["electric_w"]==1000
