@@ -48,14 +48,16 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
    window.liveSourceNode=el.$('[data-live-source-entity="sensor.test_live_supply"]');
    el.inventoryLastRefresh=Date.now();
    const old=el.hass||el._hass;
-   el.hass={...old,states:{...old.states,"sensor.test_live_supply":{...old.states["sensor.test_live_supply"],state:"32",last_reported:"2026-01-01T10:00:10Z"}}};
+   old.states["sensor.test_live_supply"]={...old.states["sensor.test_live_supply"],state:"32",last_reported:"2026-01-01T10:00:10Z"};
+   el.hass={...old};
  });
  assert.equal(await telemetry.textContent(),"32 °C");
  assert.equal(await page.evaluate(()=>window.liveSourceNode===document.querySelector("hyundai-pdc-panel-v0601").$('[data-live-source-entity="sensor.test_live_supply"]')),true);
  assert.match(await telemetry.getAttribute("title"),/Nu dovedește o citire Modbus nouă/);
  await page.evaluate(()=>{
    const el=document.querySelector("hyundai-pdc-panel-v0601"),old=el._hass;
-   el.hass={...old,states:{...old.states,"sensor.test_live_supply":{...old.states["sensor.test_live_supply"],state:"unavailable"}}};
+   old.states["sensor.test_live_supply"]={...old.states["sensor.test_live_supply"],state:"unavailable"};
+   el.hass={...old};
  });
  assert.equal(await telemetry.textContent(),"Necunoscut");
  await root.locator("#source-cards").getByText("Comenzi echipament",{exact:true}).click();
