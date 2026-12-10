@@ -112,6 +112,16 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       e.hub_hydraulic={m:{reference:null,model:{status:"calibration_required",estimated_lmin:{}}}};
       e.hub_weather_options=[{entity_id:"weather.city_a",name:"Meteo România - City A",available:true},{entity_id:"weather.city_b",name:"Meteo România - City B",available:true}];
       e.balance_advice={z:{name:"Main heating",status:"initial_flow_reference_required",missing_manifolds:["m"],rooms:{}}};
+      e.live_diagnostics_at=Date.UTC(2026,0,1)/1000;
+      e.configuration_audit={status:"tracked",last_transition:{reason:"thermal_configuration_changed",observed_at:e.live_diagnostics_at,changed_fields:["rooms.heating_target_c"]}};
+      e.live_diagnostics={sources:{p:{cop_status:"insufficient_data",hydraulic_alignment:{
+        maximum_age_seconds:900,maximum_skew_seconds:300,report_ages_seconds:{supply_temperature:10,return_temperature:1000,flow:null},
+        role_status:{supply_temperature:"reported",return_temperature:"stale",flow:"unmapped"},
+        report_basis:{supply_temperature:"ha_last_reported",return_temperature:"ha_last_updated",flow:null},
+        temperature_pair:{status:"missing_or_stale",skew_seconds:null},heat_triplet:{status:"missing_or_stale",skew_seconds:null}}}}};
+      e.reported_modes={p:{mode:null,status:"stale",report_age_seconds:900}};
+      e.defrost={p:{recent:[],observation_quality:{status:"interrupted",active:true,cycle_start_observed:false,report_age_seconds:1000,interruptions_since_monitor_start:1}}};
+      e.mode_history={p:{recent:[{observed_at:e.live_diagnostics_at,previous_mode:"heating",mode:"heating",reason:"mapping_changed"}]}};
       e.hub_energy={external_meters:{p:{entity_id:"sensor.external",source_name:"Hyundai",started_at:Date.UTC(2026,1,12)/1000,discontinuities:0,current:{daily:{kwh:2},monthly:{kwh:12}},history:{daily:[{period:"2026-02-12",kwh:2,costs:{RON:2.4}}],monthly:[{period:"2026-02-01",kwh:12,costs:{RON:14.4}}]}}}};
       const parent=document.querySelector("hyundai-pdc-panel-v0601");
       parent._hass.states["sensor.test_flow"]={state:"1.5",attributes:{unit_of_measurement:"m³/h",friendly_name:"Test flow"}};
@@ -120,8 +130,14 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     const analysis=child.locator('button[data-page="analysis"]');
     await analysis.click();
     await child.getByText("Etapa 1 · Configurează debitele inițiale ale tuturor distribuitoarelor înainte de echilibrare.",{exact:true}).waitFor();
+    await child.getByText("Tur: raportat · 10 s · Retur: expirat · 1000 s · Debit: neasociat",{exact:true}).waitFor();
+    await child.getByText("Vechimea raportului HA nu confirmă o citire fizică Modbus nouă.",{exact:true}).waitFor();
+    await child.getByText("Ciclu fără început observat",{exact:false}).waitFor();
+    await child.getByText("Mapare schimbată",{exact:false}).waitFor();
     await child.getByRole("button",{name:"Expert",exact:true}).click();
     await child.getByText("Etapa 1 · Configurează debitele inițiale ale tuturor distribuitoarelor înainte de echilibrare.",{exact:true}).waitFor();
+    await child.getByText("Câmpuri normalizate modificate: rooms.heating_target_c",{exact:true}).waitFor();
+    await child.getByText("Tur: last_reported · Retur: last_updated · Debit: —",{exact:true}).waitFor();
     await child.getByRole("button",{name:"Utilizator",exact:true}).click();
     await child.getByRole("button",{name:"Configurează: Distribuitor test",exact:true}).click();
     const flow=child.locator('[data-hub-manifold="m"]');

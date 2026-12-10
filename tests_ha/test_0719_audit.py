@@ -135,3 +135,29 @@ def test_mode_mapping_change_is_not_a_physical_transition():
     assert transition(a,None,120)["reason"]=="evidence_lost"
     assert transition(None,b,120)["reason"]=="evidence_available"
     assert transition(a,b,120)["reported_only"] is True
+
+
+def test_native_audit_counts_distinct_statuses_without_degrading_thermal_collection(hass):
+    from unittest.mock import patch
+    from homeassistant.util import dt as dt_util
+    from custom_components.hyundai_controller.thermal_audit import audit_snapshot
+    from custom_components.hyundai_controller.thermelyvo_bridge import OPTION
+    from custom_components.hyundai_controller.thermelyvo_engine.const import DOMAIN
+    from custom_components.hyundai_controller.thermelyvo_engine.topology import add_item,empty_topology
+    t,p=add_item(empty_topology(),"sources","PDC",source_type="heat_pump")
+    now=dt_util.utcnow().timestamp()
+    h=SimpleNamespace(save_failed=False,configuration_hash=fingerprint(t),fingerprint=fingerprint,
+        configuration_since=now-3600,data={},advice=lambda *a,**kw:{})
+    hass.data[DOMAIN]={"histories":{"e":h},"journals":{"e":SimpleNamespace(entries=[],reviews=[])},
+        "intelligence_monitors":{"e":SimpleNamespace(save_failed=False,reports=[],pending={})}}
+    owner=SimpleNamespace(options={OPTION:{"source_entry_id":"e","options":{"topology":t}}})
+    rows=[dict(group="sources",owner_id=p,name="Tur",role="supply_temperature",status="reported",value=35,
+        unit="°C",timestamp=now-10,age_seconds=10,report_basis="ha_last_reported"),
+        dict(group="sources",owner_id=p,name="Retur",role="return_temperature",status="stale",value=None,
+        unit="°C",timestamp=now-1000,age_seconds=1000,report_basis="ha_last_reported")]
+    with patch("custom_components.hyundai_controller.thermal_audit.read_telemetry",return_value=rows) as read:
+        status,attrs=audit_snapshot(hass,owner)
+    read.assert_called_once()
+    assert status=="monitoring" and attrs["hydraulic_quality"]=="degraded"
+    assert attrs["hydraulic_reported_count"]==1 and attrs["hydraulic_stale_count"]==1
+    assert attrs["hydraulic_unavailable_count"]==0 and attrs["hydraulic_unmapped_source_roles"]==1
