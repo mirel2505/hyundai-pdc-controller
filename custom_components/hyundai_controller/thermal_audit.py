@@ -9,6 +9,7 @@ from .thermelyvo_engine.hydraulic_runtime import overview
 from .thermelyvo_engine.telemetry_reader import read_telemetry
 from .thermelyvo_engine.history import window_stats
 from .thermelyvo_engine.live_diagnostics import hydraulic_alignment
+from .thermelyvo_engine.epoch_audit import public_summary
 from .climate_context import current as climate_current
 
 def audit_snapshot(hass,owner):
@@ -31,6 +32,7 @@ def audit_snapshot(hass,owner):
     same=history.configuration_hash==history.fingerprint(topology) and not history.save_failed
     since=history.configuration_since if same else None
     attrs["configuration_since"]=since
+    attrs["configuration_audit"]=public_summary(getattr(history,"configuration_audit",None))
     attrs["configuration_current"]=same
     attrs["elapsed_configuration_hours"]=round(max(0,now-since)/3600,2) if isinstance(since,(int,float)) and isfinite(since) else None
     attrs["journal_entries"]=len(journal.entries)
@@ -68,13 +70,25 @@ def audit_snapshot(hass,owner):
         summary["configured_circuit_count"]=len(loops)
         summary["circuit_positions"]=[c["position"] for c in loops]
     attrs["minimum_room_samples_48h"]=min((r["samples_48h"] for r in attrs["room_history"]),default=None)
-    attrs["hydraulic_telemetry"]=[{k:v.get(k) for k in ("name","role","value","unit","status","age_seconds")}
-        for v in read_telemetry(hass,topology) if v["role"] in ("supply_temperature","return_temperature","flow")][:48]
-    telemetry=read_telemetry(hass,topology)
-    telemetry_now=dt_util.utcnow().timestamp()
+    # Read each entity once and evaluate all report ages against one instant.
+    snapshot_at=dt_util.utcnow()
+    telemetry=read_telemetry(hass,topology,now=snapshot_at)
+    telemetry_now=snapshot_at.timestamp()
+    attrs["hydraulic_snapshot_at"]=telemetry_now
+    hydraulic_rows=[v for v in telemetry if v["role"] in ("supply_temperature","return_temperature","flow")]
+    attrs["hydraulic_telemetry"]=[{**{k:v.get(k) for k in ("name","role","value","unit","age_seconds","report_basis")},
+        "status":"missing" if v.get("availability_reason")=="missing" else v["status"]} for v in hydraulic_rows[:48]]
     attrs["hydraulic_alignment"]=[{"source":s["name"],**hydraulic_alignment({v["role"]:v for v in telemetry if v["group"]=="sources" and v["owner_id"]==s["id"]},telemetry_now)} for s in topology["sources"][:24]]
-    attrs["hydraulic_stale_count"]=sum(r["status"]=="stale" for r in attrs["hydraulic_telemetry"])
-    attrs["hydraulic_unavailable_count"]=sum(r["status"]!="reported" for r in attrs["hydraulic_telemetry"])
+    statuses=[("missing" if v.get("availability_reason")=="missing" else v["status"]) for v in hydraulic_rows]
+    for status in ("reported","stale","unavailable","invalid","missing"):
+        attrs["hydraulic_"+status+"_count"]=statuses.count(status)
+    # A missing optional mapping is not a device failure. Keep the thermal
+    # collection status independent from measured source quality.
+    mapped_statuses=[v for source in attrs["hydraulic_alignment"] for v in source["role_status"].values()]
+    attrs["hydraulic_unmapped_source_roles"]=mapped_statuses.count("unmapped")
+    attrs["hydraulic_quality"]="degraded" if any(s!="reported" for s in statuses) or any(
+        p["status"]=="not_synchronized" for source in attrs["hydraulic_alignment"]
+        for p in (source["temperature_pair"],source["heat_triplet"])) else "reported" if statuses else "unconfigured"
     climate=climate_current(hass,topology,now)
     attrs["weather_status"]=climate.get("status") if climate else "unconfigured"
     attrs["hourly_forecast_supported"]=climate.get("hourly_supported") if climate else None
