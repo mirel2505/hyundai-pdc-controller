@@ -1,10 +1,13 @@
 """Shared source-level gate: balance first, then common temperature correction."""
 from datetime import datetime
 from .calculations import balancing_capability
+from .temperature import comfort_bounds, error_within
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project, reference_rooms, unresolved_conflicts
 from .weather_history import daily_observations, valid, DAY, SLOT
 from statistics import mean
 from .flow_observations import intervention_events
+from .hydraulic_workflow import missing_references
 from .sensor_quality import quality_flags
 
 TOLERANCE = 0.3
@@ -36,44 +39,54 @@ def floor_compatible(topology, zone_id):
                for r in topology["rooms"] if r["id"] in room_ids or (valid(r.get("heating_target_c")) and not any(c.get("room_id")==r["id"] for c in topology["circuits"])))
 
 
-def group_inputs(topology, zone_id, journal):
+def group_inputs(topology, zone_id, journal, *, issues=None):
     """Return complete room membership and latest intervention for a source group."""
+    _,_,groups=project(topology)
     zones = coupled_zones(topology, zone_id)
-    if not floor_compatible(topology,zone_id):
+    def fail(reason,room_ids=(),circuit_ids=()):
+        if issues is not None:
+            issues.append({"reason":reason,"room_ids":sorted(room_ids),"circuit_ids":sorted(circuit_ids)})
         return None,None
+    if not floor_compatible(topology,zone_id):
+        return fail("unsupported_emitters")
     if not zones or any(balancing_capability(z["operating_mode"], z["circuit_control"]) == "monitor_only"
                         for z in topology["zones"] if z["id"] in zones):
-        return None, None
+        return fail("operation_not_eligible")
     mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
     membership = {}
+    unassigned=[c["id"] for c in topology["circuits"] if mids.get(c["manifold_id"]) in zones and not c.get("room_id")]
+    if unassigned:return fail("unassigned_circuits",circuit_ids=unassigned)
     for c in topology["circuits"]:
         zid = mids.get(c["manifold_id"])
         rid = c.get("room_id")
-        if zid in zones and not rid:
-            return None, None
         if rid and zid:
             membership.setdefault(rid, set()).add(zid)
     # A room with a configured heating target but no circuit cannot establish
     # complete balance. Do not silently exclude it from source recommendations.
-    if any(valid(r.get("heating_target_c")) and not membership.get(r["id"])
-           for r in topology["rooms"]):
-        return None, None
-    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"))
+    no_circuits=[r["id"] for r in topology["rooms"] if valid(r.get("heating_target_c")) and not membership.get(r["id"])]
+    if no_circuits:return fail("targeted_rooms_without_circuits",no_circuits)
+    rooms = [dict(id=r["id"], area_m2=r.get("area_m2"), target_c=r.get("heating_target_c"), comfort_lower_c=comfort_bounds(r)[0], comfort_upper_c=comfort_bounds(r)[1])
              for r in topology["rooms"] if membership.get(r["id"], set()) & zones]
     ids = {r["id"] for r in rooms}
     bound = {b["room_id"] for b in topology["bindings"]}
-    if (not rooms or not ids <= bound or ids & temperature_conflicts(topology)
-            or any(len(membership[i]) != 1 for i in ids)
-            or not all(valid(r["target_c"]) for r in rooms)
-            or set().union(*(membership[i] for i in ids)) != zones
-            or not topology.get("outdoor_entity_id")):
-        return None, None
+    if len(rooms)<2:return fail("too_few_rooms",ids)
+    if ids-bound:return fail("rooms_without_sensor",ids-bound)
+    conflicts=ids & unresolved_conflicts(topology,groups)
+    if conflicts:return fail("incompatible_shared_sensor",conflicts)
+    multiple={i for i in ids if len(membership[i])!=1}
+    if multiple:return fail("rooms_in_multiple_zones",multiple)
+    targets={r["id"] for r in rooms if not valid(r["target_c"])}
+    if targets:return fail("rooms_without_target",targets)
+    if set().union(*(membership[i] for i in ids))!=zones:return fail("zone_without_rooms")
+    if not topology.get("outdoor_entity_id"):return fail("outdoor_reference_missing")
     relevant = [j for j in journal if mids.get(j["manifold_id"]) in zones]
     stamps = [datetime.fromisoformat(j["timestamp"]).timestamp() for j in intervention_events(relevant)]
     for mid in {j["manifold_id"] for j in relevant}:
         stamps.append(min(datetime.fromisoformat(j["timestamp"]).timestamp()
                           for j in relevant if j["manifold_id"] == mid))
-    return rooms, max(stamps, default=None)
+    references=reference_rooms(rooms,groups)
+    if len(references)<2:return fail("too_few_independent_references",ids)
+    return references, max(stamps, default=None)
 
 
 def balanced_day(row):
@@ -111,7 +124,7 @@ def balanced_hours(rooms, series, start, end):
         for k in keys:
             e = [series[i][k]-r["target_c"] for i,r in zip(ids,rooms)]
             common = sum(v*w for v,w in zip(e,weights))/sum(weights)
-            if any(abs(v-common)>TOLERANCE+EPS for v in e):
+            if max(e)-min(e)>.5+EPS or any(abs(v-common)>TOLERANCE+EPS for v in e):
                 return "balance_required", []
             errors.append(e)
         means=[mean(e[i] for e in errors) for i in range(len(ids))]
@@ -122,6 +135,9 @@ def balanced_hours(rooms, series, start, end):
 
 
 def gate(topology, series, journal, zone_id, now, since):
+    topology,series,_=project(topology,series)
+    if missing_references(topology,coupled_zones(topology,zone_id),journal):
+        return "initial_flow_reference_required", None, None, None
     rooms, last = group_inputs(topology, zone_id, journal)
     if rooms is None or not valid(since):
         return "balance_data_required", None, rooms, last
@@ -140,6 +156,6 @@ def gate(topology, series, journal, zone_id, now, since):
         return "eligible", 1, rooms, last
     if all(h["common"]<-TOLERANCE-EPS for h in hours):
         return "eligible", -1, rooms, last
-    if all(all(abs(e)<=TOLERANCE+EPS for e in h["errors"]) for h in hours):
+    if all(all(error_within(e,comfort_bounds(r)) for e,r in zip(h["errors"],rooms)) for h in hours):
         return "near_targets", None, rooms, last
     return "common_not_persistent", None, rooms, last

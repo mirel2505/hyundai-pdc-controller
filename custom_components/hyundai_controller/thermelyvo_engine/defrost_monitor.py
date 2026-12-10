@@ -16,6 +16,7 @@ from .storage_identity import storage_key
 from .event_journal import EventJournal
 from .defrost import enabled_sources, observe, observed_binary
 from .telemetry_reader import read_telemetry
+from .observation_quality import binary_quality
 from .topology import empty_topology
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ class DefrostMonitor:
         self.journal = EventJournal(self.store, "end", 2000)
         self.states = {}
         self.binary_states = {}
+        self.observation_quality = {}
         self.signatures = {}
         self.recoveries = {}
         self.cancel = None
@@ -48,8 +50,9 @@ class DefrostMonitor:
                 return
             topology = self.entry.options.get("topology", empty_topology())
             enabled = enabled_sources(topology)
-            stamp = dt_util.utcnow().timestamp()
-            readings = read_telemetry(self.hass, topology) if enabled else []
+            snapshot_at = dt_util.utcnow()
+            stamp = snapshot_at.timestamp()
+            readings = read_telemetry(self.hass, topology, now=snapshot_at) if enabled else []
             index = {(s["owner_id"], s["role"]): s for s in readings if s["group"] == "sources"}
             meter_counts = Counter(b["entity_id"] for b in topology.get("telemetry", [])
                                    if b["group"] == "sources" and b["role"] == "electrical_energy")
@@ -62,6 +65,7 @@ class DefrostMonitor:
                 self.states.pop(sid, None)
                 self.binary_states.pop(sid, None)
                 self.signatures.pop(sid, None)
+                self.observation_quality.pop(sid,None)
             for source in topology["sources"]:
                 sid = source["id"]
                 if sid not in enabled:
@@ -74,16 +78,26 @@ class DefrostMonitor:
                 fuel_ids = {s.get('fuel', {}).get('meter_entity') for s in topology['sources']}
                 fuel_ids.update(s.get('raw_fuel_meter', {}).get('entity_id') for s in topology['sources'])
                 confirmed = confirmed and signature[1] not in fuel_ids
-                thermal_confirmed = (source.get('power_boundary_confirmed') is True and signature[3] is not None
+                thermal_confirmed = (signature[3] is not None
                                      and source.get('defrost_signed_power_entity') == signature[3]
                                      and signature[3] not in fuel_ids
-                                     and sum(b['entity_id'] == signature[3] for b in bindings) == 1)
+                                     and sum(b['entity_id'] == signature[3] for b in bindings if b['role'] not in ('electrical_power','electrical_energy')) == 1)
                 signature = (*signature, confirmed, thermal_confirmed)
-                if self.signatures.get(sid) != signature:
-                    interrupt(sid, 'configuration_changed')
-                    self.states.pop(sid, None)
-                    self.binary_states.pop(sid, None)
-                    self.signatures[sid] = signature
+                previous_signature=self.signatures.get(sid)
+                if previous_signature!=signature:
+                    # Changes to electrical energy accounting invalidate only
+                    # the electrical delta, not the physical defrost/recovery.
+                    thermal_indices=(0,2,3,5)
+                    if previous_signature is None or any(previous_signature[i]!=signature[i] for i in thermal_indices):
+                        interrupt(sid, 'configuration_changed')
+                        self.states.pop(sid,None)
+                        self.binary_states.pop(sid,None)
+                        self.observation_quality.pop(sid,None)
+                    else:
+                        active=self.states.get(sid) or {}
+                        if active.get("start"):active["start"]["energy_valid"]=False
+                        if sid in self.recoveries:self.recoveries[sid]["energy_valid"]=False
+                    self.signatures[sid]=signature
                 def value(role):
                     reading = index.get((sid, role), {})
                     return (reading.get("value") if reading.get("status") == "reported"
@@ -115,6 +129,7 @@ class DefrostMonitor:
                 state, event = observe(self.states.get(sid), sample, boundary_confirmed=confirmed,
                                        thermal_confirmed=thermal_confirmed)
                 self.states[sid] = state
+                self.observation_quality[sid] = binary_quality(self.observation_quality.get(sid),old,observed,continuity,binary,stamp,state)
                 if event:
                     event = {"source_id": sid, "event_id": uuid4().hex, "state_basis":"sampled_ha_binary_transitions", **event}
                     pending, fields = start_recovery(event, sample)
@@ -136,6 +151,7 @@ class DefrostMonitor:
         day = datetime.fromtimestamp(now, tz).date()
         for sid in enabled_sources(topology):
             row = self.journal.overview(sid)
+            row['observation_quality']=dict(self.observation_quality.get(sid,{}))
             events = [e for e in self.journal.committed if e['source_id'] == sid and e['end'] <= now]
             row['today'] = summarize([e for e in events if datetime.fromtimestamp(e['end'], tz).date() == day])
             row['retained'] = summarize(events)

@@ -24,6 +24,8 @@ from .thermal_review import zone_weather
 from .balance_advice import recommendations
 from .hybrid_evidence import isolation_samples, mode_key, read_modes
 from .telemetry_reader import read_telemetry
+from .thermal_scope import fingerprint as thermal_fingerprint, legacy_fingerprint
+from .epoch_audit import next_audit
 
 OUTDOOR_KEY = "__outdoor__"
 
@@ -44,10 +46,11 @@ class RoomHistory:
         self.save_failed = False
         self.configuration_hash = None
         self.configuration_since = None
+        self.configuration_audit = {}
 
     @staticmethod
     def fingerprint(topology):
-        return hashlib.sha256(json.dumps(topology, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return thermal_fingerprint(topology)
 
     def diagnostics(self, topology, journal):
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) else None
@@ -91,6 +94,16 @@ class RoomHistory:
                 raise ValueError("Invalid daily temperature archive")
             self.configuration_hash = stored.get("configuration_hash")
             self.configuration_since = stored.get("configuration_since")
+            self.configuration_audit = stored.get("configuration_audit", {})
+            # Migrate only if the previous full hash proves the exact current configuration.
+            # Otherwise retain the archive and require a new verified window.
+            topology=self.entry.options.get("topology",empty_topology())
+            if self.configuration_hash==legacy_fingerprint(topology):
+                old=self.configuration_hash
+                self.configuration_hash=self.fingerprint(topology)
+                for days in self.daily_archive.values():
+                    for row in days.values():
+                        if row.get("configuration_hash")==old:row["configuration_hash"]=self.configuration_hash
         self._cancel = async_track_time_interval(self.hass, self.async_sample, timedelta(minutes=5))
 
     async def async_sample(self, now):
@@ -124,13 +137,15 @@ class RoomHistory:
                 values.update(isolation_samples(topology, read_modes(self.hass, topology, stamp),
                                                 read_telemetry(self.hass, topology), stamp))
             try:
+                audit = next_audit(self.configuration_audit, self.configuration_hash, self.configuration_since, topology, stamp)
                 saved = await save_sample(self.store, self.data, self.configuration_hash,
                                           self.configuration_since, fingerprint,
-                                          stamp, values, archive=self.daily_archive)
+                                          stamp, values, archive=self.daily_archive, configuration_audit=audit)
                 self.data = saved["rooms"]
                 self.daily_archive = saved["daily_archive"]
                 self.configuration_hash = saved["configuration_hash"]
                 self.configuration_since = saved["configuration_since"]
+                self.configuration_audit = saved["configuration_audit"]
                 self.save_failed = False
             except Exception:
                 self.save_failed = True
@@ -138,7 +153,7 @@ class RoomHistory:
             runtime = self.hass.data.get(DOMAIN, {})
             monitor = runtime.get("intelligence_monitors", {}).get(self.entry.entry_id)
             journal = runtime.get("journals", {}).get(self.entry.entry_id)
-            if monitor and journal:
+            if monitor and journal and self.configuration_hash == fingerprint and self.configuration_since is not None:
                 try:
                     await monitor.async_observe(topology, f"{fingerprint}:{self.configuration_since}", stamp,
                                                 values, rooms, self, journal)

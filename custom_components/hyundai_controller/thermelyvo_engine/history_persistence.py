@@ -10,7 +10,7 @@ def valid_timestamp(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
 
 
-async def save_sample(store, data, saved_hash, since, current_hash, timestamp, values, *, archive=None):
+async def save_sample(store, data, saved_hash, since, current_hash, timestamp, values, *, archive=None, configuration_audit=None):
     """Publish the returned snapshot only after saving succeeds."""
     if not valid_timestamp(timestamp):
         raise ValueError('invalid_timestamp')
@@ -23,6 +23,8 @@ async def save_sample(store, data, saved_hash, since, current_hash, timestamp, v
               'configuration_since': since}
     if daily is not None:
         result['daily_archive'] = daily
+    if configuration_audit is not None:
+        result['configuration_audit'] = deepcopy(configuration_audit)
     await store.async_save(deepcopy(result))
     return result
 
