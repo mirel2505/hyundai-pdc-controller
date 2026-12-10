@@ -111,3 +111,27 @@ def test_paired_informational_power_never_combines_meter_identities():
     slots["0"]["telemetry"]["sources:"+p+":electrical_power"]["entity_id"]="sensor.new"
     report=observed_hour(t,slots,0)
     assert report["sources"][p]["aligned_measured_heating"]["electric_w"]==1000
+
+
+def test_defrost_quality_distinguishes_held_state_from_physical_continuity():
+    from custom_components.hyundai_controller.thermelyvo_engine.defrost import observed_binary
+    from custom_components.hyundai_controller.thermelyvo_engine.observation_quality import binary_quality
+    state=SimpleNamespace(last_reported=datetime.fromtimestamp(100,timezone.utc))
+    first,_=observed_binary("on",100,500)
+    q=binary_quality({},None,first,None,state,500,{"start":None})
+    assert q["active"] is True and not q["cycle_start_observed"]
+    assert q["report_age_seconds"]==400 and not q["physical_continuity_confirmed"]
+    current,continuity=observed_binary("on",100,600,first)
+    q=binary_quality(q,first,current,continuity,state,600,{"start":None})
+    assert q["status"]=="interrupted" and q["interruptions_since_monitor_start"]==1
+    assert not q["previous_sample_consistent"]
+
+
+def test_mode_mapping_change_is_not_a_physical_transition():
+    from custom_components.hyundai_controller.thermelyvo_engine.mode_history import observation,transition
+    a=observation({"entity_id":"sensor.a","mapping":{"heat":"heating"}},"heat",100,101,110)
+    b=observation({"entity_id":"sensor.b","mapping":{"heat":"heating"}},"heat",100,101,120)
+    assert transition(a,b,120)["reason"]=="mapping_changed"
+    assert transition(a,None,120)["reason"]=="evidence_lost"
+    assert transition(None,b,120)["reason"]=="evidence_available"
+    assert transition(a,b,120)["reported_only"] is True
