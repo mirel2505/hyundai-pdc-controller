@@ -16,7 +16,7 @@ def finite(x):
 def legacy_fingerprint(topology):
     return sha256(dumps(topology,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
-def thermal_configuration(topology):
+def thermal_configuration(topology, *, legacy_auxiliary=False):
     t=deepcopy(topology)
     t.pop("hub_climate",None)
     context=t.get("advanced_context")
@@ -30,6 +30,21 @@ def thermal_configuration(topology):
             if group=="telemetry" and row.get("role") in ELECTRIC_ROLES:continue
             if group=="hub_devices" and row.get("kind") in ("pv","solar","battery","grid_meter","electric_meter","electricity_meter"):continue
             row.pop("name",None)
+            if group=="hub_devices" and not legacy_auxiliary:
+                kind=row.get("kind")
+                if kind=="grid":continue
+                if kind in ("circulator","meter","dhw_tank","heater_stage","other"):
+                    # Device IDs rotate when any binding changes, to isolate
+                    # informational history. Physical association and non-electric
+                    # bindings, not that bookkeeping ID, define thermal identity.
+                    row.pop("id",None)
+                    bindings=row.get("bindings",{})
+                    if isinstance(bindings,dict):
+                        row["bindings"]={k:v for k,v in bindings.items()
+                                         if k not in ("power","energy")}
+                    if isinstance(row.get("controller"),dict):
+                        # Permission can be disabled by an accounting-only edit.
+                        row["controller"].pop("enabled",None)
             if group=="hub_devices" and row.get("kind")=="meter":
                 bindings=row.get("bindings",{})
                 if isinstance(bindings,dict) and not bindings.get("flow"):continue
@@ -44,6 +59,11 @@ def thermal_configuration(topology):
 
 def fingerprint(topology):
     return "thermal-v1:"+legacy_fingerprint(thermal_configuration(topology))
+
+
+def v0719_fingerprint(topology):
+    """Previous projection, solely for exact-equivalence migration."""
+    return "thermal-v1:"+legacy_fingerprint(thermal_configuration(topology,legacy_auxiliary=True))
 
 def room_reference_summary(topology,values,mode="heating"):
     """Merge identical temperature signatures statistically, never physically.

@@ -3,7 +3,7 @@ from datetime import timedelta
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_time_interval, async_track_state_change_event, async_call_later
 from .learning import LearningSensor
 from .thermelyvo_bridge import OPTION, audit_signal
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -68,12 +68,54 @@ class ThermalAudit(SensorEntity):
         self.entry=entry
         self._attr_unique_id=f"{entry.entry_id}_thermal_audit"
         self._attr_native_value="initializing"
+        self._watched_entities=frozenset()
+        self._cancel_watch=None
+        self._cancel_refresh=None
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.async_on_remove(async_dispatcher_connect(self.hass,audit_signal(self.entry),self.runtime_ready))
         self.async_on_remove(async_track_time_interval(self.hass,self.changed,timedelta(minutes=5)))
+        self.async_on_remove(self._remove_watch)
+        self._sync_watch()
         self.recalculate()
+
+    @callback
+    def _remove_watch(self):
+        if self._cancel_watch:
+            self._cancel_watch()
+            self._cancel_watch=None
+        if self._cancel_refresh:
+            self._cancel_refresh()
+            self._cancel_refresh=None
+        self._watched_entities=frozenset()
+
+    @callback
+    def _sync_watch(self):
+        topology=self.entry.options.get(OPTION,{}).get("options",{}).get("topology",{})
+        entities=frozenset(b["entity_id"] for b in topology.get("telemetry",[])
+                           if b.get("role") in ("supply_temperature","return_temperature","flow")
+                           and isinstance(b.get("entity_id"),str))
+        if entities==self._watched_entities:return
+        self._remove_watch()
+        self._watched_entities=entities
+        if entities:
+            self._cancel_watch=async_track_state_change_event(self.hass,entities,self._availability_changed)
+
+    @callback
+    def _availability_changed(self,event):
+        def available(state):
+            return state is not None and state.state not in ("unknown","unavailable")
+        if available(event.data.get("old_state"))==available(event.data.get("new_state")):return
+        # Coalesce simultaneous startup/recovery changes. No periodic extra
+        # requests and no refresh on ordinary numeric updates.
+        if self._cancel_refresh is None:
+            self._cancel_refresh=async_call_later(self.hass,5,self._refresh_after_recovery)
+
+    @callback
+    def _refresh_after_recovery(self,now):
+        self._cancel_refresh=None
+        self.changed(now)
 
     @callback
     def runtime_ready(self):
@@ -81,6 +123,7 @@ class ThermalAudit(SensorEntity):
 
     @callback
     def changed(self,_now):
+        self._sync_watch()
         self.recalculate()
         self.async_write_ha_state()
 

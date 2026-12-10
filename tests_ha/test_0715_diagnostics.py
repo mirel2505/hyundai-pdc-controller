@@ -41,7 +41,7 @@ async def test_runtime_signal_updates_diagnostic_without_five_minute_delay(hass)
             assert entity.native_value=="monitoring"
             assert entity.extra_state_attributes["journal_available"]
             write.assert_called_once()
-            assert len(cleanup)==2
+            assert len(cleanup)==3
         finally:
             # This standalone entity was not mounted on an EntityPlatform.
             # Execute the real registered removal callbacks, as the platform

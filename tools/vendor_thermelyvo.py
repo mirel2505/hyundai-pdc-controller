@@ -252,6 +252,8 @@ def build(upstream):
     apply_audit_0719_followup(TARGET)
     from audit_0719_observations import apply as apply_audit_0719_observations
     apply_audit_0719_observations(TARGET)
+    from audit_0720_patch import apply as apply_audit_0720
+    apply_audit_0720(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

@@ -110,7 +110,7 @@ def snapshot(hass,entry,topology,solar=None):
     now=dt_util.utcnow()
     epoch=None
     if history and not history.save_failed and history.configuration_hash==history.fingerprint(topology) and finite(history.configuration_since):
-        epoch=f"{history.configuration_hash}:{history.configuration_since}"
+        epoch=f"{getattr(history,'configuration_epoch_hash',None) or history.configuration_hash}:{history.configuration_since}"
     cached=getattr(monitor,"hub_forecast_cache",None) if monitor and not monitor.save_failed else None
     current_hour=int(now.timestamp())//HOUR*HOUR
     from .climate_context import forecast_identity
