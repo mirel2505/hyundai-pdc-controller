@@ -86,6 +86,9 @@ def read_modes(hass, topology, now):
             continue
         state = hass.states.get(binding["entity_id"])
         stamp = (getattr(state, "last_reported", None) or state.last_updated) if state else None
-        result[source["id"]] = classify_mode(binding, state.state if state else None,
-                                              stamp.timestamp() if stamp else None, now)
+        row = classify_mode(binding, state.state if state else None,
+                            stamp.timestamp() if stamp else None, now)
+        row["report_age_seconds"]=now-stamp.timestamp() if stamp else None
+        row["report_basis"]="ha_last_reported" if state and getattr(state,"last_reported",None) else "ha_last_updated" if stamp else None
+        result[source["id"]]=row
     return result
