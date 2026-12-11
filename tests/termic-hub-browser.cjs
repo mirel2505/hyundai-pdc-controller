@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.21.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.21.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.22.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.22.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.21.js");
+      await import("/hyundai_controller/panel-0.7.22.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -199,8 +199,20 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await child.getByRole("button",{name:"Expert",exact:true}).click();
     assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
     await child.getByRole("button",{name:"Utilizator",exact:true}).click();
-    await page.setViewportSize({width:320,height:850});
-    assert.equal((await themed("termic-hub-thermelyvo-panel")).overflow,false);
+    // Restore the original single horizontal manifold row even when advice is shown.
+    for(const width of [320,393,1024]){
+      await page.setViewportSize({width,height:850});
+      assert.equal((await themed("termic-hub-thermelyvo-panel")).overflow,false);
+      const layout=await child.locator(".loops").evaluate(el=>{
+        const boxes=[...el.querySelectorAll(".loop")].map(x=>x.getBoundingClientRect());
+        const css=getComputedStyle(el);
+        return {display:css.display,overflow:css.overflowX,sameRow:boxes.every(x=>Math.abs(x.top-boxes[0].top)<1),
+          widths:boxes.map(x=>Math.round(x.width)),scrolls:el.scrollWidth>el.clientWidth};
+      });
+      assert.equal(layout.display,"flex");assert.equal(layout.overflow,"auto");assert.equal(layout.sameRow,true);
+      assert.ok(layout.widths.every(w=>w===76),JSON.stringify(layout));
+      if(width===320)assert.equal(layout.scrolls,true);
+    }
     await page.setViewportSize({width:393,height:852});
     await page.evaluate(()=>{
       const e=window.entry;
