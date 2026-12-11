@@ -196,6 +196,23 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await child.getByText(/Verifică o mică creștere a debitului/).waitFor();
     await child.locator('button[data-page="flows"]').click();
     assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    // Primary-source review requires a separate explicit confirmation; previous
+    // standard advice confirmation must not authorize this changed evidence.
+    await page.evaluate(()=>{
+      const a=window.entry.balance_advice.z;
+      a.advice_basis="adaptive_relative";
+      a.primary_review={status:"eligible",primary_source_name:"Hyundai",used_blocks_per_day:[3,4],recovery_excluded_slots:6};
+      a.observation_gaps={missing_slots:5,longest_gap_minutes:25};
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
+    assert.equal(await advice.filter({hasText:"Confirmă analiza"}).count(),5);
+    await gate.locator("input[type=checkbox]").nth(0).check();
+    assert.equal(await gate.getByRole("button",{name:"Verifică recomandările"}).isDisabled(),true);
+    await gate.locator("input[type=checkbox]").nth(1).check();
+    await gate.getByRole("button",{name:"Verifică recomandările"}).click();
+    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    await gate.getByText(/gol maxim: 25 min/).waitFor();
+    assert.equal(await child.getByText("Calculează un reglaj de probă",{exact:false}).count(),0);
     await child.getByRole("button",{name:"Expert",exact:true}).click();
     assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
     await child.getByRole("button",{name:"Utilizator",exact:true}).click();

@@ -74,3 +74,26 @@ def test_reversal_blocks_direction_and_source_report_is_not_isolation():
     assert values[MODE_PREFIX+p]==1 and values[FLOW_PREFIX+p]==1.5
     assert values[MODE_PREFIX+g]==0 and values[FLOW_PREFIX+g]==-1
     assert mode_key(p) not in values
+
+
+def test_first_baseline_is_not_an_unfinished_adjustment():
+    from custom_components.hyundai_controller.thermelyvo_engine.adjustment_effect import latest_effect
+    from datetime import datetime,timezone
+    t,z,p,g,rooms,loops,now,j,s=setup()
+    effect=latest_effect(t,s,now,j,now-6*DAY,z,{r:{} for r in rooms})
+    assert effect["status"]=="no_adjustment",effect
+    second={**j[0],"id":"before-real-adjustment","timestamp":datetime.fromtimestamp(now-3*DAY,timezone.utc).isoformat()}
+    effect=latest_effect(t,s,now,j+[second],now-6*DAY,z,{r:{} for r in rooms})
+    assert effect["status"]=="unfinished_adjustment",effect
+    a=recommendations(t,s,now,j+[second],now-6*DAY)[z]
+    assert all(r["direction"]=="observe" for r in a["rooms"].values()),a
+
+
+def test_large_gap_reports_missing_data_without_resetting_epoch():
+    t,z,p,g,rooms,loops,now,j,s=setup()
+    for k in range(now-4*3600,now,SLOT):
+        for row in s.values():row.pop(str(k),None)
+    a=recommendations(t,s,now,j,now-6*DAY)[z]
+    assert a["status"]=="insufficient_data",a
+    assert a["observation_gaps"]["missing_slots"]==48
+    assert a["observation_gaps"]["longest_gap_minutes"]==240
