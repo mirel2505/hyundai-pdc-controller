@@ -100,7 +100,7 @@ def add_item(topology: dict, collection: str, name: str, **fields) -> tuple[dict
         _reference(data, "rooms", room)
         if not isinstance(entity, str) or not entity.startswith(("sensor.", "climate.")):
             raise TopologyError("invalid_entity")
-        if entity == data.get("outdoor_entity_id") or any(b["entity_id"] == entity for b in data["bindings"]):
+        if entity == data.get("outdoor_entity_id") or any(b["entity_id"] == entity and b["room_id"] == room for b in data["bindings"]):
             raise TopologyError("duplicate_entity")
         item.update(room_id=room, entity_id=entity,
                     attribute="current_temperature" if entity.startswith("climate.") else None)

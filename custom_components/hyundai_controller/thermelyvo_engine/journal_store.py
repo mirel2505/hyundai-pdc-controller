@@ -3,6 +3,8 @@ from copy import deepcopy
 import asyncio
 
 from .journal import make_snapshot
+from .hydraulic_workflow import current_reference, complete, circuit_ids
+from .hydraulic_runtime import close_windows
 from .adjustment_memory import make_review
 
 
@@ -25,11 +27,30 @@ class HydraulicJournal:
             self.entries = data["entries"]
             self.reviews = reviews
 
+    async def async_migrate_hydraulic_identity(self, topology):
+        """Persist only provably compatible legacy rows; never guess topology."""
+        from .thermal_scope import legacy_fingerprint, hydraulic_fingerprint
+        async with self.lock:
+            old=legacy_fingerprint(topology)
+            new=hydraulic_fingerprint(topology)
+            rows=deepcopy(self.entries)
+            count=0
+            for row in rows:
+                info=row.get("context",{}).get("source_flow",{})
+                if info.get("topology_signature")==old:
+                    info["legacy_topology_signature"]=old
+                    info["topology_signature"]=new
+                    count+=1
+            if count:
+                await self.store.async_save({"entries":rows,"reviews":self.reviews})
+                self.entries=rows
+            return count
+
     def recent(self, limit=100):
         return deepcopy(self.entries[-limit:])
 
     async def async_append(self, topology, manifold_id, readings, *, previous_id=None,
-                           context=None, **kwargs):
+                           context=None, hub_workflow=False, **kwargs):
         async with self.lock:
             if self.closed:
                 raise ValueError("journal_closed")
@@ -37,6 +58,19 @@ class HydraulicJournal:
             if previous_id is not None and previous is None:
                 raise ValueError("missing_before")
             snapshot = make_snapshot(topology, manifold_id, readings, previous=previous, **kwargs)
+            if hub_workflow:
+                ids=circuit_ids(topology,manifold_id)
+                ref=current_reference(topology,manifold_id,self.entries)
+                if not complete(snapshot,ids):
+                    raise ValueError("all_circuit_readings_required")
+                if ref is None and snapshot["phase"]!="before":
+                    raise ValueError("initial_reference_required")
+                if ref is not None and snapshot["phase"]=="before":
+                    raise ValueError("reference_exists")
+                if snapshot["phase"]=="observation" and not (context or {}).get("source_flow",{}).get("unchanged_valves"):
+                    raise ValueError("unchanged_valves_confirmation_required")
+                if snapshot["phase"]=="adjustment" and previous_id!=(ref or {}).get("id"):
+                    raise ValueError("reference_changed")
             snapshot["context"] = deepcopy(context or {})
             updated = [*self.entries, snapshot]
             await self.store.async_save({"entries": updated, "reviews": self.reviews})
@@ -63,3 +97,4 @@ class HydraulicJournal:
     async def async_close(self):
         async with self.lock:
             self.closed = True
+            close_windows(self)

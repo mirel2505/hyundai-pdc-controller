@@ -43,6 +43,41 @@ def remove_item(topology, collection, identifier, *, confirmed=False):
     return data
 
 
+def remove_room_configuration(topology, identifier, *, confirmed=False, sensor_target=None, binding_id=None):
+    """Retire a room without physical loops, optionally transferring one sensor.
+
+    All validation precedes the single topology update. HA entities and
+    historical stores are untouched; sensor identity/calibration is retained
+    when transferred. Existing physical rooms, loops and IDs are not merged.
+    """
+    if confirmed is not True:
+        raise TopologyError("remove_confirmation_required")
+    room=next((r for r in topology["rooms"] if r["id"]==identifier),None)
+    if room is None:
+        raise TopologyError("invalid_reference")
+    if any(c.get("room_id")==identifier for c in topology["circuits"]):
+        raise TopologyError("room_has_circuits")
+    data=deepcopy(topology)
+    bindings=[b for b in data["bindings"] if b["room_id"]==identifier]
+    if sensor_target is not None or binding_id is not None:
+        target=next((r for r in data["rooms"] if r["id"]==sensor_target and r["id"]!=identifier),None)
+        chosen=next((b for b in bindings if b["id"]==binding_id),None)
+        if target is None or chosen is None:
+            raise TopologyError("invalid_reference")
+        if chosen["entity_id"]==data.get("outdoor_entity_id"):
+            raise TopologyError("duplicate_entity")
+        # Transfer is an explicit replacement of the target temperature
+        # sensor set. Never average an old, unintended sensor with the new one.
+        data["bindings"]=[b for b in data["bindings"] if b["room_id"] not in (identifier,sensor_target)]
+        chosen["room_id"]=sensor_target
+        data["bindings"].append(chosen)
+    else:
+        data["bindings"]=[b for b in data["bindings"] if b["room_id"]!=identifier]
+    # Other references (devices and physical neighbor models) still need
+    # explicit resolution. Removing only sensor/telemetry associations is safe.
+    return remove_selection(data,"rooms",[identifier],confirmed=True)
+
+
 def removal_preview(topology, collection, identifiers):
     """Show the exact selected objects and any blocking references."""
     if collection not in COLLECTIONS or not isinstance(identifiers, list) or not identifiers:

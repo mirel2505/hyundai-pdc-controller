@@ -7,6 +7,7 @@ from datetime import datetime
 from statistics import mean
 
 from .curve_gate import coupled_zones
+from .shared_thermal_groups import project, shared_members, unresolved_conflicts
 from .flow_observations import intervention_events
 from .journal import compare_snapshots
 from .hybrid_evidence import window_source
@@ -53,14 +54,27 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
 
     if not valid(now) or not valid(since) or not rooms:
         return result("unavailable")
+    topology,series,groups=project(topology,series)
     zones = coupled_zones(topology, zone_id)
     mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
     relevant = [(row, _stamp(row)) for row in journal
                 if mids.get(row.get("manifold_id")) in zones]
     if any(stamp is None or stamp > now for _, stamp in relevant):
         return result("invalid_journal")
-    events = sorted(((row,_stamp(row)) for row in intervention_events([r for r,_ in relevant])),
-                    key=lambda pair: pair[1])
+    # A first complete initial baseline is a settling reference, not an
+    # unfinished physical adjustment. Keep later 'before' records guarded.
+    first_by_manifold={}
+    for record,stamp in sorted(relevant,key=lambda pair:pair[1]):
+        first_by_manifold.setdefault(record["manifold_id"],record)
+    baseline_ids=set()
+    for mid,record in first_by_manifold.items():
+        ids={c["id"] for c in topology["circuits"] if c["manifold_id"]==mid}
+        flows=record.get("flows_lmin",{})
+        if (record.get("phase")=="before" and record.get("previous_id") is None
+                and ids and set(flows)==ids and all(valid(v) and v>=0 for v in flows.values())):
+            baseline_ids.add(id(record))
+    events = sorted(((row,_stamp(row)) for row in intervention_events([r for r,_ in relevant])
+                     if id(row) not in baseline_ids),key=lambda pair: pair[1])
     if not events:
         return result("no_adjustment")
     after, at = events[-1]
@@ -79,10 +93,14 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
     cid = adjusted[0]
     circuits = [c for c in topology["circuits"] if c["manifold_id"] == after["manifold_id"]]
     circuit = next((c for c in circuits if c["id"] == cid), None)
-    if not circuit or circuit.get("room_id") not in rooms:
+    if not circuit:
         return result("configuration_changed", **context)
-    rid = circuit["room_id"]
+    rid = circuit.get("room_id")
     context.update(room_id=rid, circuit_id=cid)
+    if rid in shared_members(groups):
+        return result("shared_reference_adjustment", **context)
+    if rid not in rooms:
+        return result("configuration_changed", **context)
     refs = [(row, stamp) for row, stamp in relevant
             if row.get("id") == after.get("previous_id") and row.get("id")]
     if len(refs) != 1:
@@ -133,7 +151,11 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
             or len(targets) < 2 or not all(valid(v) for v in targets.values())):
         return result("configuration_changed", **info)
     from .topology import temperature_conflicts
-    if set(targets) & temperature_conflicts(topology):
+    if set(targets) & unresolved_conflicts(topology,groups):
+        return result("configuration_changed", **info)
+    aliases=shared_members(groups)-set(groups)
+    targets={i:v for i,v in targets.items() if i not in aliases}
+    if len(targets)<2 or rid not in targets:
         return result("configuration_changed", **info)
     if quality_flags(series, targets, pre_start, pre_end) or quality_flags(series, targets, post_start, post_end):
         return result("sensor_quality_review", **info)
