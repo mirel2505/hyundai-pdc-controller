@@ -193,7 +193,9 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await advice.filter({hasText:"Închide ușor"}).count(),2);
     assert.equal(await child.getByText("Calculează un reglaj de probă",{exact:false}).count(),0);
     await child.locator('button[data-page="home"]').click();
-    await child.getByText(/Verifică o mică creștere a debitului/).waitFor();
+    const increaseAdvice=child.getByText(/Verifică o mică creștere a debitului/);
+    assert.equal(await increaseAdvice.count(),3);
+    for(let i=0;i<3;i++)await increaseAdvice.nth(i).waitFor();
     await child.locator('button[data-page="flows"]').click();
     assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),3);
     // Primary-source review requires a separate explicit confirmation; previous
