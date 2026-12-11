@@ -59,7 +59,10 @@ def transition(previous, current, now):
     keys = ('signature', 'raw', 'mode', 'changed_at')
     if previous and current and all(previous[k] == current[k] for k in keys):
         return None
-    return {'observed_at': now, 'previous_mode': previous['mode'] if previous else None,
+    reason = ('evidence_available' if previous is None else 'evidence_lost' if current is None
+              else 'mapping_changed' if previous['signature'] != current['signature']
+              else 'reported_state_changed')
+    return {'observed_at': now, 'reason':reason, 'previous_mode': previous['mode'] if previous else None,
             'mode': current['mode'] if current else None,
             'reported_change_at': current['changed_at'] if current else None,
             'reported_only': True}
