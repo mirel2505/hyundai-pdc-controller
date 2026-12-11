@@ -258,6 +258,8 @@ def build(upstream):
     apply_loop_advice_0721(TARGET)
     from primary_review_0723_patch import apply as apply_primary_review_0723
     apply_primary_review_0723(TARGET)
+    from shared_direction_0724_patch import apply as apply_shared_direction_0724
+    apply_shared_direction_0724(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

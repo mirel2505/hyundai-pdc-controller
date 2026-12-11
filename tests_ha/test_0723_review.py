@@ -29,7 +29,7 @@ def test_primary_without_secondary_flow_and_existing_history():
     assert q["primary_heating_observed_slots"]==0 and q["primary_heating_unconfirmed_slots"]==576
     assert a["rooms"][rooms[2]]["direction"]=="decrease"
     assert a["rooms"][rooms[3]]["direction"]=="increase"
-    assert all(a["rooms"][i]["direction"]=="observe" for i in rooms[:2])
+    assert all(a["rooms"][i]["direction"]=="increase" for i in rooms[:2])
     assert not a.get("common_direction")
     assert s==before
 

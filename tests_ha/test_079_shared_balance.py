@@ -49,8 +49,8 @@ def test_group_projection_and_direction():
     advice=recommendations(t,s,now,journal,now-6*DAY)[z]
     assert advice["status"]=="review_conditions",advice
     for rid,expected in [(rooms[0],{loops[0],loops[4]}),(rooms[1],{loops[1]})]:
-        assert advice["rooms"][rid]["direction"]=="observe",advice
-        assert advice["rooms"][rid]["hydraulic_status"]=="independent_temperature_required"
+        assert advice["rooms"][rid]["direction"]=="increase",advice
+        assert advice["rooms"][rid]["hydraulic_status"]=="shared_reference_direction"
         assert set(c["id"] for c in advice["rooms"][rid]["circuits"])==expected
         assert not advice["rooms"][rid].get("learning")
     assert advice["rooms"][rooms[2]]["direction"]=="decrease"
@@ -98,6 +98,8 @@ def test_shared_sensor_does_not_change_physical_membership_or_effect_attribution
                "adjusted_circuit_ids":[cid],"previous_id":"base",
                "flows_lmin":{c:1.0 for c in loops}}
         effect=latest_effect(t,s,now,journal+[after],now-6*DAY,z,{r:{} for r in rooms})
-        assert effect["status"]=="shared_reference_adjustment",effect
+        assert effect["status"]=="invalid_reference",effect
         assert effect["room_id"]==rid and effect["circuit_id"]==cid
+        assert effect["measurement_room_id"]==min(rooms[:2])
+        assert effect["shared_room_ids"]==sorted(rooms[:2])
     assert t==old

@@ -69,6 +69,17 @@ def audit_snapshot(hass,owner):
         loops=[c for c in topology["circuits"] if c.get("room_id")==room["id"]]
         summary["configured_circuit_count"]=len(loops)
         summary["circuit_positions"]=[c["position"] for c in loops]
+        summary["target_c"]=room.get("heating_target_c")
+        summary["mean_48h_c"]=window_stats(history.data.get(room["id"],{}),max(now-172800,since or now),now)["mean_c"]
+        summaries=[(a,v) for a in advice.values() for rid,v in a.get("rooms",{}).items() if rid==room["id"]]
+        summary["recommendations"]=[]
+        for a,v in summaries:
+            summary["recommendations"].append({"zone":a["name"],"status":a["status"],
+                "direction":v["direction"],"mean_error_c":v.get("mean_error_c"),
+                "relative_error_c":v.get("relative_error_c"),"supporting_blocks_per_day":v.get("supporting_blocks_per_day"),
+                "review_candidate":v.get("review_candidate"),"shared_reference":bool(v.get("shared_room_ids")),
+                "effect_guard":bool(v.get("effect_guard")),"persistence_guard":bool(v.get("persistence_guard")),
+                "circuit_positions":[c["position"] for c in v.get("circuits",[])]})
     attrs["minimum_room_samples_48h"]=min((r["samples_48h"] for r in attrs["room_history"]),default=None)
     # Read each entity once and evaluate all report ages against one instant.
     snapshot_at=dt_util.utcnow()
