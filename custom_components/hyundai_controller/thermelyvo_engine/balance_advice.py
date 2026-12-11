@@ -5,18 +5,24 @@ be reviewed by the user; thresholds are provisional, not commissioning norms.
 """
 from datetime import datetime
 from statistics import mean
+from math import ceil
 
 from .calculations import balancing_capability
 from .adjustment_effect import latest_effect, apply_effect_guard
 from .adjustment_memory import effect_token, enrich_effect, learning_summary
-from .curve_gate import gate, coupled_zones, floor_compatible
+from .curve_gate import gate, coupled_zones, floor_compatible, group_inputs
+from .hydraulic_workflow import missing_references
+from .temperature import comfort_bounds, error_within
 from .weather_history import daily_observations
 from .flow_observations import intervention_events
 from .thermal_balance import analyze_zone
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project, shared_members, unresolved_conflicts
 from .weather_history import valid
 from .sensor_quality import quality_flags
 from .hybrid_evidence import window_source
+from .primary_relative_review import review as review_primary, gap_summary
+from .directional_candidates import review_candidates
 from .advice_persistence import blocks, comparable_weather, directional_evidence, weather_diagnostics, relative_observations, adaptive_directions
 
 DAY = 86400
@@ -25,8 +31,27 @@ TOLERANCE = 0.3
 MAX_WEATHER_CHANGE = 2.0
 
 
+def collection_progress(series, rooms, now, since, last):
+    """Count complete common five-minute slots within the current 48 h window.
+    The timer is a lower bound, not a promise of adequate evidence."""
+    if not valid(since) or not valid(last) or not rooms:
+        return None
+    boundary=ceil(max(since,last)/SLOT)*SLOT
+    end=int(now)//SLOT*SLOT
+    start=max(boundary,end-2*DAY)
+    keys=[str(s) for s in range(start,end,SLOT)]
+    ids=[r["id"] for r in rooms]
+    count=sum(valid(series.get("__outdoor__",{}).get(k)) and all(valid(series.get(i,{}).get(k)) for i in ids) for k in keys)
+    expected=2*DAY//SLOT
+    return {"start":start,"end":end,"earliest_review_at":boundary+2*DAY,
+            "observed_slots":count,"elapsed_slots":len(keys),"required_slots":expected,
+            "fraction":count/expected,"elapsed_coverage":count/len(keys) if keys else None,
+            "missing_elapsed_slots":len(keys)-count,"references":len(ids)}
+
+
 def pending_supply_review(topology, series, now, journal, since, zone_id, group_rooms, reviews=()):
     """Shared guard for Home and Expert, including a different coupled zone."""
+    topology,series,_=project(topology,series)
     zones=coupled_zones(topology,zone_id)
     mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
     events=intervention_events([r for r in journal if mids.get(r["manifold_id"]) in zones])
@@ -42,7 +67,33 @@ def pending_supply_review(topology, series, now, journal, since, zone_id, group_
 
 
 def recommendations(topology, series, now, journal, since, reviews=()):
+    _,observations,groups=project(topology,series)
+    result=_recommendations(topology,observations,now,journal,since,reviews)
+    mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
+    for zid,row in result.items():
+        zones=coupled_zones(topology,zid)
+        row["measurement_groups"]={rep:ids for rep,ids in groups.items()
+            if any(c.get("room_id") in ids and mids.get(c["manifold_id"]) in zones for c in topology["circuits"])}
+        for rep,ids in row["measurement_groups"].items():
+            evidence=row["rooms"].get(rep)
+            if evidence is None:continue
+            # Deduplicate the observation, not the physical directions.
+            for rid in ids:
+                circuits=[dict(id=c["id"],position=c["position"],manifold_id=c["manifold_id"])
+                          for c in topology["circuits"] if c.get("room_id")==rid and mids.get(c["manifold_id"])==zid]
+                if not circuits:continue
+                item={**evidence,"shared_room_ids":ids,
+                      "hydraulic_status":"shared_reference_direction","circuits":circuits}
+                item.pop("learning",None)
+                row["rooms"][rid]=item
+        if row.get("status")=="configure_rooms" and unresolved_conflicts(topology,groups):
+            row["status"]="shared_reference_incompatible"
+    return result
+
+
+def _recommendations(topology, series, now, journal, since, reviews=()):
     """Return reasons to wait or a directional hypothesis for each heating zone."""
+    _,_,groups=project(topology)
     end = int(now) // SLOT * SLOT
     start = end - 2 * DAY
     result = {}
@@ -70,13 +121,15 @@ def recommendations(topology, series, now, journal, since, reviews=()):
         if changes:
             last = max(changes)
             row["last_adjustment_at"] = last
-            # First full five-minute sample strictly after a mid-slot change.
-            ready = ((int(last) + SLOT - 1) // SLOT) * SLOT + 2 * DAY
-            if last > int(last):
-                ready = max(ready, (int(last)//SLOT+1)*SLOT+2*DAY)
-            row["earliest_review_at"] = ready
-            row["elapsed_hours"] = max(0, (now-last)/3600)
-            row["remaining_hours"] = max(0, (ready-now)/3600)
+            # Both physical intervention and thermal configuration constrain
+            # the first complete window. Never round a fractional slot down.
+            if valid(since):
+                boundary=ceil(max(last,since)/SLOT)*SLOT
+                ready=boundary+2*DAY
+                row["collection_started_at"]=boundary
+                row["earliest_review_at"]=ready
+                row["elapsed_hours"]=max(0,(now-boundary)/3600)
+                row["remaining_hours"]=max(0,(ready-now)/3600)
         if not floor_compatible(topology,zid) or balancing_capability(zone["operating_mode"], zone["circuit_control"]) == "monitor_only":
             row["status"] = "configure_operation"
             continue
@@ -87,15 +140,31 @@ def recommendations(topology, series, now, journal, since, reviews=()):
         bound = {b["room_id"] for b in topology["bindings"]}
         if (not rooms or any(not c.get("room_id") for c in circuits)
                 or any(membership[rid] != {zid} for rid in ids)
-                or ids & temperature_conflicts(topology)
+                or ids & unresolved_conflicts(topology,groups)
                 or not ids <= bound or not all(valid(r["target_c"]) for r in rooms)):
             row["status"] = "configure_rooms"
             continue
         if not topology.get("outdoor_entity_id"):
             row["status"] = "configure_outdoor"
             continue
+        missing=missing_references(topology,group,journal)
+        if missing:
+            row.update(status="initial_flow_reference_required",curve_gate="initial_flow_reference_required",missing_manifolds=missing)
+            continue
         gate_status, sign, group_rooms, _ = gate(topology, series, journal, zid, now, since)
         row["curve_gate"] = gate_status
+        if group_rooms is None:
+            issues=[]
+            group_inputs(topology,zid,journal,issues=issues)
+            row["collection_blockers"]=issues or [{"reason":"thermal_configuration_unconfirmed","room_ids":[],"circuit_ids":[]}]
+            # Expose an actual configuration blocker even before the 48 h
+            # window completes. Keep all existing eligibility conditions.
+            row["status"]="collection_blocked"
+            continue
+        progress=collection_progress(series,group_rooms,now,since,row.get("last_adjustment_at"))
+        if progress is not None:row["collection_progress"]=progress
+        if group_rooms is not None:
+            ids &= {r["id"] for r in group_rooms}
         if group_rooms is not None and valid(since):
             quality = quality_flags(series, [r["id"] for r in group_rooms],
                                     max(end-DAY if gate_status in ("eligible","near_targets") else start,
@@ -144,6 +213,8 @@ def recommendations(topology, series, now, journal, since, reviews=()):
         rooms = group_rooms
         ids = {r["id"] for r in rooms}
         outdoor = series.get("__outdoor__", {})
+        gaps=gap_summary(rooms,series,start,end)
+        row["observation_gaps"]=gaps
         days = []
         for begin in (start, start + DAY):
             keys = [str(s) for s in range(begin, begin + DAY, SLOT)
@@ -168,29 +239,42 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                                          MAX_WEATHER_CHANGE)
         row["weather_diagnostics"] = diagnostic
         adaptive = {}
+        primary_review = {}
+        candidates={}
         weather_changed = bool(diagnostic["reasons"])
-        if weather_changed:
+        fallback_needed=weather_changed or evidence is None or gaps["recovery_required"]
+        if fallback_needed:
             row["relative_observations"] = relative_observations(evidence, local_ids)
-            sources = [s for s in topology.get("sources", []) if set(s.get("zone_ids", [])) & group]
             weather_mode = all(z["operating_mode"]=="weather" for z in topology["zones"] if z["id"] in group)
-            known_source = bool(sources) and all(group <= set(s.get("zone_ids", [])) and
-                s.get("source_type") not in (None,"other","hybrid","unintegrated") for s in sources)
-            source_ok = known_source and (len(topology.get("sources", []))==1 or
-                window_source(topology, series, start, end) in {s["id"] for s in sources})
-            if weather_mode and source_ok:
-                adaptive = adaptive_directions(evidence, diagnostic, local_ids)
-            row["adaptive_review"] = {"status": "eligible" if adaptive else "blocked",
-                "reason": "stable_relative_evidence" if adaptive else
-                    "source_or_mode_unconfirmed" if not (weather_mode and source_ok) else "evidence_not_robust",
-                "max_weather_change_c": 6.0, "max_residual_range_c": .6}
-            if not adaptive:
-                row["status"] = "weather_not_comparable"
+            if weather_mode:
+                primary_review=review_primary(topology,group,rooms,series,start,end,local_ids)
+            else:
+                primary_review={"status":"blocked","reason":"weather_mode_required","directions":{}}
+            row["primary_review"]={k:v for k,v in primary_review.items() if k not in ("directions","candidates")}
+            candidates=primary_review.get("candidates",{})
+            adaptive={rid:v["direction"] for rid,v in primary_review.get("directions",{}).items()}
+            # Preserve strict legacy fully isolated path if primary undeclared.
+            # Do not bypass recovery or the declared primary.
+            if not adaptive and primary_review.get("reason")=="primary_source_unconfigured" and weather_changed and not gaps["recovery_required"]:
+                sources=[s for s in topology.get("sources",[]) if set(s.get("zone_ids",[])) & group]
+                known_source=bool(sources) and all(group <= set(s.get("zone_ids",[])) and s.get("source_type") not in (None,"other","hybrid","unintegrated") for s in sources)
+                source_ok=known_source and (len(topology.get("sources",[]))==1 or window_source(topology,series,start,end) in {s["id"] for s in sources})
+                if weather_mode and source_ok:
+                    adaptive=adaptive_directions(evidence,diagnostic,local_ids)
+            row["adaptive_review"]={"status":"eligible" if adaptive or candidates else "blocked",
+                "reason":"stable_relative_evidence" if adaptive else "manual_candidates" if candidates else primary_review.get("reason","evidence_not_robust"),
+                "max_weather_change_c":6.0,"max_residual_range_c":.6}
+            if not adaptive and not candidates:
+                row["status"]="weather_not_comparable" if weather_changed else "insufficient_block_data"
                 continue
-            row["advice_basis"] = "adaptive_relative"
-        if evidence is None:
+            row["advice_basis"]="adaptive_relative"
+            weather_changed=True
+        if evidence is None and not (primary_review.get("directions") or candidates):
             row["status"] = "insufficient_block_data"
             continue
-        row["block_min_coverage"] = min(b["coverage"] for b in evidence)
+        row["block_min_coverage"] = min(b["coverage"] for b in evidence) if evidence is not None else min(b["coverage"] for b in primary_review["blocks"] if b["status"]=="used")
+        if not weather_changed:
+            candidates=review_candidates(evidence,rooms,local_ids)
         row["common_errors_c"] = [d["common_error_c"] for d in days]
         row["status"] = "review_conditions"
         for rid in local_ids:
@@ -201,12 +285,15 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 direction = "decrease"
             elif all(r < -TOLERANCE - 1e-9 for r in residuals):
                 direction = "increase"
-            elif all(abs(e) <= TOLERANCE + 1e-9 for e in errors):
+            elif all(error_within(e,comfort_bounds(next(r for r in rooms if r["id"]==rid))) for e in errors):
                 direction = "hold"
             else:
                 direction = "observe"
             if weather_changed:
                 direction = adaptive.get(rid, "observe")
+                if rid in primary_review.get("directions",{}):
+                    q=primary_review["directions"][rid]
+                    errors=[q["mean_error_c"]];residuals=[q["relative_error_c"]]
             row["rooms"][rid] = {"direction": direction, "mean_error_c": mean(errors),
                                  "relative_error_c": mean(residuals),
                                  "circuits": [dict(id=c["id"], position=c["position"],
@@ -215,12 +302,13 @@ def recommendations(topology, series, now, journal, since, reviews=()):
         for rid, room in row["rooms"].items():
             direction = room["direction"]
             if direction in ("increase", "decrease"):
-                persistent, counts = directional_evidence(evidence, rid, direction)
+                q=primary_review.get("directions",{}).get(rid)
+                persistent, counts = (True,q["supporting_blocks_per_day"]) if q else directional_evidence(evidence, rid, direction)
                 room["supporting_blocks_per_day"] = counts
                 if not persistent:
                     room["direction"] = "observe"
                     room["persistence_guard"] = True
-            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or abs(b["errors"][rid]) > TOLERANCE + 1e-9 for b in evidence):
+            elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or not error_within(b["errors"][rid],comfort_bounds(next(r for r in rooms if r["id"]==rid))) for b in (evidence or [])):
                 room["direction"] = "observe"
                 room["persistence_guard"] = True
         effect = latest_effect(topology, series, now, journal, since, zid, row["rooms"])
@@ -234,6 +322,11 @@ def recommendations(topology, series, now, journal, since, reviews=()):
                 if room["direction"] in ("increase","decrease"):
                     room["direction"]="observe"
                     room["effect_guard"]=True
+        if effect["status"]=="no_adjustment" or (effect["status"]=="observed_effect" and effect.get("saved_review",{}).get("decision")=="keep"):
+            for rid,room in row["rooms"].items():
+                candidate=candidates.get(rid)
+                if room["direction"]=="observe" and not room.get("effect_guard") and candidate:
+                    room["review_candidate"]=candidate
         for room in row["rooms"].values():
             if not weather_changed and len(room["circuits"]) == 1:
                 summary = learning_summary(reviews, since, room["circuits"][0]["id"],
@@ -249,6 +342,7 @@ def recommendations(topology, series, now, journal, since, reviews=()):
         if gate_status in ("eligible","near_targets"):
             row["balance_hours"] = 24
             for room in row["rooms"].values():
+                room.pop("review_candidate",None)
                 if room["direction"] in ("increase","decrease"):
                     room["direction"] = "observe"
         if gate_status == "eligible":

@@ -1,7 +1,7 @@
 """Read selected HA states; never send device commands."""
 from homeassistant.util import dt as dt_util
 
-from .temperature import summarize_room, temperature_c, calibrated_temperature, comfort_tolerance
+from .temperature import summarize_room, temperature_c, calibrated_temperature, comfort_bounds
 
 # Provisional freshness limit for HA reports, not physical measurement age.
 MAX_REPORT_AGE_SECONDS = 7200
@@ -41,14 +41,20 @@ def read_binding(hass, binding):
 def read_rooms(hass, topology):
     """Read all configured rooms once; a room is never counted per circuit."""
     readings = {}
+    owners={}
     for binding in topology["bindings"]:
-        readings.setdefault(binding["room_id"], []).append(read_binding(hass, binding))
+        owners.setdefault(binding["entity_id"],set()).add(binding["room_id"])
+    for binding in topology["bindings"]:
+        reading=read_binding(hass,binding)
+        reading["shared_room_ids"]=sorted(owners[binding["entity_id"]]-{binding["room_id"]})
+        reading["independent"]=not reading["shared_room_ids"]
+        readings.setdefault(binding["room_id"], []).append(reading)
     result = {}
     for room in topology["rooms"]:
         samples = readings.get(room["id"], [])
         result[room["id"]] = {
             "readings": samples,
-            "heating": summarize_room(samples, room.get("heating_target_c"), comfort_tolerance(room)),
-            "cooling": summarize_room(samples, room.get("cooling_target_c"), comfort_tolerance(room)),
+            "heating": summarize_room(samples, room.get("heating_target_c"), comfort_bounds(room)),
+            "cooling": summarize_room(samples, room.get("cooling_target_c"), comfort_bounds(room)),
         }
     return result
