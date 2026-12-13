@@ -32,3 +32,14 @@ def apply_valve_limits(topology,advice,positions):
                     c["feasible_direction"]="observe"
             if r.get("circuits") and all(c.get("direction_limit")=="fully_open" for c in r["circuits"]):
                 r["hydraulic_limit"]="fully_open"
+
+def positions_at(positions,end):
+    """Do not backdate newly declared positions into an earlier report."""
+    result={}
+    for cid,position in positions.items():
+        try:
+            if datetime.fromisoformat(position["declared_at"]).timestamp()<=end:
+                result[cid]=position
+        except (ValueError,TypeError,KeyError,OverflowError):
+            continue
+    return result

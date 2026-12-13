@@ -21,8 +21,13 @@ def test_open_loop_retains_heat_need_but_cannot_open_more():
     assert a["status"]==before["status"]=="review_conditions"
     assert a["collection_progress"]==before["collection_progress"]
     assert a["rooms"][rooms[0]]["direction"]=="increase"
-    assert a["rooms"][rooms[0]]["circuits"][0]["feasible_direction"]=="observe"
-    assert a["rooms"][rooms[0]]["hydraulic_limit"]=="fully_open"
+    first={c["id"]:c for c in a["rooms"][rooms[0]]["circuits"]}
+    assert first[loops[0]]["feasible_direction"]=="observe"
+    assert not first[loops[4]].get("direction_limit")
+    assert not a["rooms"][rooms[0]].get("hydraulic_limit")
+    saturated=update_positions(t,mid,positions,[loops[0],loops[4],loops[2]])
+    all_open=recommendations(t,s,now,j,now-6*86400,valve_positions=saturated)[z]
+    assert all_open["rooms"][rooms[0]]["hydraulic_limit"]=="fully_open"
     assert a["rooms"][rooms[1]]["direction"]=="increase"
     assert not a["rooms"][rooms[1]]["circuits"][0].get("direction_limit")
     assert a["rooms"][rooms[2]]["direction"]=="decrease"
