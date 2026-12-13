@@ -260,6 +260,8 @@ def build(upstream):
     apply_primary_review_0723(TARGET)
     from shared_direction_0724_patch import apply as apply_shared_direction_0724
     apply_shared_direction_0724(TARGET)
+    from reassessment_0725_patch import apply as apply_reassessment_0725
+    apply_reassessment_0725(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.
