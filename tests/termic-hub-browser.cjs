@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.27.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.27.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.28.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.28.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.27.js");
+      await import("/hyundai_controller/panel-0.7.28.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -35,6 +35,11 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
         if(req.type.endsWith("/measurement_start")){
           window.measurementRequest=req;
           return {token:"test-window",started_at:1,value_m3h:1.5};
+        }
+        if(req.type.endsWith("/valve_positions")){
+          window.positionRequest=req;
+          entry.valve_positions=Object.fromEntries(req.fully_open_ids.map(id=>[id,{fully_open:true,manifold_id:req.manifold_id}]));
+          return entry.valve_positions;
         }
         if(req.type.endsWith("/adjustment_session")){
           window.sessionRequest=req;
@@ -168,6 +173,12 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await flow.locator("summary").filter({hasText:"Debite și intervenții"}).waitFor();
     await flow.locator("summary").filter({hasText:"Debite și intervenții"}).click();
     assert.equal(await flow.getByRole("button",{name:"Salvează referința inițială"}).count(),0);
+    await flow.getByText("Poziții debitmetre · deschis complet",{exact:true}).click();
+    await flow.getByText("#1 · "+await page.evaluate(()=>window.entry.topology.circuits[0].name)+" · Deschis complet",{exact:true}).locator("input").check();
+    await flow.getByRole("button",{name:"Salvează pozițiile",exact:true}).click();
+    await page.waitForFunction(()=>window.positionRequest?.fully_open_ids?.length===1);
+    assert.equal(await page.evaluate(()=>window.entry.journal.length),1);
+    if(!(await flow.evaluate(el=>el.open)))await flow.locator("summary").first().click();
     page.once("dialog",d=>d.accept());
     await flow.getByRole("button",{name:"Continuă monitorizarea",exact:true}).click();
     await page.waitForFunction(()=>window.sessionRequest?.action==="continue");
@@ -300,6 +311,16 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await advice.filter({hasText:"Verifică senzorul acestei camere"}).count(),1);
     assert.equal(await advice.filter({hasText:"Verifică reducerea"}).count(),2);
     assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    await page.evaluate(()=>{
+      const e=window.entry;e.valve_positions={c:{fully_open:true,manifold_id:"m"},a:{fully_open:true,manifold_id:"m"}};
+      e.balance_advice.z.rooms.r2.circuits[0].direction_limit="fully_open";
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
+    await gate.locator("input[type=checkbox]").nth(0).check();
+    await gate.locator("input[type=checkbox]").nth(1).check();
+    await gate.getByRole("button",{name:"Verifică recomandările"}).click();
+    assert.equal(await advice.filter({hasText:"Nu mai deschide"}).count(),1);
+    assert.equal(await advice.filter({hasText:"Verifică reducerea"}).count(),2);
     await child.locator('button[data-page="home"]').click();
     await child.getByText("Date excluse numai pentru această cameră.",{exact:true}).waitFor();
     await child.locator('button[data-page="flows"]').click();
