@@ -19,6 +19,27 @@ def _aligned(samples, now):
     return all(_valid(s, now) for s in samples) and max(s['timestamp'] for s in samples)-min(s['timestamp'] for s in samples) <= 300
 
 
+def hydraulic_alignment(samples,now):
+    """Explicitly describe why paired or three-way arithmetic is unavailable."""
+    roles=("supply_temperature","return_temperature","flow")
+    rows={k:samples.get(k) for k in roles}
+    ages={k:round(now-r["timestamp"],1) if r and isinstance(r.get("timestamp"),(int,float)) and isfinite(r["timestamp"]) else None for k,r in rows.items()}
+    def check(keys):
+        missing=[k for k in keys if not _valid(rows[k],now)]
+        if missing:return {"status":"missing_or_stale","unusable_roles":missing,"skew_seconds":None}
+        skew=max(rows[k]["timestamp"] for k in keys)-min(rows[k]["timestamp"] for k in keys)
+        return {"status":"aligned" if skew<=300 else "not_synchronized","unusable_roles":[],"skew_seconds":round(skew,1)}
+    def status(row):
+        if row is None:return "unmapped"
+        if row.get("availability_reason")=="missing":return "missing"
+        if _valid(row,now):return "reported"
+        return row.get("status") if row.get("status") in ("unavailable","stale","invalid") else "stale"
+    return {"report_ages_seconds":ages,"role_status":{k:status(r) for k,r in rows.items()},
+            "report_basis":{k:r.get("report_basis") if r else None for k,r in rows.items()},
+            "maximum_age_seconds":900,"maximum_skew_seconds":300,
+            "temperature_pair":check(roles[:2]),"heat_triplet":check(roles)}
+
+
 def source_metrics(source, samples, now):
     """Separate measured and calculated heat; never assume water properties."""
     def get(role):
@@ -32,6 +53,7 @@ def source_metrics(source, samples, now):
     equipment=reference(source)
     if equipment is not None:
         result["equipment_reference"]=equipment
+    result['hydraulic_alignment']=hydraulic_alignment(samples,now)
     supply, ret, flow = (get(k) for k in ('supply_temperature','return_temperature','flow'))
     if _aligned([supply, ret], now):
         result['delta_t_c'] = supply['value']-ret['value']
