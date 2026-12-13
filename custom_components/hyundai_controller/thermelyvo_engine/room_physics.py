@@ -157,6 +157,8 @@ def allocation(topology,observation,hydraulics,start,sid):
     if not s or not s.get("zone_ids"):
         return None
     zones=set(s["zone_ids"])
+    from .curve_gate import floor_compatible
+    if any(not floor_compatible(topology,z) for z in zones):return None
     if any(z.get("circuit_control") not in ("manual","open") for z in topology.get("zones",[]) if z["id"] in zones):
         return None
     if not zones<={z["id"] for z in topology.get("zones",[])}:

@@ -76,6 +76,9 @@ def neighbors(topology,rid):
     return links
 
 def hourly(topology,observation,physics,context,distribution):
+    # The existing slab model is not a universal emitter model.
+    excluded={r["id"] for r in topology.get("rooms",[]) if set(r.get("hub_emitters",[]))-{"floor_water"}}
+    physics={k:v for k,v in physics.items() if k not in excluded}
     out={}
     for room in topology.get("rooms",[]):
         rid=room["id"]; v=physics.get(rid); p=room.get("advanced_context",{})
