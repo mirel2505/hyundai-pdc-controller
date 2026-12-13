@@ -132,15 +132,19 @@ Equipment-specific controls require supported Hyundai/3DStar and Ariston entitie
 Capturi generate automat în Chromium din interfața reală, cu date demonstrative; nu sunt imagini din locuința unui utilizator. / Real Chromium UI test captures with synthetic data; not a user's private installation.
 
 <!-- SCREENSHOT_GALLERY_START -->
-Capturile de mai jos provin dintr-o versiune anterioară; galeria se actualizează după validarea noilor capturi. / The captures below are from an earlier version; the gallery is refreshed after the new captures pass validation.
+**Capturi din / Captured from v0.7.27** · [Release](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.7.27)
 
 <table>
 <tr><th>Surse de căldură / Heating sources</th><th>Setări / Settings</th></tr>
-<tr><td><img src="docs/screenshots/homeheat-mobile.png" width="360" alt="Heating sources, mobile"></td><td><img src="docs/screenshots/homeheat-settings.png" width="360" alt="Heating source settings"></td></tr>
+<tr><td><img src="docs/screenshots/homeheat-mobile.png" width="360" alt="Surse de căldură / Heating sources"></td><td><img src="docs/screenshots/homeheat-settings.png" width="360" alt="Setări / Settings"></td></tr>
 <tr><th>Termoreglare / Thermal regulation</th><th>Configurare / Configuration</th></tr>
-<tr><td><img src="docs/screenshots/termic-hub-embedded.png" width="360" alt="Thermal regulation dashboard"></td><td><img src="docs/screenshots/termic-hub-configuration.png" width="360" alt="Thermal regulation configuration"></td></tr>
+<tr><td><img src="docs/screenshots/termic-hub-embedded.png" width="360" alt="Termoreglare / Thermal regulation"></td><td><img src="docs/screenshots/termic-hub-configuration.png" width="360" alt="Configurare / Configuration"></td></tr>
+<tr><th>Recomandări la debitmetre / Circuit advice</th><th>Avertismente locale / Local warnings</th></tr>
+<tr><td><img src="docs/screenshots/termic-hub-circuit-advice.png" width="360" alt="Recomandări la debitmetre / Circuit advice"></td><td><img src="docs/screenshots/termic-hub-sensor-warnings.png" width="360" alt="Avertismente locale / Local warnings"></td></tr>
+<tr><th>Sesiune de reglaj / Adjustment session</th><th>Citiri finale / Final readings</th></tr>
+<tr><td><img src="docs/screenshots/termic-hub-adjustment-session.png" width="360" alt="Sesiune de reglaj / Adjustment session"></td><td><img src="docs/screenshots/termic-hub-final-readings.png" width="360" alt="Citiri finale / Final readings"></td></tr>
 <tr><th>Analiza surselor / Source analysis</th><th>Expert</th></tr>
-<tr><td><img src="docs/screenshots/homeheat-learning-user.png" width="360" alt="Source analysis"></td><td><img src="docs/screenshots/homeheat-learning.png" width="360" alt="Expert source analysis"></td></tr>
+<tr><td><img src="docs/screenshots/homeheat-learning-user.png" width="360" alt="Analiza surselor / Source analysis"></td><td><img src="docs/screenshots/homeheat-learning.png" width="360" alt="Expert"></td></tr>
 </table>
 <!-- SCREENSHOT_GALLERY_END -->
 
