@@ -33,3 +33,13 @@ def test_mean_inside_band_is_not_proof_of_persistent_balance():
     a=recommendations(t,s,now,j,now-6*DAY)[z]
     assert a["balance_reference"]["status"]=="within_band"
     assert not a.get("common_supply_direction")
+
+def test_persistent_equilibrium_with_mean_near_target_does_not_adjust_valves():
+    t,z,rooms,loops,now,j=fixture()
+    s=series(rooms,now,[21.6,21.6,22.4,22.0])
+    a=recommendations(t,s,now,j,now-6*DAY)[z]
+    assert a["balance_reference"]["status"]=="balanced",a
+    assert a["curve_gate"]=="common_not_persistent"
+    assert not a.get("common_supply_direction")
+    assert not any(r["direction"] in ("increase","decrease") for r in a["rooms"].values())
+    assert not any(r.get("review_candidate") for r in a["rooms"].values())
