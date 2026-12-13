@@ -95,7 +95,7 @@ function applyTermicHubTheme(child){
   return ()=>{labelObserver.disconnect();observer.disconnect();root.querySelector("style[data-termic-hub-theme]")?.remove();};
 }
 
-const THERMELYVO_COMMANDS=new Set("configuration configuration_action overview journal_append adjustment_session measurement_start profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy room_chart hybrid_cost local_alerts intervention_add configuration_backup weekly_report intelligence".split(" "));
+const THERMELYVO_COMMANDS=new Set("configuration configuration_action overview journal_append adjustment_session valve_positions measurement_start profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy room_chart hybrid_cost local_alerts intervention_add configuration_backup weekly_report intelligence".split(" "));
 function thermelyvoProvider(info){
   if(!info||!["legacy","embedded"].includes(info.mode))return null;
   const legacy=info.mode==="legacy";
@@ -106,7 +106,7 @@ function thermelyvoProvider(info){
 }
 
 // Action failures only: passive inventory, charts and overview never open a modal.
-const THERMAL_ACTION_ERRORS=new Set("configuration_action journal_append adjustment_session measurement_start profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy hybrid_cost local_alerts intervention_add configuration_backup".split(" "));
+const THERMAL_ACTION_ERRORS=new Set("configuration_action journal_append adjustment_session valve_positions measurement_start profile_create report_capture report_compare export_data profile_review curve_review inertia_review adjustment_review flow_trial manual_energy hybrid_cost local_alerts intervention_add configuration_backup".split(" "));
 function actionErrorInfo(error,language="ro"){
   const en=language==="en",t=(ro,english)=>en?english:ro;
   const messages={

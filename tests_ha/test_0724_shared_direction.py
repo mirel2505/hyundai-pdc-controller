@@ -27,7 +27,7 @@ def test_weaker_candidates_are_distinct_and_no_strong_reversal():
     rooms=[{"id":"a","target_c":22},{"id":"b","target_c":22},{"id":"c","target_c":22}]
     rows=[{"index":i,"errors":{"a":-.5,"b":.8,"c":0},"residuals":{"a":.15,"b":.7 if i<4 else .4,"c":0}} for i in range(8)]
     q=review_candidates(rows,rooms,{"a","b","c"},matched=set(range(8)))
-    assert q["a"]["direction"]=="increase" and q["a"]["basis"]=="comfort"
+    assert "a" not in q  # common comfort shortfall does not justify opening a relatively warm loop
     assert q["b"]["direction"]=="decrease" and q["b"]["basis"]=="relative"
     assert "c" not in q
     rows[0]["errors"]["a"]=1.

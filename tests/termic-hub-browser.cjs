@@ -217,7 +217,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       e.topology.rooms.push({id:"r2",floor_id:"f",name:"Dormitor",heating_target_c:22},{id:"r3",floor_id:"f",name:"Hol",heating_target_c:22},{id:"r4",floor_id:"f",name:"Dressing",heating_target_c:22});
       e.topology.circuits.push({id:"c",name:"Bucla C",position:3,manifold_id:"m",room_id:"r2"},{id:"d",name:"Bucla D",position:4,manifold_id:"m",room_id:"r3"},{id:"e",name:"Bucla E",position:5,manifold_id:"m",room_id:"r4"});
       const cs=e.topology.circuits;
-      e.balance_advice={z:{name:"Main heating",status:"review_conditions",window_end:1000,coverage:1,outdoor_means_c:[1,1],rooms:{
+      e.balance_advice={z:{name:"Main heating",status:"review_conditions",window_end:1000,coverage:1,outdoor_means_c:[1,1],balance_reference:{mode:"common_temperature",reference_c:21.5,lower_c:21,upper_c:22,comfort_target_c:22,hours:48,references:4,within_count:2,status:"balancing"},rooms:{
         r:{direction:"decrease",mean_error_c:1,relative_error_c:.8,circuits:cs.slice(0,2)},
         r2:{direction:"increase",mean_error_c:-1,relative_error_c:-.8,circuits:[cs[2]]},
         r3:{direction:"increase",mean_error_c:-1,relative_error_c:-.8,circuits:[cs[3]],shared_room_ids:["r3","r4"]},
@@ -228,22 +228,24 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     const advice=child.locator(".loop-advice");
     assert.equal(await advice.count(),5);
     assert.equal(await advice.filter({hasText:"Confirmă analiza"}).count(),5);
-    assert.equal(await child.getByText("Deschide ușor",{exact:true}).count(),0);
+    assert.equal(await child.getByText("Crește debitul",{exact:true}).count(),0);
     const gate=child.locator(".flow-advice-gate");
+    await gate.getByText("Temperatură de echilibrare calculată: 21.50°C",{exact:true}).waitFor();
     await gate.locator("input[type=checkbox]").check();
     await gate.getByRole("button",{name:"Verifică recomandările"}).click();
-    assert.equal(await advice.filter({hasText:"Închide ușor"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Redu debitul"}).count(),2);
     assert.equal(await advice.filter({hasText:"o buclă pe rând"}).count(),2);
-    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),3);
+    assert.equal(await advice.locator("details[open]").count(),0);
+    assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),3);
     assert.equal(await advice.filter({hasText:"Senzor comun"}).count(),2);
-    assert.equal(await advice.filter({hasText:"Închide ușor"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Redu debitul"}).count(),2);
     assert.equal(await child.getByText("Calculează un reglaj de probă",{exact:false}).count(),0);
     await child.locator('button[data-page="home"]').click();
     const increaseAdvice=child.getByText(/Verifică o mică creștere a debitului/);
     assert.equal(await increaseAdvice.count(),3);
     for(let i=0;i<3;i++)await increaseAdvice.nth(i).waitFor();
     await child.locator('button[data-page="flows"]').click();
-    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),3);
+    assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),3);
     // Primary-source review requires a separate explicit confirmation; previous
     // standard advice confirmation must not authorize this changed evidence.
     await page.evaluate(()=>{
@@ -260,13 +262,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await gate.getByRole("button",{name:"Verifică recomandările"}).isDisabled(),true);
     await gate.locator("input[type=checkbox]").nth(1).check();
     await gate.getByRole("button",{name:"Verifică recomandările"}).click();
-    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),3);
+    assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),3);
     await gate.getByText(/gol maxim: 25 min/).waitFor();
-    assert.equal(await advice.filter({hasText:"Verifică reducerea"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Redu debitul"}).count(),2);
     assert.equal(await advice.filter({hasText:"Reevaluare 48 h · efect anterior neizolat"}).count(),2);
     assert.equal(await child.getByText("Calculează un reglaj de probă",{exact:false}).count(),0);
     await child.getByRole("button",{name:"Expert",exact:true}).click();
-    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),3);
+    assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),3);
     await child.getByRole("button",{name:"Utilizator",exact:true}).click();
     // Restore the original single horizontal manifold row even when advice is shown.
     for(const width of [320,393,1024]){
@@ -304,13 +306,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await gate.locator("input[type=checkbox]").nth(0).check();
     await gate.locator("input[type=checkbox]").nth(1).check();
     await gate.getByRole("button",{name:"Verifică recomandările"}).click();
-    assert.equal(await advice.filter({hasText:"Verifică creșterea"}).count(),1);
+    assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),2);
     await gate.getByRole("button",{name:"Confirmă citirea: Dormitor",exact:true}).click();
     await gate.getByText("Citire confirmată pentru această analiză: Dormitor",{exact:true}).waitFor();
     assert.equal(await advice.filter({hasText:"Citire confirmată de tine"}).count(),1);
     assert.equal(await advice.filter({hasText:"Verifică senzorul acestei camere"}).count(),1);
-    assert.equal(await advice.filter({hasText:"Verifică reducerea"}).count(),2);
-    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    assert.equal(await advice.filter({hasText:"Redu debitul"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),2);
     await page.evaluate(()=>{
       const e=window.entry;e.valve_positions={c:{fully_open:true,manifold_id:"m"},a:{fully_open:true,manifold_id:"m"}};
       e.balance_advice.z.rooms.r2.circuits[0].direction_limit="fully_open";
@@ -320,7 +322,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await gate.locator("input[type=checkbox]").nth(1).check();
     await gate.getByRole("button",{name:"Verifică recomandările"}).click();
     assert.equal(await advice.filter({hasText:"Nu mai deschide"}).count(),1);
-    assert.equal(await advice.filter({hasText:"Verifică reducerea"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Redu debitul"}).count(),2);
     await child.locator('button[data-page="home"]').click();
     await child.getByText("Date excluse numai pentru această cameră.",{exact:true}).waitFor();
     await child.locator('button[data-page="flows"]').click();

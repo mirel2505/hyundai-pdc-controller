@@ -158,6 +158,8 @@ jobs:
           - Poziția deschis complet se declară pentru fiecare circuit, separat de debitul măsurat.
           - O buclă la maxim nu primește indicație de deschidere suplimentară; necesarul termic și variația indirectă a debitului rămân vizibile.
           - Marcarea unei poziții existente nu resetează monitorizarea. Pozițiile se salvează și la finalul reglajelor, împreună cu toate citirile.
+          - Referință termică automată, calculată din camere, cu bandă ±0,5°C; ținta finală de confort este separată. Pentru ținte comune, reglajul sursei urmează după echilibru persistent.
+          - Indicații compacte: Crește debitul / Redu debitul, cu detalii expandabile și marcaj de probă manuală.
           - Configurația, istoricul, firmware-ul și protecțiile cantitative rămân intacte.
           EOF
           gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.28" --notes-file release-notes.md --latest
