@@ -266,6 +266,8 @@ def build(upstream):
     apply_adjustment_session_0726(TARGET)
     from adjustment_ui_0726_patch import apply as apply_adjustment_ui_0726
     apply_adjustment_ui_0726(TARGET)
+    from directional_quality_0727_patch import apply as apply_directional_quality_0727
+    apply_directional_quality_0727(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

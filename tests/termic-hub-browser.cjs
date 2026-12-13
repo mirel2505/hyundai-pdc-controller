@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.26.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.26.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.27.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.27.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.26.js");
+      await import("/hyundai_controller/panel-0.7.27.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -278,6 +278,28 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
     });
     assert.equal(await advice.filter({hasText:"Confirmă analiza"}).count(),5);
+    // Flat temperature is a warning, not a zone-wide recommendation blocker.
+    await page.evaluate(()=>{
+      const a=window.entry.balance_advice.z;
+      a.quality_limited=true;
+      a.sensor_quality={r2:{flags:["flat_with_changing_peers"],directional_status:"warning"},r3:{flags:["isolated_spike"],directional_status:"excluded"}};
+      a.rooms.r2.sensor_quality_status="warning";
+      a.rooms.r2.direction="observe";
+      a.rooms.r2.review_candidate={direction:"increase",basis:"relative",sensor_confirmation_recommended:true};
+      a.rooms.r3.direction="observe";a.rooms.r3.mean_error_c=null;a.rooms.r3.relative_error_c=null;a.rooms.r3.sensor_quality_status="excluded";
+      document.querySelector("hyundai-pdc-panel-v0601").thermelyvoChild.render();
+    });
+    await gate.getByText(/Avertisment, analiza continuă/).waitFor();
+    await gate.locator("input[type=checkbox]").nth(0).check();
+    await gate.locator("input[type=checkbox]").nth(1).check();
+    await gate.getByRole("button",{name:"Verifică recomandările"}).click();
+    assert.equal(await advice.filter({hasText:"Verifică creșterea"}).count(),1);
+    assert.equal(await advice.filter({hasText:"Verifică senzorul acestei camere"}).count(),1);
+    assert.equal(await advice.filter({hasText:"Verifică reducerea"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Deschide ușor"}).count(),1);
+    await child.locator('button[data-page="home"]').click();
+    await child.getByText("Date excluse numai pentru această cameră.",{exact:true}).waitFor();
+    await child.locator('button[data-page="flows"]').click();
     await page.evaluate(()=>{
       const e=window.entry;
       e.balance_advice.z.status="collecting";
