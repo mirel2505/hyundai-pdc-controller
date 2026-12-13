@@ -33,7 +33,7 @@ def served_rooms(topology,source):
         return []
     return rooms
 
-def hourly_review(topology,observation,physics,diagnostics,context,start,hydraulics=None):
+def hourly_review(topology,observation,physics,diagnostics,context,start,hydraulics=None,*,thermal_only=False):
     result={}
     for s in topology.get("sources",[]):
         sid=s["id"]
@@ -72,7 +72,7 @@ def hourly_review(topology,observation,physics,diagnostics,context,start,hydraul
             if gate and regime and s.get("equipment_profile")=="hyundai_r32_mono_6_be30" and finite(r.get("supply_c")) and all(abs(x)<=.3+1e-9 for x in r["room_errors_c"].values()):
                 if not any(context.get(rid,{}).get("window_open",{}).get("open_observed") for rid in room_ids):
                     r["curve_fit_errors"]={str(n):factory_curve(regime,n,r["outdoor_c"])-r["supply_c"] for n in range(1,9) if factory_curve(regime,n,r["outdoor_c"]) is not None}
-                    trial=curve_trial(topology,s,v,hydraulics or {},start,r["outdoor_c"])
+                    trial=None if thermal_only else curve_trial(topology,s,v,hydraulics or {},start,r["outdoor_c"])
                     if trial:r["curve_trial"]=trial
         # Declared no-gains steady heat-loss scenario, not measured demand.
         inv=[inventory(topology,q) for q in rooms]
@@ -85,7 +85,8 @@ def hourly_review(topology,observation,physics,diagnostics,context,start,hydraul
             cost=modeled_cost(other)
             if cost and cost.get("complete") and cost.get("currency")==s.get("currency") and finite(cost.get("amount")) and cost["amount"]>0:
                 fuel_costs.append({"source_id":other["id"],"name":other.get("name",other["id"]),"per_kwh":cost["amount"]})
-        tariff=s.get("tariff")
+        tariff=None if thermal_only else s.get("tariff")
+        if thermal_only:fuel_costs=[]
         grid=[]
         for outdoor in table.get("outdoor_c",[]):
             supply=selected_curve_reference(s,outdoor)
@@ -155,7 +156,7 @@ def compare_trials(rows):
     return {"scores":scores,"weather_bands_c":bands,"best_observed":scores[0] if scores[0]["sampled_electric_per_heat"]<=.95*scores[1]["sampled_electric_per_heat"] else None,
             "basis":"matched_heating_samples_not_full_period_energy_or_proven_optimum"}
 
-def summarize(reports):
+def summarize(reports,*,thermal_only=False):
     by=defaultdict(list)
     trials=defaultdict(list)
     for r in sorted(reports,key=lambda r:r["start"]):
@@ -190,7 +191,7 @@ def summarize(reports):
             item["curve_reference"]={"hours":len(fit),"scores":scores,
                 "closest_reference":min(safe,key=lambda s:(s["mae_c"],s["curve"])) if safe else None,
                 "basis":"match_previously_balanced_supply_not_proven_optimum"}
-        if last.get("curve_trial"):
+        if not thermal_only and last.get("curve_trial"):
             trial=compare_trials(trials[(sid,last["curve_trial"]["fingerprint"])])
             if trial:item["curve_trial_comparison"]=trial
         grid=last.get("hybrid_scenario")
@@ -208,6 +209,8 @@ def summarize(reports):
             for fuel in g[0]["fuel_costs"]:
                 vals=[(x["outdoor_c"],x["hp_cost"]-fuel["per_kwh"]) for x in g if finite(x["hp_cost"])]
                 economics.append({**fuel,"crossing_bands_c":brackets(vals)})
-            item["hybrid_scenario"]={**grid,"thermal_crossing_bands_c":thermal,"economic_crossings":economics}
+            item["hybrid_scenario"]={**grid,"thermal_crossing_bands_c":thermal,"economic_crossings":[] if thermal_only else economics}
+            if thermal_only:
+                item["hybrid_scenario"]["rows"]=[{**r,"hp_cost":None,"fuel_costs":[]} for r in grid["rows"]]
         results.append(item)
     return results

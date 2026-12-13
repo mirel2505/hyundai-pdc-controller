@@ -5,6 +5,7 @@ from .history import bucket
 from .thermal_balance import analyze_zone
 from .stability import stability
 from .topology import temperature_conflicts
+from .shared_thermal_groups import project, reference_rooms, unresolved_conflicts
 
 
 def zone_diagnostics(topology, series, now, journal, configuration_since, mode):
@@ -19,12 +20,18 @@ def zone_diagnostics(topology, series, now, journal, configuration_since, mode):
         zone = manifolds.get(circuit["manifold_id"])
         if room and zone in zones:
             room_zones.setdefault(room, set()).add(zone)
-    conflicts = temperature_conflicts(topology)
+    _,projected,groups=project(topology,series)
+    if mode=="cooling":
+        by_id={r["id"]:r for r in topology["rooms"]}
+        groups={rep:ids for rep,ids in groups.items() if all(by_id[i].get("cooling_target_c")==by_id[rep].get("cooling_target_c") for i in ids)}
+    series=projected
+    conflicts=unresolved_conflicts(topology,groups)
     results = {}
     for zid, zone in zones.items():
         rooms = [{"id": r["id"], "area_m2": r.get("area_m2"),
                   "target_c": r.get(f"{mode}_target_c")}
                  for r in topology["rooms"] if room_zones.get(r["id"]) == {zid}]
+        rooms=reference_rooms(rooms,groups)
         shared = [rid for rid, membership in room_zones.items()
                   if zid in membership and len(membership) > 1]
         duplicate_sensors = bool(conflicts.intersection(r["id"] for r in rooms))

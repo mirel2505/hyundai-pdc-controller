@@ -54,13 +54,17 @@ def trial_candidate(topology, advice, reviews, epoch, journal, telemetry, now,
     direction = room.get("direction")
     effect = row.get("adjustment_effect", {})
     if (row.get("status") != "review_conditions" or row.get("common_direction")
+            or row.get("quality_limited") or row.get("sensor_quality")
             or row.get("advice_basis") == "adaptive_relative"
+            or room.get("shared_room_ids") or effect.get("evaluation_basis")=="shared_reference_response"
             or direction not in ("increase", "decrease") or len(room.get("circuits", [])) != 1
             or effect.get("status") != "observed_effect"
             or effect.get("saved_review", {}).get("decision") != "keep"
             or effect.get("outcome") != "improved"
             or (hybrid and effect.get("source_id") != source["id"])):
         return blocked("advice_not_ready")
+    if direction=="increase" and room["circuits"][0].get("fully_open"):
+        return blocked("valve_fully_open")
     cid = room["circuits"][0]["id"]
     ids = {c["id"] for c in topology.get("circuits", []) if c["manifold_id"] == manifold["id"]}
     if cid not in ids:

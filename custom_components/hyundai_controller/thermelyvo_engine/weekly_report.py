@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta
 from math import isfinite
 from .history import SAMPLE_SECONDS
 from .history_persistence import current_series
-from .temperature import comfort_tolerance
+from .temperature import comfort_bounds, error_within
 
 def finite(v):
     return type(v) in (int,float) and isfinite(v)
@@ -20,8 +20,10 @@ def temperature_stats(series,start,end,target=None,tolerance=None):
             "mean_c":sum(values)/len(values) if values else None,
             "min_c":min(values) if values else None,"max_c":max(values) if values else None,
             "target_c":target,"tolerance_c":tolerance,"within_observed":None}
-    if values and finite(target) and finite(tolerance):
-        result["within_observed"]=sum(abs(v-target)<=tolerance+1e-9 for v in values)/len(values)
+    if values and finite(target) and (finite(tolerance) or isinstance(tolerance,(tuple,list))):
+        lo,hi = tolerance if isinstance(tolerance,(tuple,list)) else (-tolerance,tolerance)
+        result.update(tolerance_c=hi if lo==-hi else None,comfort_lower_c=lo,comfort_upper_c=hi)
+        result["within_observed"]=sum(error_within(v-target,tolerance) for v in values)/len(values)
     return result
 
 def comfort(topology,series,saved_hash,since,current_hash,now,tz,mode):
@@ -29,7 +31,7 @@ def comfort(topology,series,saved_hash,since,current_hash,now,tz,mode):
         raise ValueError("invalid_mode")
     first,stop,start,end=period(now,tz)
     data=current_series(series,saved_hash,since,current_hash)
-    rooms={r["id"]:temperature_stats(data.get(r["id"],{}),start,end,r.get(mode+"_target_c"),comfort_tolerance(r))
+    rooms={r["id"]:temperature_stats(data.get(r["id"],{}),start,end,r.get(mode+"_target_c"),comfort_bounds(r))
            for r in topology["rooms"]}
     return {"first":first.isoformat(),"last":(stop-timedelta(days=1)).isoformat(),
             "timezone":str(tz),"mode":mode,"rooms":rooms,
