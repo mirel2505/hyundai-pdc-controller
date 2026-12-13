@@ -31,6 +31,30 @@ Termic Hub reunește AHS Control și ThermelYVO într-un panou local, cu două s
 
 Interfață română/engleză în Termoreglare, mod Utilizator/Expert, design comun albastru petrol și auriu. Datele sunt procesate și stocate local în Home Assistant. Senzorii și limitele de măsurare trebuie configurați; estimările nu sunt măsurători certificate. Termoreglare **nu execută automat** recomandările și nu garantează economii.
 
+### Echilibrarea instalației, pas cu pas
+
+Termic Hub monitorizează răspunsul termic al casei și oferă direcții consultative lângă fiecare debitmetru. Nu acționează distribuitorul și nu inventează valori în L/min atunci când datele nu susțin un calcul cantitativ.
+
+1. Înregistrează referința inițială a tuturor circuitelor și debitul sursei.
+2. Colectează minimum 48 de ore de date după ultimul reglaj complet. Analiza continuă dacă amâni intervenția, fără un ciclu care expiră automat.
+3. Verifică recomandările din **Termoreglare → Circuite** și condițiile în care au fost obținute.
+4. Alege **Continuă monitorizarea** sau **Începe reglajele**. Efectuează toate reglajele fizice înainte de a citi din nou debitmetrele.
+5. După stabilizarea debitului, introdu toate citirile finale, inclusiv ale buclelor neatinse; marchează circuitele reglate direct și apasă **Finalizează reglajele**. Noua perioadă de analiză pornește la salvare, fără ștergerea istoricului.
+
+Senzorii comuni compatibili nu mai blochează direcțiile pe circuitele asociate. Analiza meteo compară intervalele relevante; golurile de date și perioadele de revenire sunt tratate explicit. Temperatura constantă este un avertisment, nu un defect demonstrat. O referință cu date suspecte sau insuficiente poate fi exclusă temporar, fără a bloca automat restul camerelor. Recomandările depind în continuare de calitatea datelor și de regimul instalației.
+
+### Ce este nou în seria 0.7.2x
+
+| Versiune | Îmbunătățire |
+|---|---|
+| 0.7.23 | Analiză relativă adaptivă, sursă principală și tratarea golurilor de observații |
+| 0.7.24 | Direcții pe circuite cu senzori comuni; propuneri de verificare manuală |
+| 0.7.25 | Reevaluarea consultativă după 48 h, inclusiv după intervenții pe mai multe circuite |
+| 0.7.26 | Sesiune persistentă de reglaj, salvare completă a distribuitorului și monitorizare continuă |
+| 0.7.27 | Avertismente locale pentru temperaturi constante; izolarea referințelor cu date problematice |
+
+[Toate versiunile și notele de actualizare](https://github.com/mirel2505/hyundai-pdc-controller/releases)
+
 ### Instalare și actualizare
 
 1. Fă un backup complet Home Assistant.
@@ -63,6 +87,30 @@ Termic Hub brings AHS Control and ThermelYVO together in one local Home Assistan
 
 A unified petrol-blue and gold interface, user/expert modes, local data storage and bilingual thermal-regulation views. Analysis requires suitable sensors and sufficient history. Advice is **not autonomous equipment control**; savings and hydraulic balance are not guaranteed.
 
+### Balancing workflow
+
+Termic Hub shows advisory directions next to the flow meters; it does not operate the manifold or invent exact L/min values without sufficient evidence.
+
+1. Record a complete initial manifold reference and the heat-source flow.
+2. Collect at least 48 hours after the last completed adjustment. Monitoring continues if you postpone the next intervention.
+3. Review the directions and operating conditions in **Thermal regulation → Circuits**.
+4. Choose **Continue monitoring** or **Start adjustments**. Complete all physical valve changes before reading the meters again.
+5. Once the flow has settled, record every final reading, including untouched loops, mark the valves adjusted directly, and choose **Finish adjustments**. Saving begins the new observation period without deleting the previous history.
+
+Compatible shared sensors no longer suppress directions for their linked circuits. Adaptive comparisons account for comparable weather intervals and observation gaps. A constant temperature is a warning, not a confirmed sensor failure. References with anomalous or insufficient readings can be temporarily excluded without automatically blocking other rooms. Directions remain dependent on adequate evidence; global supply changes and numerical flow calculations retain stricter safeguards.
+
+### Recent improvements
+
+| Version | Improvement |
+|---|---|
+| 0.7.23 | Adaptive relative review, primary heat source and observation gaps |
+| 0.7.24 | Shared-sensor directions and manual review candidates |
+| 0.7.25 | Advisory reassessment after 48 h, including multi-loop adjustments |
+| 0.7.26 | Persistent manifold adjustment session, complete final readings and continuous monitoring |
+| 0.7.27 | Local constant-temperature warnings and isolation of problematic references |
+
+[All release notes](https://github.com/mirel2505/hyundai-pdc-controller/releases)
+
 ### Installation
 
 1. Back up Home Assistant.
@@ -83,6 +131,9 @@ Equipment-specific controls require supported Hyundai/3DStar and Ariston entitie
 
 Capturi generate automat în Chromium din interfața reală, cu date demonstrative; nu sunt imagini din locuința unui utilizator. / Real Chromium UI test captures with synthetic data; not a user's private installation.
 
+<!-- SCREENSHOT_GALLERY_START -->
+Capturile de mai jos provin dintr-o versiune anterioară; galeria se actualizează după validarea noilor capturi. / The captures below are from an earlier version; the gallery is refreshed after the new captures pass validation.
+
 <table>
 <tr><th>Surse de căldură / Heating sources</th><th>Setări / Settings</th></tr>
 <tr><td><img src="docs/screenshots/homeheat-mobile.png" width="360" alt="Heating sources, mobile"></td><td><img src="docs/screenshots/homeheat-settings.png" width="360" alt="Heating source settings"></td></tr>
@@ -91,12 +142,13 @@ Capturi generate automat în Chromium din interfața reală, cu date demonstrati
 <tr><th>Analiza surselor / Source analysis</th><th>Expert</th></tr>
 <tr><td><img src="docs/screenshots/homeheat-learning-user.png" width="360" alt="Source analysis"></td><td><img src="docs/screenshots/homeheat-learning.png" width="360" alt="Expert source analysis"></td></tr>
 </table>
+<!-- SCREENSHOT_GALLERY_END -->
 
 ## Contribuții / Contributing
 
 Raportează erorile cu versiunea, configurația relevantă anonimizată și pașii de reproducere. Nu trimite tokenuri, adrese private sau exporturi brute. / Report issues with the version, anonymised relevant configuration and reproduction steps. Never share credentials or private data.
 
-[Deschide un issue / Open an issue](https://github.com/mirel2505/hyundai-pdc-controller/issues/new) · [Cod / Source](https://github.com/mirel2505/hyundai-pdc-controller/tree/main) · [CI](https://github.com/mirel2505/hyundai-pdc-controller/actions)
+[Deschide un issue / Open an issue](https://github.com/mirel2505/hyundai-pdc-controller/issues/new) · [Codul versiunilor publicate / Released source](https://github.com/mirel2505/hyundai-pdc-controller/tags) · [CI](https://github.com/mirel2505/hyundai-pdc-controller/actions)
 
 ## Susține proiectul / Support
 

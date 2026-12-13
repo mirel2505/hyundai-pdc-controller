@@ -1,0 +1,86 @@
+name: Refresh public documentation screenshots
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/docs-screenshots.yml'
+      - 'tools/docs_capture_checkpoints.py'
+      - 'tools/docs_publish_gallery.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docs-screenshots
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify latest published stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          path: released
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mirel2505/irpat-efficiency
+          ref: d0c682d0bbc7e274f93ec8e4fccc7840553f349b
+          path: released/.upstream-thermelyvo
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Capture released UI from synthetic fixtures
+        run: |
+          python tools/docs_capture_checkpoints.py released
+          cd released
+          npm install --no-save --ignore-scripts playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node tests/mobile.cjs
+          node tests/termic-hub-browser.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-documentation-captures
+          path: |
+            released/homeheat-*.png
+            released/termic-hub-*.png
+          if-no-files-found: error
+          retention-days: 7
+  publish-docs:
+    needs: capture
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-documentation-captures
+          path: captures
+      - name: Update only the public gallery
+        env:
+          TAG: ${{ needs.capture.outputs.tag }}
+        run: |
+          python tools/docs_publish_gallery.py "$TAG" captures
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/screenshots
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "docs: refresh validated UI screenshots for $TAG"
+          git push origin HEAD:main
