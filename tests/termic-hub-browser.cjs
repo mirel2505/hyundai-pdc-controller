@@ -9,13 +9,13 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await page.route("http://termic.test/**",async route=>{
       const url=new URL(route.request().url()),p=url.pathname;
       if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
-      const files={"/hyundai_controller/panel-0.7.25.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.25.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
+      const files={"/hyundai_controller/panel-0.7.26.js":path.join(dir,"panel.js"),"/hyundai_controller/catalog-0.7.26.js":path.join(dir,"catalog.js"),[legacy]:path.join(__dirname,"../.upstream-thermelyvo/custom_components/irpat_efficiency/frontend/panel.js"),[embedded]:path.join(dir,"thermelyvo_engine/frontend/panel.js")};
       if(files[p])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(files[p],"utf8")});
       return route.fulfill({status:404,body:"not found"});
     });
     await page.goto("http://termic.test/");
     await page.evaluate(async({legacy,embedded})=>{
-      await import("/hyundai_controller/panel-0.7.25.js");
+      await import("/hyundai_controller/panel-0.7.26.js");
       const el=document.createElement("hyundai-pdc-panel-v0601");
       window.calls=[];window.provider="legacy";window.writes=0;
       const topology={schema_version:1,floors:[{id:"f",name:"Parter"}],zones:[{id:"z",name:"Main heating",operating_mode:"weather",circuit_control:"manual"}],sources:[{id:"p",name:"Hyundai",source_type:"heat_pump",zone_ids:[]},{id:"b",name:"Ariston",source_type:"gas",zone_ids:[]}],rooms:[{id:"r",floor_id:"f",name:"Living",heating_target_c:22}],manifolds:[],circuits:[],bindings:[]};
@@ -36,12 +36,20 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
           window.measurementRequest=req;
           return {token:"test-window",started_at:1,value_m3h:1.5};
         }
+        if(req.type.endsWith("/adjustment_session")){
+          window.sessionRequest=req;
+          if(req.action==="start"){const ref=entry.hub_hydraulic[req.manifold_id].reference;entry.adjustment_session={token:"session-test",manifold_id:req.manifold_id,reference_id:ref.id,stage:"adjusting",advice:{rooms:{}}};}
+          if(req.action==="ready")entry.adjustment_session={...entry.adjustment_session,stage:"reading"};
+          if(req.action==="cancel")entry.adjustment_session=null;
+          if(req.action==="continue")entry.unchanged_at={[req.manifold_id]:new Date().toISOString()};
+          return {session:entry.adjustment_session||null,unchanged_at:entry.unchanged_at||{}};
+        }
         if(req.type.endsWith("/journal_append")){
           window.journalRequest=req;
           const row={id:"reading-"+(entry.journal.length+1),timestamp:new Date().toISOString(),manifold_id:req.manifold_id,
             flows_lmin:req.readings,phase:req.phase,manifold_total_lmin:Object.values(req.readings).reduce((a,b)=>a+b,0),
             source_total_m3h:1.5,context:{source_flow:{entity_id:req.source_flow_entity_id,method:"sensor"}}};
-          entry.journal.push(row);entry.hub_hydraulic[req.manifold_id]={reference:row,source_live_m3h:1.5,model:{status:"calibration_required",estimated_lmin:{}}};
+          entry.journal.push(row);if(req.session_token)entry.adjustment_session=null;entry.hub_hydraulic[req.manifold_id]={reference:row,source_live_m3h:1.5,model:{status:"calibration_required",estimated_lmin:{}}};
           return row;
         }
         if(req.type.endsWith("/configuration_action")&&window.rejectThermal)throw Object.assign(Error("object_in_use"),{code:"object_in_use"});
@@ -160,9 +168,36 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await flow.locator("summary").filter({hasText:"Debite și intervenții"}).waitFor();
     await flow.locator("summary").filter({hasText:"Debite și intervenții"}).click();
     assert.equal(await flow.getByRole("button",{name:"Salvează referința inițială"}).count(),0);
-    await flow.getByRole("button",{name:"Modifică manual debitele / înregistrează reglajele"}).click();
+    page.once("dialog",d=>d.accept());
+    await flow.getByRole("button",{name:"Continuă monitorizarea",exact:true}).click();
+    await page.waitForFunction(()=>window.sessionRequest?.action==="continue");
+    assert.equal(await page.evaluate(()=>window.entry.journal.length),1);
+    const openJournal=async()=>{if(!(await flow.evaluate(el=>el.open)))await flow.locator("summary").first().click();};
+    await openJournal();
+    await flow.getByRole("button",{name:"Începe reglajele",exact:true}).click();
+    await flow.getByText("Reglaje fizice în desfășurare",{exact:true}).waitFor();
+    assert.equal(await readings.count(),0);
+    assert.equal(await page.evaluate(()=>window.entry.journal.length),1);
+    page.once("dialog",d=>d.accept());
+    await flow.getByRole("button",{name:"Anulează — nu am modificat nimic"}).click();
+    await page.waitForFunction(()=>window.sessionRequest?.action==="cancel");
+    assert.equal(await page.evaluate(()=>window.entry.journal.length),1);
+    await openJournal();
+    await flow.getByRole("button",{name:"Începe reglajele",exact:true}).click();
+    await flow.getByRole("button",{name:"Am terminat reglajele fizice"}).click();
+    await flow.getByText("Citiri finale · toate circuitele",{exact:true}).waitFor();
     assert.equal(await flow.getByText("Reglat fizic",{exact:true}).count(),2);
-    await flow.getByRole("button",{name:"Anulează",exact:true}).click();
+    await flow.getByLabel("Debit sursă termică — metodă").selectOption("manual");
+    await flow.getByLabel("Debit sursă termică (m³/h)").fill("1.5");
+    await readings.nth(0).fill("1.1");
+    await flow.getByText("Reglat fizic",{exact:true}).nth(0).locator("input").check();
+    assert.equal(await flow.getByRole("button",{name:"Finalizează reglajele"}).isDisabled(),true);
+    await readings.nth(1).fill("0.8");
+    await flow.getByRole("button",{name:"Finalizează reglajele"}).click();
+    await page.waitForFunction(()=>window.journalRequest?.session_token==="session-test");
+    assert.deepEqual(await page.evaluate(()=>window.journalRequest.readings),{a:1.1,b1:.8});
+    assert.deepEqual(await page.evaluate(()=>window.journalRequest.adjusted_circuit_ids),["a"]);
+    assert.equal(await page.evaluate(()=>window.entry.journal.length),2);
     
 // Same reviewed advice on Circuits, Home and Analysis; show room/group direction
     // on every physical loop without implying an independent numerical adjustment.

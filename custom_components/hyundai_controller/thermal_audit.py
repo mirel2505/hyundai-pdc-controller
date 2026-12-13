@@ -53,7 +53,10 @@ def audit_snapshot(hass,owner):
             "calibration_status":row.get("model",{}).get("status")})
     attrs["saved_references"]=sum(r["saved"] for r in attrs["hydraulic_references"])
     attrs["references_required"]=sum(bool(r["circuits"]) for r in attrs["hydraulic_references"])
-    advice=history.advice(topology,journal.entries,journal.reviews,now=now)
+    from .thermelyvo_engine.adjustment_session import session_advice
+    session=getattr(journal,"adjustment_session",None)
+    advice=session_advice(history.advice(topology,journal.entries,journal.reviews,now=now),session)
+    attrs["adjustment_session_status"]=session.get("stage") if session else "inactive"
     attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours","collection_progress","collection_blockers","primary_review","observation_gaps","adaptive_review","weather_diagnostics","advice_basis","directional_reassessment")}
         for v in list(advice.values())[:24]]
     names={r["id"]:r["name"] for r in topology["rooms"]}

@@ -162,6 +162,36 @@ async def test_real_embedded_journal_reference_and_calibration(hass,hass_ws_clie
     overview=(await call("overview"))[0]
     assert overview["hub_hydraulic"][mid]["reference"]["id"]==new["id"]
     assert overview["hub_hydraulic"][mid]["model"]["status"]=="calibration_required"
+    async def session(action,success=True,**kw):
+        return await call("adjustment_session",success,entry_id=view.entry_id,manifold_id=mid,action=action,**kw)
+    n=len(overview["journal"])
+    await session("continue",False)
+    ack=await session("continue",confirmed=True)
+    assert ack["session"] is None and mid in ack["unchanged_at"]
+    started=(await session("start"))["session"]
+    token=started["token"]
+    assert started["stage"]=="adjusting" and started["reference_id"]==new["id"]
+    assert len((await call("overview"))[0]["journal"])==n
+    await save("adjustment",{a:1.1,b:.7},False,previous_id=new["id"],adjusted_circuit_ids=[a],session_token=token,source_total_m3h=1.5)
+    await session("cancel",False,token=token)
+    await session("cancel",token=token,confirmed=True)
+    assert len((await call("overview"))[0]["journal"])==n
+    started=(await session("start"))["session"]
+    token=started["token"]
+    assert await hass.config_entries.async_reload(owner.entry_id)
+    await hass.async_block_till_done()
+    overview=(await call("overview"))[0]
+    assert overview["adjustment_session"]["token"]==token
+    assert len(overview["journal"])==n
+    await session("ready",token=token,confirmed=True)
+    await save("adjustment",{a:1.1},False,previous_id=new["id"],adjusted_circuit_ids=[a],session_token=token,source_total_m3h=1.5)
+    await save("adjustment",{a:1.1,b:.7},False,previous_id=new["id"],adjusted_circuit_ids=[a],session_token=token)
+    new=await save("adjustment",{a:1.1,b:.7},previous_id=new["id"],adjusted_circuit_ids=[a],session_token=token,source_total_m3h=1.5)
+    assert new["context"]["adjustment_session"]["token"]==token
+    assert new["adjusted_circuit_ids"]==[a] and new["flows_lmin"]=={a:1.1,b:.7}
+    await save("adjustment",{a:1.1,b:.7},False,previous_id=new["id"],adjusted_circuit_ids=[a],session_token=token,source_total_m3h=1.5)
+    overview=(await call("overview"))[0]
+    assert overview["adjustment_session"] is None and len(overview["journal"])==n+1
     assert await hass.config_entries.async_reload(owner.entry_id)
     await hass.async_block_till_done()
     overview=(await call("overview"))[0]

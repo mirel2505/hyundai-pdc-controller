@@ -262,6 +262,10 @@ def build(upstream):
     apply_shared_direction_0724(TARGET)
     from reassessment_0725_patch import apply as apply_reassessment_0725
     apply_reassessment_0725(TARGET)
+    from adjustment_session_0726_patch import apply as apply_adjustment_session_0726
+    apply_adjustment_session_0726(TARGET)
+    from adjustment_ui_0726_patch import apply as apply_adjustment_ui_0726
+    apply_adjustment_ui_0726(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.
