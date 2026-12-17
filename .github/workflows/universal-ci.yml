@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, development/termic-hub-night-review, release/termic-hub-0.7.28]
+    branches: [development/termic-hub-universal, development/termic-hub-night-review, release/termic-hub-0.7.29]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
 
   publish-marketplace:
     # Explicit release branch only. Never publish from development or main.
-    if: github.ref == 'refs/heads/release/termic-hub-0.7.28' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/release/termic-hub-0.7.29' && github.event_name == 'push'
     needs: [candidate, core]
     runs-on: ubuntu-24.04
     permissions:
@@ -93,15 +93,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.7.28
+          tag=v0.7.29
           mkdir -p release
           test -f candidate/dist/termic-hub-universal-candidate.zip
           cp candidate/dist/termic-hub-universal-candidate.zip release/termic-hub-${tag}.zip
           python - <<'PY'
           import json, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.28.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.29.zip") as z:
               m=json.loads(z.read("custom_components/hyundai_controller/manifest.json"))
-              assert m["version"]=="0.7.28"
+              assert m["version"]=="0.7.29"
               assert "custom_components/hyundai_controller/thermelyvo_engine/__init__.py" in z.namelist()
           PY
           # Marketplace can install repository source rather than release assets.
@@ -109,7 +109,7 @@ jobs:
           python - <<'PY'
           import ast, json, pathlib, shutil, zipfile
           root = pathlib.Path("custom_components/hyundai_controller")
-          archive = pathlib.Path("release/termic-hub-v0.7.28.zip")
+          archive = pathlib.Path("release/termic-hub-v0.7.29.zip")
           with zipfile.ZipFile(archive) as z:
               files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
               assert files and all(pathlib.PurePosixPath(n).is_relative_to(root.as_posix()) and ".." not in pathlib.PurePosixPath(n).parts for n in files)
@@ -138,28 +138,28 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A -- custom_components/hyundai_controller
           if ! git diff --cached --quiet; then
-            git commit -m "Materialize exact validated Termic Hub 0.7.28 distribution"
+            git commit -m "Materialize exact validated Termic Hub 0.7.29 distribution"
           fi
           published_commit="$(git rev-parse HEAD)"
           # Verify committed blobs, not just the working directory.
           python - <<'PY'
           import subprocess, zipfile
-          with zipfile.ZipFile("release/termic-hub-v0.7.28.zip") as z:
+          with zipfile.ZipFile("release/termic-hub-v0.7.29.zip") as z:
               files = {n for n in z.namelist() if not n.endswith("/")}
               committed = set(subprocess.check_output(["git","ls-tree","-r","--name-only","HEAD","custom_components/hyundai_controller"],text=True).splitlines())
               assert files == committed, (files-committed, committed-files)
               for n in files:
                   assert subprocess.check_output(["git","show","HEAD:"+n]) == z.read(n), n
           PY
-          git push origin HEAD:refs/heads/release/termic-hub-0.7.28
+          git push origin HEAD:refs/heads/release/termic-hub-0.7.29
           (cd release && sha256sum termic-hub-${tag}.zip > SHA256SUMS.txt)
           cat > release-notes.md <<'EOF'
-          ## Termic Hub Universal — 0.7.28
-          - Poziția deschis complet se declară pentru fiecare circuit, separat de debitul măsurat.
-          - O buclă la maxim nu primește indicație de deschidere suplimentară; necesarul termic și variația indirectă a debitului rămân vizibile.
-          - Marcarea unei poziții existente nu resetează monitorizarea. Pozițiile se salvează și la finalul reglajelor, împreună cu toate citirile.
-          - Referință termică automată, calculată din camere, cu bandă ±0,5°C; ținta finală de confort este separată. Pentru ținte comune, reglajul sursei urmează după echilibru persistent.
-          - Indicații compacte: Crește debitul / Redu debitul, cu detalii expandabile și marcaj de probă manuală.
-          - Configurația, istoricul, firmware-ul și protecțiile cantitative rămân intacte.
+          ## Termic Hub Universal — 0.7.29
+          - Analiză nocturnă configurabilă, implicit 18:00–08:00, cu raport zi/noapte.
+          - Monitorizare cumulativă orară după 48 h, maximum 14 zile de la reglajul confirmat.
+          - Raport final păstrat, fără recomandări noi pe baza datelor expirate.
+          - Protecții pentru date insuficiente și regim de încălzire neconfirmat.
+          - Recuperare automată a afișării puterii și marcarea telemetriei vechi.
+          - Firmware-ul și debitele nu sunt modificate automat.
           EOF
-          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.28" --notes-file release-notes.md --latest
+          gh release create "$tag" release/termic-hub-${tag}.zip release/SHA256SUMS.txt --repo "$GH_REPO" --target "$published_commit" --title "Termic Hub Universal 0.7.29" --notes-file release-notes.md --latest

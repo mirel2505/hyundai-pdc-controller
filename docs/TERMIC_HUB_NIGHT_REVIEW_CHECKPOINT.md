@@ -91,3 +91,6 @@ Run 49983461815: regenerated JavaScript parses, Python and Node panel suites pas
 
 
 Run 49983742186: mobile and HA Core passed; embedded browser failed at line 272 because assertion expected obsolete 48 h label instead of cumulative reassessment. Updated assertion, preserving expected count and behavior. Full candidate validation pending; user authorized publication only after successful validation. No live changes.
+
+
+Validation run 49984325442 on df3c1a1bc4d630dd1f90b0f049e99503ed94e231 completed successfully. Prepare 0.7.29 release branch with existing mandatory candidate/core publication gates; publication only after both pass on release commit. Real synchronized historical replay remains unverified. User authorized publication. No live installation changes.
