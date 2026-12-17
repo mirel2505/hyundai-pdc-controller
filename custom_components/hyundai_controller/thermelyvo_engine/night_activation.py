@@ -152,7 +152,7 @@ def activate(topology, series, now, journal, since, reviews, advice, *, tz,
                 refs = {r["id"] for r in rooms}
                 missing = "__outdoor__" in current_missing or any(aliases.get(r, r) in refs for r in current_missing)
                 effect = latest_effect(topology, series, now, journal, since, zid, {r: {} for r in physical})
-                row["retained_advice_blocked"] = bool(missing or effect.get("status") in UNSAFE_EFFECTS or not effect.get("status") or effect.get("outcome") in ("worsened", "overshot"))
+                row["retained_advice_blocked"] = bool(row.get("status") in BLOCKED or missing or effect.get("status") in UNSAFE_EFFECTS or not effect.get("status") or effect.get("outcome") in ("worsened", "overshot"))
             elif rooms:
                 key = (since, cycle["window_start"], cycle["window_end"],
                        tuple(tuple(sorted(r.items())) for r in rooms))

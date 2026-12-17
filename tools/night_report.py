@@ -51,7 +51,7 @@ def attach_previous(advice, saved, epoch, now):
         if (cycle.get("status") == "expired" and key is not None and old.get("identity") == key
                 and old.get("report_end", now + 1) <= now):
             row["night_previous"] = deepcopy(old)
-            if row.get("retained_advice_blocked", True):
+            if row.get("retained_advice_blocked", True) or row.get("status") not in ("night_cycle_expired", None):
                 continue
             for rid, r in row.get("rooms", {}).items():
                 prior = old.get("rooms", {}).get(rid, {})
@@ -59,6 +59,8 @@ def attach_previous(advice, saved, epoch, now):
                 if direction in ("increase", "decrease", "hold"):
                     r["night_evidence"] = deepcopy(prior.get("evidence", {}))
                     r["relative_error_c"] = r["night_evidence"].get("night_relative_c")
+                    if r.get("effect_guard") or r.get("persistence_guard"):
+                        continue
                     r["review_candidate"] = {"direction": direction, "basis": "retained_night", "report_end": old["report_end"]}
             if any(r.get("review_candidate") for r in row.get("rooms", {}).values()):
                 row["status"] = "review_conditions"

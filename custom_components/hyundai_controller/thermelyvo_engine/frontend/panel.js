@@ -1986,9 +1986,9 @@ class IrpatEfficiencyPanel extends HTMLElement {
   appendNightReview(parent,a) {
     if(a.status==="adjustment_in_progress")return;
     const c=a.night_cycle||{}, n=a.night_review||{}, settings=a.night_settings||{};
-    const box=this.node("div",undefined,"journal-record");
+    const box=this.node("details",undefined,"journal-record");
     const hour=h=>String(h).padStart(2,"0")+":00";
-    box.append(this.node("strong",this.t("Analiză nocturnă prioritară","Night-first review")+" · "+hour(settings.start??n.start_hour??18)+"–"+hour(settings.end??n.end_hour??8)));
+    box.append(this.node("summary",this.t("Detalii analiză termică","Thermal analysis details")+" · "+hour(settings.start??n.start_hour??18)+"–"+hour(settings.end??n.end_hour??8)));
     if(Number.isFinite(c.elapsed_hours))box.append(this.node("small",this.t("Ciclu cumulativ: ","Cumulative cycle: ")+c.elapsed_hours.toFixed(1)+" / 336 h","muted"));
     const status=c.status==="expired"?this.t("Ciclu încheiat. Monitorizarea continuă; următorul ciclu începe după un reglaj manual confirmat.","Cycle complete. Monitoring continues; a new cycle starts after a confirmed manual adjustment."):
       c.status==="collecting"?this.t("Colectare automată · prima analiză după minimum 48 h.","Automatic collection · first review after at least 48 h."):
@@ -2004,7 +2004,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const fmt=v=>Number.isFinite(v)?v.toFixed(2)+"°C":"—";
     const saved=a.night_previous;
     if(saved){
-      box.append(this.node("p",(saved.final?this.t("Raport final salvat","Saved final report"):this.t("Ultimul raport disponibil · final incomplet","Last available report · incomplete final"))+" · "+new Date(saved.report_end*1000).toLocaleString()+" · "+this.t("Istoric, nu recomandare nouă","Historical, not new advice"),"muted"));
+      box.append(this.node("p",(saved.final?this.t("Raport final salvat","Saved final report"):this.t("Ultimul raport disponibil · final incomplet","Last available report · incomplete final"))+" · "+new Date(saved.report_end*1000).toLocaleString()+" · "+this.t("Ultima analiză salvată","Last saved analysis"),"muted"));
     }
     const rows=saved?Object.entries(saved.rooms||{}).map(([id,r])=>[id,{name:r.name,night_evidence:r.evidence}]):Object.entries(a.rooms||{});
     for(const [id,r] of rows){
