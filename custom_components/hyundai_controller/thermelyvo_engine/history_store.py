@@ -64,7 +64,30 @@ class RoomHistory:
 
     def advice(self, topology, journal, reviews=(), *, now=None, valve_positions=None):
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) and not self.save_failed else None
-        return recommendations(topology, self.data, dt_util.utcnow().timestamp() if now is None else now, journal, since, reviews,valve_positions=valve_positions)
+        from .night_activation import activate, apply_directions
+        stamp = dt_util.utcnow().timestamp() if now is None else now
+        legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions)
+        try:
+            hours = self.entry.options.get("night_review_hours", {})
+            missing = set()
+            if now is None:
+                for rid, room in read_rooms(self.hass, topology).items():
+                    if not room["readings"] or any(r["status"] != "reported" for r in room["readings"]):
+                        missing.add(rid)
+                eid = topology.get("outdoor_entity_id")
+                if not eid or read_binding(self.hass, {"entity_id": eid, "name": "Outdoor"})["status"] != "reported":
+                    missing.add("__outdoor__")
+            return activate(topology, self.data, stamp, journal, since, reviews, legacy,
+                            tz=dt_util.get_time_zone(self.hass.config.time_zone),
+                            valve_positions=valve_positions, start_hour=hours.get("start", 18),
+                            end_hour=hours.get("end", 8), current_missing=missing)
+        except Exception:
+            _LOGGER.exception("Night advice failed; no fallback to daytime directions")
+            for row in legacy.values():
+                row["night_cycle"] = {"status": "insufficient_data"}
+                row["night_review"] = {"status": "analysis_error"}
+                apply_directions(row, {}, {}, {})
+            return legacy
 
     def outdoor_overview(self, topology):
         entity_id = topology.get("outdoor_entity_id")

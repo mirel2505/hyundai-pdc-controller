@@ -1902,7 +1902,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
       this.qualityAndAdaptiveDetails(zone,a,new Map((entry.topology.rooms||[]).map(r=>[r.id,r.name])));
       if(a.status==="review_conditions"){
         const key=this.adviceReviewKey(entry,id,a);
-        if(this.reviewedWindows.has(key))zone.append(this.node("p",this.t("Analiză confirmată. Indicațiile apar lângă circuitele de mai jos.","Analysis confirmed. Directions appear beside the loops below.")));
+        if(a.advice_basis==="night_relative")zone.append(this.node("p",this.t("Indicații actualizate automat; verifică fizic înainte de reglaj.","Directions update automatically; verify locally before adjusting.")));
+        else if(this.reviewedWindows.has(key))zone.append(this.node("p",this.t("Analiză confirmată. Indicațiile apar lângă circuitele de mai jos.","Analysis confirmed. Directions appear beside the loops below.")));
         else this.appendAdviceConfirmation(zone,key,a);
         for(const [rid,q] of Object.entries(a.sensor_quality||{})){
           if(q.directional_status!=="warning")continue;
@@ -1923,7 +1924,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
           start.onclick=()=>this.adjustmentSessionAction(entry,m,"start",start);
           const keep=this.node("button",this.t("Continuă monitorizarea","Continue monitoring"));keep.type="button";
           keep.onclick=()=>this.adjustmentSessionAction(entry,m,"continue",keep);
-          controls.append(start,keep);zone.append(controls);
+          controls.append(start);if(a.advice_basis!=="night_relative")controls.append(keep);zone.append(controls);
         }
       }
       box.append(zone);
@@ -1937,7 +1938,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     if(this.displayMode!=="heating"||a?.status!=="review_conditions"||
        !r?.circuits?.some(c=>c.id===circuit.id&&c.manifold_id===manifold.id))return null;
     const key=this.adviceReviewKey(entry,manifold.zone_id,a);
-    if(!this.reviewedWindows.has(key))return {status:"review"};
+    if(a.advice_basis!=="night_relative"&&!this.reviewedWindows.has(key))return {status:"review"};
     const shared=!!r.shared_room_ids?.length;
     const candidate=r.direction==="observe"&&!r.effect_guard?r.review_candidate:null;
     const c=r.circuits.find(c=>c.id===circuit.id);
@@ -1973,7 +1974,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     if(advice.status==="fully_open")detail.append(this.node("small",this.t("Nu mai deschide. Verifică redistribuirea debitului prin celelalte circuite.","Do not open further. Review redistribution through the other loops.")));
     if(advice.shared)detail.append(this.node("small",this.t("Senzor comun · direcție comună","Shared sensor · shared direction")));
     else if(multi)detail.append(this.node("small",this.t("Direcția camerei · o buclă pe rând","Room direction · one loop at a time")));
-    if(advice.candidate)detail.append(this.node("small",advice.candidate.prior_effect_unresolved?this.t("Reevaluare 48 h · efect anterior neizolat","48 h reassessment · previous effect not isolated"):advice.candidate.basis==="comfort"?this.t("Candidat: abatere de la țintă","Candidate: target deviation"):this.t("Candidat: abatere relativă","Candidate: relative deviation")));
+    if(advice.candidate)detail.append(this.node("small",advice.candidate.prior_effect_unresolved?this.t("Reevaluare cumulativă · efect anterior neizolat","Cumulative reassessment · previous effect not isolated"):advice.candidate.basis==="comfort"?this.t("Candidat: abatere de la țintă","Candidate: target deviation"):this.t("Candidat: abatere relativă","Candidate: relative deviation")));
     if(["increase","decrease"].includes(advice.status))detail.append(this.node("small",this.t("Verifică debitul · fără pas numeric","Check flow · no numerical step")));
     if(Number.isFinite(advice.row?.mean_error_c))detail.append(this.node("small",this.t("Față de țintă: ","From target: ")+(advice.row.mean_error_c>0?"+":"")+advice.row.mean_error_c.toFixed(2)+"°C"));
     if(advice.row?.sensor_quality_status==="warning")detail.append(this.node("small",advice.qualityConfirmed?this.t("Citire confirmată de tine · avertisment păstrat","Reading acknowledged by you · warning retained"):this.t("Valoare constantă · confirmă local citirea înainte de reglaj","Flat value · verify locally before adjusting"),"muted"));
@@ -1982,7 +1983,30 @@ class IrpatEfficiencyPanel extends HTMLElement {
     loop.append(mark);
   }
 
+  appendNightReview(parent,a) {
+    if(a.status==="adjustment_in_progress")return;
+    const c=a.night_cycle||{}, n=a.night_review||{};
+    const box=this.node("div",undefined,"journal-record");
+    const hour=h=>String(h).padStart(2,"0")+":00";
+    box.append(this.node("strong",this.t("Analiză nocturnă prioritară","Night-first review")+" · "+hour(n.start_hour??18)+"–"+hour(n.end_hour??8)));
+    if(Number.isFinite(c.elapsed_hours))box.append(this.node("small",this.t("Ciclu cumulativ: ","Cumulative cycle: ")+c.elapsed_hours.toFixed(1)+" / 336 h","muted"));
+    const status=c.status==="expired"?this.t("Ciclu încheiat. Monitorizarea continuă; următorul ciclu începe după un reglaj manual confirmat.","Cycle complete. Monitoring continues; a new cycle starts after a confirmed manual adjustment."):
+      c.status==="collecting"?this.t("Colectare automată · prima analiză după minimum 48 h.","Automatic collection · first review after at least 48 h."):
+      c.status==="unconfirmed_intervention"?this.t("Reglaj neconfirmat: verifică jurnalul.","Unconfirmed adjustment: review the journal."):
+      n.status==="observed"?this.t("Recomandări actualizate automat din date nocturne comparabile.","Advice updated automatically from comparable nights."):
+      this.t("Date insuficiente · fără recomandare bazată pe zi.","Insufficient data · no daytime fallback.");
+    box.append(this.node("p",status,"muted"));
+    const fmt=v=>Number.isFinite(v)?v.toFixed(2)+"°C":"—";
+    for(const [id,r] of Object.entries(a.rooms||{})){
+      const e=r.night_evidence;
+      if(!e||!Number.isFinite(e.valid_nights))continue;
+      box.append(this.node("small",(r.name||id)+" · "+this.t("Zi ","Day ")+fmt(e.day_mean_c)+" · "+this.t("Noapte ","Night ")+fmt(e.night_mean_c)+" · Δ "+fmt(e.day_minus_night_c)+" · "+this.t("Nopți comparabile/valide: ","Comparable/valid nights: ")+e.comparable_nights+"/"+e.valid_nights,"muted"));
+    }
+    parent.append(box);
+  }
+
   appendBalanceReference(parent,a) {
+    if(a.advice_basis==="night_relative"){this.appendNightReview(parent,a);return;}
     const r=a.balance_reference;
     if(!r||a.status==="adjustment_in_progress")return;
     const box=this.node("div",undefined,"journal-record");
@@ -2064,7 +2088,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       zone.append(this.node("strong",stage,"advice-stage"));
       if(a.balance_hours===24)zone.append(this.node("small",this.t("Echilibru relativ al referințelor de temperatură pe 24 h; nu certifică echilibrul individual al camerelor cu senzor comun.","Relative balance of temperature references over 24 h; does not certify individual balance of rooms with a shared sensor."),"muted"));
       if(a.status!=="review_conditions"){
-        zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Citiri suspecte: verifică senzorii înainte de reglaje.","Suspect readings: review sensors before adjustments."):labels[a.status]||a.status));
+        zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Citiri suspecte: verifică senzorii înainte de reglaje.","Suspect readings: review sensors before adjustments."):labels[a.status]||(a.status==="night_cycle_expired"?this.t("Ciclu de 14 zile încheiat","14-day cycle complete"):a.status)));
         this.qualityAndAdaptiveDetails(zone,a,names);
         if(a.status==="weather_not_comparable" && a.weather_diagnostics){
           const w=a.weather_diagnostics, fmt=v=>Number.isFinite(v)?v.toFixed(2)+" °C":"—";
@@ -2098,7 +2122,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       if(a.curve_gate==="adjustment_review_required")zone.append(this.node("p",this.t("Meteoreglare blocată până la evaluarea reglajului anterior.","Weather curve blocked until the prior adjustment is evaluated."),"muted"));
       if(a.curve_gate==="balance_required")zone.append(this.node("p",this.t("Meteoreglare blocată: echilibrează mai întâi toate încăperile alimentate de sursă.","Weather curve blocked: balance all rooms served by the source first."),"muted"));
       else if(a.curve_gate==="settling"||a.curve_gate==="balance_data_required")zone.append(this.node("p",this.t("Meteoreglare în așteptare: stabilizare sau date complete pentru toate zonele sursei.","Weather curve pending: settling or complete data for all source zones."),"muted"));
-      if(!this.reviewedWindows.has(key)){
+      if(a.advice_basis!=="night_relative"&&!this.reviewedWindows.has(key)){
         this.appendAdviceConfirmation(zone,key,a);
       }else{
         if(a.common_direction)zone.append(this.node("p",a.common_supply_direction==="raise"?this.t("Echilibru relativ de 24 h; verifică o creștere a temperaturii de tur sau a curbei meteo.","24 h relative balance; review raising supply temperature or weather curve."):a.common_supply_direction==="lower"?this.t("Echilibru relativ de 24 h; verifică o reducere a temperaturii de tur sau a curbei meteo.","24 h relative balance; review lowering supply temperature or weather curve."):this.t("Analizează temperatura de tur.","Review supply temperature."),"muted"));
@@ -2116,7 +2140,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
           text.append(this.node("small",locations.join(" · "),"muted"));
           if(r.supporting_blocks_per_day)text.append(this.node("small",this.t("Intervale de 6 h care susțin direcția: ","Six-hour blocks supporting direction: ")+r.supporting_blocks_per_day.map(n=>n+"/4").join(" · "),"muted"));
           if(r.persistence_guard)text.append(this.node("small",this.t("Abatere variabilă pe parcursul zilei. Nu propunem reglaj pe baza mediei zilnice.","Error varies during the day. No adjustment based on daily mean alone."),"muted"));
-          if(r.review_candidate?.prior_effect_unresolved)text.append(this.node("small",this.t("Direcție din noua fereastră de 48 h; efectul reglajului precedent nu este validat individual.","Direction from the new 48 h window; previous adjustment effect is not individually validated."),"muted"));
+          if(r.review_candidate?.prior_effect_unresolved)text.append(this.node("small",this.t("Direcție din analiza cumulativă; efectul reglajului precedent nu este validat individual.","Direction from cumulative review; previous adjustment effect is not individually validated."),"muted"));
           if(r.effect_guard)text.append(this.node("small",this.t("Nu repeta și nu inversa reglajul înainte de verificarea efectului anterior.","Do not repeat or reverse the adjustment before reviewing its previous effect."),"muted"));
           if(r.learning){
             const m=r.learning;
