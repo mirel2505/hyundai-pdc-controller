@@ -17,7 +17,7 @@ class NightReviewRuntimeTest(unittest.TestCase):
             package = Path(directory) / "fixture_review"
             package.mkdir()
             (package / "__init__.py").touch()
-            for name in ("night_cycle.py", "night_balance.py", "night_review_runtime.py"):
+            for name in ("night_cycle.py", "night_balance.py", "night_review_runtime.py", "night_operation.py"):
                 shutil.copy2(source / name, package / name)
             (package / "curve_gate.py").write_text(
                 'def coupled_zones(topology, zid): return {zid}\n'

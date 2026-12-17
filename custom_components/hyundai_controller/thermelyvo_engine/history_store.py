@@ -173,6 +173,8 @@ class RoomHistory:
                 modes=read_modes(self.hass,topology,stamp)
                 telemetry=read_telemetry(self.hass,topology)
                 values.update(source_samples(topology,modes,telemetry,stamp))
+                from .night_operation import mode_samples, read_native
+                values.update(mode_samples(topology,modes,telemetry,read_native(self.hass,topology),stamp))
                 if len(topology["sources"])>1:
                     values.update({mode_key(s["id"]): -1 for s in topology["sources"]})
                     values.update(isolation_samples(topology,modes,telemetry,stamp))

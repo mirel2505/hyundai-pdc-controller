@@ -278,6 +278,8 @@ def build(upstream):
     apply_night_activation(TARGET)
     from night_report_patch import apply as apply_night_report
     apply_night_report(TARGET)
+    from night_conditions_patch import apply as apply_night_conditions
+    apply_night_conditions(TARGET)
 
     # Keep the upstream manifest for the embedded version displayed by panel.py;
     # HA does not register nested directories as independent integrations.

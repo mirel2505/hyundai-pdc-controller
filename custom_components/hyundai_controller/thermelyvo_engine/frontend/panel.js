@@ -1996,6 +1996,11 @@ class IrpatEfficiencyPanel extends HTMLElement {
       n.status==="observed"?this.t("Recomandări actualizate automat din date nocturne comparabile.","Advice updated automatically from comparable nights."):
       this.t("Date insuficiente · fără recomandare bazată pe zi.","Insufficient data · no daytime fallback.");
     box.append(this.node("p",status,"muted"));
+    const nights=n.nights||[];
+    if(nights.length){
+      const counts=[["temperature_coverage",this.t("Nopți cu temperaturi lipsă","Nights with missing temperatures")],["operating_evidence_missing",this.t("Nopți cu regim neconfirmat","Nights with unconfirmed operation")],["conflicting_operation",this.t("Nopți cu alt regim/sursă","Nights with other operation/source")]];
+      for(const [code,label] of counts){const count=nights.filter(x=>x.reason===code).length;if(count)box.append(this.node("small",label+": "+count,"muted"));}
+    }
     const fmt=v=>Number.isFinite(v)?v.toFixed(2)+"°C":"—";
     const saved=a.night_previous;
     if(saved){

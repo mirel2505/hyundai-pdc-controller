@@ -676,8 +676,7 @@ def ws_flow_trial(hass, connection, msg):
             raise ValueError("configuration_changed")
         now = dt_util.utcnow().timestamp()
         result = trial_candidate(
-            topology, recommendations(topology, history.data, now, journal.entries,
-                                      history.configuration_since, journal.reviews,valve_positions=journal.valve_positions),
+            topology, history.advice(topology, journal.entries, journal.reviews, valve_positions=journal.valve_positions),
             journal.reviews, history.configuration_since, journal.entries,
             read_telemetry(hass, topology), now, msg["zone_id"], msg["room_id"],
             series=history.data, modes=read_modes(hass, topology, now),
