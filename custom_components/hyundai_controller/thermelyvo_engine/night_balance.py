@@ -70,7 +70,7 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
             conflict = primary == -2 or any(v in (1, -2) for v in others)
             mode = primary if primary in (0, 1) and all(v == 0 for v in others) else None
             grouped.setdefault(date, []).append((sample, mode, conflict, local.hour))
-    used, comfort = [], []
+    used, comfort, thermal = [], [], []
     for date, samples in sorted(grouped.items()):
         begin = datetime(date.year, date.month, date.day, start_hour, tzinfo=tz)
         finish_date = date + timedelta(days=int(start_hour > end_hour))
@@ -93,6 +93,9 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
             continue
         if row["coverage"] < min_coverage or not observed:
             row["reason"] = "operating_evidence_missing"
+            outside = mean(s[2] for s in temperatures)
+            if outside < min(targets.values()) - 3 and not (observed and all(m == 0 for _, m, _ in observed)):
+                thermal.append((outside, temperatures))
             continue
         outside = mean(s[2] for s, _, _ in observed)
         duty = mean(m for _, m, _ in observed)
@@ -110,17 +113,23 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
                if i != j and abs(a["outdoor_c"] - b["outdoor_c"]) <= weather_delta
                and abs(a["heating_fraction"] - b["heating_fraction"]) <= duty_delta
                and comparable_schedule(sa, sb, duty_delta)}
+    thermal_matched = {i for i, (a, _) in enumerate(thermal) for j, (b, _) in enumerate(thermal)
+                       if i != j and abs(a - b) <= weather_delta}
     latest = read(int(end) - SLOT)
     result["reason"] = ("latest_common_sample_missing" if latest is None else
                         "insufficient_comparable_nights" if len(matched) < 2 else None)
     for rid in ids:
         evidence = [used[i][1] for i in sorted(matched)]
+        basis = "confirmed_operation"
+        if len(evidence) < 2 and len(thermal_matched) >= 2:
+            evidence = [thermal[i][1] for i in sorted(thermal_matched)]
+            basis = "thermal_only"
         residuals = [mean(s[1][rid] for s in night) for night in evidence]
         night_mean = mean(mean(s[0][rid] for s in night) for night in comfort) if comfort else None
         day_mean = mean(s[0][rid] for s in day) if day else None
         day_relative = mean(s[1][rid] for s in day) if day else None
         row = {"status": "insufficient_data", "direction": "observe", "valid_nights": len(used),
-               "comparable_nights": len(evidence), "comfort_nights": len(comfort),
+               "comparable_nights": len(evidence), "evidence_basis": basis, "comfort_nights": len(comfort),
                "night_mean_c": night_mean, "day_mean_c": day_mean,
                "day_minus_night_c": day_mean - night_mean if day_mean is not None and night_mean is not None else None,
                "day_relative_c": day_relative, "night_relative_c": mean(residuals) if residuals else None}
@@ -138,4 +147,5 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
         result["rooms"][rid] = row
     if any(r["status"] == "observed" for r in result["rooms"].values()):
         result["status"] = "observed"
+        result["reason"] = None
     return result

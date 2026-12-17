@@ -38,7 +38,7 @@ class ConditionsTest(unittest.TestCase):
         series, start, end = fixture()
         series[PREFIX + "hp"] = {}
         row = review(series, start, end)["rooms"]["living"]
-        self.assertEqual((row["status"], row["direction"], row["valid_nights"], row["comfort_nights"]), ("insufficient_data", "observe", 0, 3))
+        self.assertEqual((row["status"], row["direction"], row["valid_nights"], row["comfort_nights"]), ("observed", "increase", 0, 3))
         self.assertEqual(row["night_mean_c"], 20)
 
     def test_other_operation_disqualifies_night(self):

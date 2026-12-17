@@ -49,7 +49,7 @@ class ActivationTest(unittest.TestCase):
         r = row()
         x = self.apply(r, {"living": {"directional_status": "warning"}})
         self.assertEqual(x["direction"], "observe")
-        self.assertNotIn("review_candidate", x)
+        self.assertEqual(x["review_candidate"]["direction"], "increase")
 
     def test_unresolved_effect_candidate_vs_unsafe_intervention(self):
         r = row()

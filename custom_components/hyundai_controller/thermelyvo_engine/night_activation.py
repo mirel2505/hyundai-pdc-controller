@@ -80,7 +80,7 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
             r["hydraulic_status"] = "shared_reference_direction"
         if q:
             r["sensor_quality_status"] = q["directional_status"]
-        if evidence.get("status") != "observed" or q or not effect:
+        if evidence.get("status") != "observed" or q.get("directional_status") == "excluded" or not effect:
             continue
         direction = evidence.get("direction")
         effect_status = effect.get("status")
@@ -97,7 +97,7 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
                          effect.get("saved_review", {}).get("decision") in ("consider_revert", "uncertain")):
             r["effect_guard"] = True
             continue
-        if effect_status == "no_adjustment":
+        if effect_status == "no_adjustment" and evidence.get("evidence_basis") != "thermal_only" and not q:
             r["direction"] = direction
         else:
             r["review_candidate"] = {"direction": direction, "basis": "night_relative",

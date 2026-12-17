@@ -98,3 +98,6 @@ Validation run 49984325442 on df3c1a1bc4d630dd1f90b0f049e99503ed94e231 completed
 Release run 49991283837: Core passed; mobile failed importing versioned module. Mobile source already derives version from manifest, so exact cause of its reported import failure is not established; other two browser fixtures definitely hardcode 0.7.28 and are corrected to use manifest. Publication remains gated. No live changes.
 
 Release run 49991645526 failed on mobile import. Confirmed root cause: panel.js imports catalog-0.7.28.js while manifest and HA asset routes use 0.7.29. Updated versioned imports/assets in panel. Publication gated; no live changes.
+
+
+0.7.30 correction lot 1: baseline published 0.7.29 / 88a17cb. No AGENTS.md at prior baseline. Allow comparable cold nights with complete thermal data and unconfirmed operation as manual-review candidates, not verified source operation; known conflicting operation remains excluded. Flat sensor warning permits manual candidate, excluded sensor remains blocked. Tests adjusted; execution pending. Remaining: 48h continuity and retained advice after cap, UI, full validation. No live changes.

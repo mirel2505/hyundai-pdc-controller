@@ -56,7 +56,7 @@ class NightBalanceTest(unittest.TestCase):
         series, start, end = fixture()
         for k in series["__review_mode__:hp"]:
             series["__review_mode__:hp"][k] = -1
-        self.assertEqual(self.review(series, start, end)["status"], "insufficient_data")
+        self.assertEqual(self.review(series, start, end)["rooms"]["living"]["evidence_basis"], "thermal_only")
 
     def test_dst_nights_count_actual_slots(self):
         for month, day in ((3, 27), (10, 23)):
