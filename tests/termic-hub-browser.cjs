@@ -269,7 +269,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),3);
     await gate.getByText(/gol maxim: 25 min/).waitFor();
     assert.equal(await advice.filter({hasText:"Redu debitul"}).count(),2);
-    assert.equal(await advice.filter({hasText:"Reevaluare 48 h · efect anterior neizolat"}).count(),2);
+    assert.equal(await advice.filter({hasText:"Reevaluare cumulativă · efect anterior neizolat"}).count(),2);
     assert.equal(await child.getByText("Calculează un reglaj de probă",{exact:false}).count(),0);
     await child.getByRole("button",{name:"Expert",exact:true}).click();
     assert.equal(await advice.filter({hasText:"Crește debitul"}).count(),3);

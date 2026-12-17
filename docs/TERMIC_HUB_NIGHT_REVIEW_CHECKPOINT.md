@@ -88,3 +88,6 @@ Run 49983211675 on 76d9fdd45fcdba3e0898c22400a6548f12eaee5d: upstream 575 Python
 
 
 Run 49983461815: regenerated JavaScript parses, Python and Node panel suites passed; mobile browser test failed on its old synthetic frequency sensor lacking units/timestamps (actual unavailable versus expected Hz). Corrected fixture to include genuine HA-style metadata, and added mobile outage/recovery and embedded night-settings editor regressions. Production guards remain intact. Rerun on this new commit only; publication remains disabled.
+
+
+Run 49983742186: mobile and HA Core passed; embedded browser failed at line 272 because assertion expected obsolete 48 h label instead of cumulative reassessment. Updated assertion, preserving expected count and behavior. Full candidate validation pending; user authorized publication only after successful validation. No live changes.
