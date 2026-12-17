@@ -47,7 +47,106 @@ def _window(series, ids, start):
             "coverage": len(all_keys) / (DAY // SLOT)}
 
 
-def latest_effect(topology, series, now, journal, since, zone_id, rooms):
+def _blocking_quality(series, targets, start, end, overrides):
+    """Quality flags that really block: flat 24 h values are normal and a
+    user-confirmed sensor is trusted; only other flags block."""
+    flags = quality_flags(series, targets, start, end)
+    blocking = {}
+    for rid, q in flags.items():
+        override = (overrides or {}).get(rid)
+        if isinstance(override, dict):
+            override = override.get("decision") or override.get("status")
+        if override == "confirmed_ok":
+            continue
+        if set(q.get("flags", [])) == {"flat_with_changing_peers"}:
+            continue
+        blocking[rid] = q
+    return blocking
+
+
+def _journal_fields(info, adjusted_ids, before_id=None):
+    """Before/after journal data for the measured 48-72 h effect (B15)."""
+    return {"before_snapshot_id": before_id or info.get("before_snapshot_id"),
+            "after_snapshot_id": info.get("snapshot_id"),
+            "adjusted_circuit_ids": list(adjusted_ids or []),
+            "settle_hours": SETTLE // 3600,
+            "measurement_window_hours": 24,
+            "evaluation_due_at": info.get("after_end"),
+            "before_window": [info.get("before_start"), info.get("before_end")],
+            "after_window": [info.get("after_start"), info.get("after_end")]}
+
+
+def _multiple_effect(topology, series, now, journal, since, zone_id, rooms,
+                     after, at, context, adjusted, overrides):
+    """Journal before/after for a multi-circuit adjustment (the usual case
+    when warm circuits are closed for a saturated one). Status stays
+    "multiple_or_unknown_circuits" for existing consumers; the measured
+    per-circuit effect after 48 h settle + 24 h measurement is attached."""
+    def result(status, **extra):
+        return {"status": status, "review_required": True, "advisory_only": True, **extra}
+    refs = [row for row in journal
+            if row.get("id") == after.get("previous_id") and row.get("id")]
+    if len(refs) != 1 or not adjusted:
+        return result("multiple_or_unknown_circuits", **context,
+                      journal=_journal_fields(context, adjusted))
+    before = refs[0]
+    bt = _stamp(before)
+    if bt is None:
+        return result("multiple_or_unknown_circuits", **context,
+                      journal=_journal_fields(context, adjusted, before.get("id")))
+    pre_end = int(bt) // SLOT * SLOT
+    post_start = (int(at) // SLOT + 1) * SLOT + SETTLE
+    info = {**context, "before_start": pre_end - DAY, "before_end": pre_end,
+            "after_start": post_start, "after_end": post_start + DAY,
+            "adjusted_circuit_ids": list(adjusted)}
+    info["journal"] = _journal_fields(info, adjusted, before.get("id"))
+    if now < post_start + DAY or pre_end - DAY < since:
+        return result("multiple_or_unknown_circuits", **info,
+                      effect_state="awaiting_measurement"
+                      if now < post_start + DAY else "insufficient_history")
+    circuits = {c["id"]: c for c in topology["circuits"]
+                if c["manifold_id"] == after["manifold_id"]}
+    targets = {r["id"]: r.get("heating_target_c") for r in topology["rooms"]}
+    room_ids = {c.get("room_id") for c in circuits.values()}
+    targets = {i: targets[i] for i in room_ids if i in targets and valid(targets[i])}
+    if len(targets) < 2:
+        return result("multiple_or_unknown_circuits", **info,
+                      effect_state="insufficient_history")
+    if (_blocking_quality(series, targets, pre_end - DAY, pre_end, overrides)
+            or _blocking_quality(series, targets, post_start, post_start + DAY, overrides)):
+        return result("multiple_or_unknown_circuits", **info,
+                      effect_state="sensor_quality_review")
+    pre = _window(series, targets, pre_end - DAY)
+    post = _window(series, targets, post_start)
+    if not pre or not post:
+        return result("multiple_or_unknown_circuits", **info,
+                      effect_state="insufficient_history")
+    measured = {}
+    for cid in adjusted:
+        rid = circuits.get(cid, {}).get("room_id")
+        if rid not in targets:
+            continue
+        def residual(window, rid=rid):
+            others = [window["rooms"][i] - targets[i] for i in targets if i != rid]
+            return (window["rooms"][rid] - targets[rid]
+                    - (mean(others) if others else 0))
+        r0, r1 = residual(pre), residual(post)
+        measured[cid] = {"room_id": rid, "before_relative_error_c": r0,
+                         "after_relative_error_c": r1,
+                         "measured_effect_c": r1 - r0,
+                         "flow_before_lmin": before.get("flows_lmin", {}).get(cid),
+                         "flow_after_lmin": after.get("flows_lmin", {}).get(cid)}
+    journal = {**info["journal"], "measured_effects": measured,
+               "measured_at": post_start + DAY,
+               "outdoor_before_c": pre["outdoor_c"],
+               "outdoor_after_c": post["outdoor_c"]}
+    return result("multiple_or_unknown_circuits", **{**info, "journal": journal},
+                  effect_state="measured", measured_effects=measured,
+                  measured_at=post_start + DAY)
+
+
+def latest_effect(topology, series, now, journal, since, zone_id, rooms,
+                  room_quality_overrides=None):
     """Compare an isolated one-circuit change, with strictly bounded evidence."""
     def result(status, **extra):
         return {"status": status, "review_required": True, "advisory_only": True, **extra}
@@ -89,7 +188,9 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
         return result("other_zone_adjustment", **context)
     adjusted = after.get("adjusted_circuit_ids", [])
     if len(adjusted) != 1:
-        return result("multiple_or_unknown_circuits", **context)
+        return _multiple_effect(topology, series, now, journal, since, zone_id,
+                                rooms, after, at, context, adjusted,
+                                room_quality_overrides)
     cid = adjusted[0]
     circuits = [c for c in topology["circuits"] if c["manifold_id"] == after["manifold_id"]]
     circuit = next((c for c in circuits if c["id"] == cid), None)
@@ -117,6 +218,7 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
     info = {**context, "snapshot_id": after["id"],
             "before_start": pre_start, "before_end": pre_end,
             "after_start": post_start, "after_end": post_end}
+    info["journal"] = _journal_fields(info, adjusted, before.get("id"))
     if pre_start < since:
         return result("configuration_or_history_changed", **info)
     if any(pre_start <= stamp <= post_end and row is not before and row is not after
@@ -158,7 +260,17 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
     targets={i:v for i,v in targets.items() if i not in aliases}
     if len(targets)<2 or reference_id not in targets:
         return result("configuration_changed", **info)
-    if quality_flags(series, targets, pre_start, pre_end) or quality_flags(series, targets, post_start, post_end):
+    def _decision(value):
+        if isinstance(value, dict):
+            return value.get("decision") or value.get("status")
+        return value
+    excluded = {rid for rid, v in (room_quality_overrides or {}).items()
+                if _decision(v) == "excluded"}
+    if excluded - {reference_id} and len(targets) - len(excluded - {reference_id}) >= 2:
+        targets = {i: v for i, v in targets.items()
+                   if i not in excluded or i == reference_id}
+    if (_blocking_quality(series, targets, pre_start, pre_end, room_quality_overrides)
+            or _blocking_quality(series, targets, post_start, post_end, room_quality_overrides)):
         return result("sensor_quality_review", **info)
     pre = _window(series, targets, pre_start)
     post = _window(series, targets, post_start)
@@ -194,8 +306,16 @@ def latest_effect(topology, series, now, journal, since, zone_id, rooms):
         outcome = "overshot"
     else:
         outcome = "inconclusive"
-    return result("observed_effect", **info, outcome=outcome,
+    journal = {**info["journal"],
+               "flow_before_lmin": flow.get("before_lmin"),
+               "flow_after_lmin": flow.get("after_lmin"),
+               "flow_difference_lmin": delta,
+               "measured_effect_c": response,
+               "before_relative_error_c": r0, "after_relative_error_c": r1,
+               "outcome": outcome, "measured_at": post_end}
+    return result("observed_effect", **{**info, "journal": journal}, outcome=outcome,
                   before_error_c=e0, after_error_c=e1, relative_response_c=response,
+                  measured_effect_c=response, measured_at=post_end,
                   before_relative_error_c=r0, after_relative_error_c=r1,
                   evaluation_basis="shared_reference_response" if reference_id in groups else "relative_to_other_rooms")
 

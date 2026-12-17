@@ -20,7 +20,7 @@ from .topology import temperature_conflicts
 from .shared_thermal_groups import project, shared_members, unresolved_conflicts
 from .weather_history import valid
 from .sensor_quality import quality_flags
-from .directional_quality import directional_quality, append_excluded_rooms
+from .directional_quality import directional_quality, append_excluded_rooms, blocking_rooms
 from .hybrid_evidence import window_source
 from .primary_relative_review import review as review_primary, gap_summary
 from .directional_candidates import review_candidates
@@ -68,9 +68,11 @@ def pending_supply_review(topology, series, now, journal, since, zone_id, group_
     return effect["status"]=="review_evidence_changed" or (effect["status"]=="observed_effect" and not effect.get("saved_review"))
 
 
-def recommendations(topology, series, now, journal, since, reviews=(), *, valve_positions=None):
+def recommendations(topology, series, now, journal, since, reviews=(), *, valve_positions=None,
+                    room_quality_overrides=None):
     _,observations,groups=project(topology,series)
-    result=_recommendations(topology,observations,now,journal,since,reviews)
+    result=_recommendations(topology,observations,now,journal,since,reviews,
+                            room_quality_overrides=room_quality_overrides)
     mids={m["id"]:m["zone_id"] for m in topology["manifolds"]}
     for zid,row in result.items():
         zones=coupled_zones(topology,zid)
@@ -94,10 +96,14 @@ def recommendations(topology, series, now, journal, since, reviews=(), *, valve_
     from .balance_reference import attach_balance_reference
     attach_balance_reference(topology,observations,now,journal,since,result,groups)
     apply_valve_limits(topology,result,valve_positions or {})
+    from .night_activation import build_actionability
+    for row in result.values():
+        row["actionability"]=build_actionability(row,row.get("night_review",{}),
+                                                 row.get("night_cycle",{}))
     return result
 
 
-def _recommendations(topology, series, now, journal, since, reviews=()):
+def _recommendations(topology, series, now, journal, since, reviews=(), *, room_quality_overrides=None):
     """Return reasons to wait or a directional hypothesis for each heating zone."""
     _,_,groups=project(topology)
     end = int(now) // SLOT * SLOT
@@ -113,6 +119,7 @@ def _recommendations(topology, series, now, journal, since, reviews=()):
         row = result[zid] = {"status": "collecting", "name": zone["name"], "rooms": {},
                              "coverage": 0, "hours": 48, "outdoor_means_c": [],
                              "advisory_only": True, "review_required": True,
+                             "continuous_monitoring": True, "expires": False,
                              "window_start": start, "window_end": end}
         # A physical change on a shared source may alter all connected loops.
         group = coupled_zones(topology, zid)
@@ -133,6 +140,7 @@ def _recommendations(topology, series, now, journal, since, reviews=()):
                 boundary=ceil(max(last,since)/SLOT)*SLOT
                 ready=boundary+2*DAY
                 row["collection_started_at"]=boundary
+                row["collecting_since"]=boundary
                 row["earliest_review_at"]=ready
                 row["elapsed_hours"]=max(0,(now-boundary)/3600)
                 row["remaining_hours"]=max(0,(ready-now)/3600)
@@ -175,15 +183,18 @@ def _recommendations(topology, series, now, journal, since, reviews=()):
         quality={}
         if valid(since):
             boundary=max(start,int(ceil(max(since,row.get("last_adjustment_at",since))/SLOT))*SLOT)
-            quality=directional_quality(series,group_rooms,boundary,end,complete_window=boundary==start)
+            quality=directional_quality(series,group_rooms,boundary,end,complete_window=boundary==start,
+                                        user_overrides=room_quality_overrides)
             if quality:
                 row["sensor_quality"]=quality
-                row["quality_limited"]=True
-                # A flat reference is a warning, not a proven fault. A genuinely
-                # poor reference is excluded only from directional comparisons.
-                excluded={rid for rid,q in quality.items() if q["directional_status"]=="excluded"}
-                gate_status="balance_data_required"
-                row["curve_gate"]=gate_status
+                # A constant 24 h value is normal: informative only, never
+                # blocks the calculation or the whole-house adjustment.
+                # Genuinely suspect rooms are excluded only themselves.
+                excluded=blocking_rooms(quality)
+                row["quality_limited"]=bool(excluded)
+                if excluded:
+                    gate_status="balance_data_required"
+                    row["curve_gate"]=gate_status
                 if len(group_rooms)-len(excluded)<2:
                     row["status"]="sensor_quality_review"
                     continue
@@ -205,7 +216,7 @@ def _recommendations(topology, series, now, journal, since, reviews=()):
                     "mean_error_c":error,"relative_error_c":error-day["common_error_c"],
                     "circuits":[dict(id=c["id"],position=c["position"],manifold_id=c["manifold_id"])
                                 for c in circuits if c["room_id"]==rid]}
-            effect=enrich_effect(latest_effect(topology,series,now,journal,since,zid,row["rooms"]),reviews,since)
+            effect=enrich_effect(latest_effect(topology,series,now,journal,since,zid,row["rooms"],room_quality_overrides=room_quality_overrides),reviews,since)
             if effect["status"]=="observed_effect" and "saved_review" not in effect:
                 effect={**effect,"review_token":effect_token(effect)}
             apply_effect_guard(row,effect)
@@ -325,7 +336,7 @@ def _recommendations(topology, series, now, journal, since, reviews=()):
             elif direction == "hold" and any(abs(b["residuals"][rid]) > TOLERANCE + 1e-9 or not error_within(b["errors"][rid],comfort_bounds(next(r for r in rooms if r["id"]==rid))) for b in (evidence or [])):
                 room["direction"] = "observe"
                 room["persistence_guard"] = True
-        effect = latest_effect(topology, series, now, journal, since, zid, row["rooms"])
+        effect = latest_effect(topology, series, now, journal, since, zid, row["rooms"], room_quality_overrides=room_quality_overrides)
         effect = enrich_effect(effect, reviews, since)
         if effect["status"] == "observed_effect" and "saved_review" not in effect:
             effect = {**effect, "review_token": effect_token(effect)}
@@ -373,16 +384,35 @@ def _recommendations(topology, series, now, journal, since, reviews=()):
                                            room["direction"], row["outdoor_means_c"][-1], relative_only=True)
                 if summary:
                     room["learning"] = summary
+        for room in row["rooms"].values():
+            relative=room.get("relative_error_c")
+            if room["direction"] in ("increase","decrease") and valid(relative):
+                margin=max(0.0,abs(relative)-TOLERANCE)
+                room["confidence"]=round(min(0.85,0.55+0.6*margin),3)
+            elif room["direction"]=="hold":
+                room["confidence"]=0.6
+            else:
+                room.setdefault("confidence",None)
+            room["confidence_level"]=("high" if (room.get("confidence") or 0)>=0.75 else
+                                      "medium" if (room.get("confidence") or 0)>=0.5 else
+                                      "low" if room.get("confidence") is not None else None)
+            room.setdefault("comparable_nights",None)
         gate_status, sign, _, _ = gate(topology, series, journal, zid, now, since)
         if row.get("directional_reassessment") or effect.get("group_pending") or effect["status"] == "awaiting_effect" or (effect["status"]=="observed_effect" and not effect.get("saved_review")) or any(r.get("effect_guard") for r in row["rooms"].values()):
             gate_status = "adjustment_review_required"
             if row.get("supply_candidate"):
                 row["supply_pending_adjustment"]=True
         if quality:
-            gate_status="balance_data_required"
+            if excluded:
+                gate_status="balance_data_required"
             for rid,room in row["rooms"].items():
                 if rid not in quality:continue
                 room["sensor_quality_status"]=quality[rid]["directional_status"]
+                if quality[rid].get("flat_only") and not quality[rid].get("blocking"):
+                    room["sensor_quality_note"]="flat_value_normal"
+                    continue
+                if rid not in excluded:
+                    continue
                 if room["direction"] in ("increase","decrease"):
                     room["review_candidate"]={k:room[k] for k in ("direction","mean_error_c","relative_error_c","supporting_blocks_per_day") if k in room}
                     room["review_candidate"]["basis"]="relative"

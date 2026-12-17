@@ -26,7 +26,7 @@ class DefrostMonitor:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.store = Store(hass, 1, storage_key(entry, "defrost"))
+        self.store = Store(hass, 1, storage_key(entry, "defrost"), atomic_writes=True)
         self.journal = EventJournal(self.store, "end", 2000)
         self.states = {}
         self.binary_states = {}

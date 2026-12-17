@@ -49,9 +49,16 @@ def attach_night_review(topology, series, now, journal, since, advice, *, tz,
         # Never present a fresh candidate when the current shared reference is missing.
         latest = str(int(now) // SLOT * SLOT - SLOT)
         missing = [r["id"] for r in rooms if not valid(observations.get(r["id"], {}).get(latest))]
-        if missing or not valid(observations.get("__outdoor__", {}).get(latest)):
-            result.update(status="insufficient_data", reason="latest_common_sample_missing", missing_room_ids=missing)
-            for evidence in result["rooms"].values():
-                evidence.update(status="insufficient_data", direction="observe")
+        # A missing latest sample degrades only its own room; complete
+        # nights still decide for the rest of the house (Mirel's spec).
+        outdoor_missing = not valid(observations.get("__outdoor__", {}).get(latest))
+        if missing or outdoor_missing:
+            result.update(current_data_stale=True, missing_room_ids=missing,
+                          outdoor_current_missing=outdoor_missing)
+            for rid in missing:
+                evidence = result["rooms"].get(rid)
+                if evidence is not None:
+                    evidence.update(status="insufficient_data", direction="observe",
+                                    current_data_stale=True)
         result["measurement_groups"] = {r["id"]: groups.get(r["id"], [r["id"]]) for r in rooms}
         row["night_review"] = result

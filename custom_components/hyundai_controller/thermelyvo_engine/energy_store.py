@@ -66,6 +66,14 @@ class EnergyStore:
                 old = self.baselines.get(sid)
                 if old and old['signature'] == signature and old['slot'] == slot-SLOT and t > old['timestamp']:
                     delta = meter_delta(old['value'], v)
+                    # Plausibility ceiling: 100 kW implied average power over
+                    # the reporting interval. An absurd jump is a marked
+                    # discontinuity, excluded from totals/COP; the baseline
+                    # below still advances to the new reading.
+                    if delta is not None and delta > max(100*(t-old['timestamp'])/3600, 1.0):
+                        segment['discontinuities'] = segment.get('discontinuities', 0)+1
+                        segment['excluded_kwh'] = segment.get('excluded_kwh', 0)+delta
+                        delta = None
                     append_interval(ledger, slot-SLOT, slot, delta, None, timezone=timezone)
                     if pair_signature is not None and old.get('pair_signature') == pair_signature:
                         mode, heat = matched_heat(old, sample)

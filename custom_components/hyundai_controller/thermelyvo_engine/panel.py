@@ -5,6 +5,7 @@ import hashlib
 import json
 from copy import deepcopy
 import logging
+import time
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
@@ -56,6 +57,20 @@ def _installed_version():
     return json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))["version"]
 
 
+# Short-lived cache for the heavy overview response. The panel re-requests it
+# every ~30 s while open; recomputing advice/history synchronously each time
+# can stutter modest hardware. 15 s keeps data effectively live, and every
+# write command below invalidates the cache before doing its work, so the
+# panel never shows pre-write state after the user's own action.
+OVERVIEW_CACHE_TTL = 15.0
+
+
+def _invalidate_overview(hass):
+    runtime = hass.data.get(DOMAIN)
+    if isinstance(runtime, dict):
+        runtime.pop("overview_cache", None)
+
+
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/configuration",
     vol.Required("entry_id"): str,
@@ -80,6 +95,7 @@ def ws_configuration(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_configuration_action(hass, connection, msg):
+    _invalidate_overview(hass)
     entry = resolve_entry(hass, msg["entry_id"])
     if not entry or entry.domain != DOMAIN:
         connection.send_error(msg["id"], "invalid_reference", "Unknown THERMELYVO installation")
@@ -136,6 +152,11 @@ def ws_overview(hass, connection, msg):
     """Return configuration only to an authenticated administrator."""
     entries = [entry for entry in runtime_entries(hass)
                if entry.entry_id in hass.data.get(DOMAIN, {}).get("active_entries", set())]
+    cache_key = tuple(sorted(entry.entry_id for entry in entries))
+    cached = hass.data.get(DOMAIN, {}).get("overview_cache")
+    if cached and cached[0] == cache_key and time.monotonic() < cached[1]:
+        connection.send_result(msg["id"], cached[2])
+        return
     overview = []
     for entry in entries:
         topology = entry.options.get("topology", empty_topology())
@@ -163,9 +184,10 @@ def ws_overview(hass, connection, msg):
                          "integration_version": hass.data[DOMAIN].get("integration_version"),
                          "local_alerts": entry.options.get("local_alerts") is True,
                          "outdoor": history.outdoor_overview(topology) if history else None,
-                         "balance_advice": session_advice(history.advice(topology, journal.entries, journal.reviews,valve_positions=journal.valve_positions), journal.adjustment_session) if history and journal else {},
+                         "balance_advice": session_advice(history.advice(topology, journal.entries, journal.reviews,valve_positions=journal.valve_positions,room_quality_overrides=journal.room_quality_overrides), journal.adjustment_session) if history and journal else {},
                          "adjustment_session": deepcopy(journal.adjustment_session) if journal else None,
                          "valve_positions":deepcopy(journal.valve_positions) if journal else {},
+                         "room_quality_overrides":deepcopy(journal.room_quality_overrides) if journal else {},
                          "unchanged_at": deepcopy(journal.unchanged_at) if journal else {},
                          "adjustment_reviews": deepcopy(journal.reviews[-30:]) if journal else [],
                          "profiles": profiles.list_profiles() if profiles else [],
@@ -198,6 +220,8 @@ def ws_overview(hass, connection, msg):
                          "history_save_failed": history.save_failed if history else False,
                          "thermal_diagnostics": history.diagnostics(topology, journal.entries) if history and journal else {},
                          "weather_observations": history.weather_observations(topology) if history else {}})
+    hass.data.setdefault(DOMAIN, {})["overview_cache"] = (
+        cache_key, time.monotonic() + OVERVIEW_CACHE_TTL, overview)
     connection.send_result(msg["id"], overview)
 
 
@@ -212,6 +236,7 @@ def ws_overview(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_adjustment_session(hass, connection, msg):
+    _invalidate_overview(hass)
     entry=resolve_entry(hass,msg["entry_id"])
     runtime=hass.data.get(DOMAIN,{})
     journal=runtime.get("journals",{}).get(msg["entry_id"])
@@ -224,7 +249,7 @@ async def ws_adjustment_session(hass, connection, msg):
     if msg["action"]=="start" and history:
         manifold=next((m for m in topology["manifolds"] if m["id"]==msg["manifold_id"]),None)
         if manifold:
-            row=history.advice(topology,journal.entries,journal.reviews,valve_positions=journal.valve_positions).get(manifold["zone_id"],{})
+            row=history.advice(topology,journal.entries,journal.reviews,valve_positions=journal.valve_positions,room_quality_overrides=journal.room_quality_overrides).get(manifold["zone_id"],{})
             advice={k:deepcopy(row[k]) for k in ("status","window_start","window_end","advice_basis","rooms") if k in row}
     try:
         result=await journal.async_session_action(topology,msg["manifold_id"],msg["action"],
@@ -252,6 +277,7 @@ async def ws_adjustment_session(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_valve_positions(hass,connection,msg):
+    _invalidate_overview(hass)
     entry=resolve_entry(hass,msg["entry_id"])
     journal=hass.data.get(DOMAIN,{}).get("journals",{}).get(msg["entry_id"])
     if entry is None or journal is None:
@@ -269,6 +295,37 @@ async def ws_valve_positions(hass,connection,msg):
         return
     connection.send_result(msg["id"],result)
 
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/room_quality_override",
+    vol.Required("entry_id"): str,
+    vol.Required("room_id"): str,
+    vol.Required("decision"): vol.Any(None, vol.In(("confirmed_ok", "excluded"))),
+    vol.Required("confirmed"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_room_quality_override(hass,connection,msg):
+    _invalidate_overview(hass)
+    entry=resolve_entry(hass,msg["entry_id"])
+    journal=hass.data.get(DOMAIN,{}).get("journals",{}).get(msg["entry_id"])
+    if entry is None or journal is None:
+        connection.send_error(msg["id"],"not_found","No active journal")
+        return
+    topology=entry.options.get("topology",empty_topology())
+    if msg["room_id"] not in {r["id"] for r in topology.get("rooms",[])}:
+        connection.send_error(msg["id"],"invalid_room","Unknown room")
+        return
+    try:
+        result=await journal.async_set_room_quality_override(msg["room_id"],msg["decision"],confirmed=msg["confirmed"])
+    except ValueError as exc:
+        connection.send_error(msg["id"],"invalid_override",str(exc))
+        return
+    except Exception:
+        _LOGGER.exception("Could not save room quality override")
+        connection.send_error(msg["id"],"save_failed","Room quality override not saved")
+        return
+    connection.send_result(msg["id"],result)
 
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/journal_append",
@@ -292,6 +349,7 @@ async def ws_valve_positions(hass,connection,msg):
 @websocket_api.async_response
 async def ws_journal_append(hass, connection, msg):
     """Save a manual observation, never control hardware."""
+    _invalidate_overview(hass)
     entry = resolve_entry(hass, msg["entry_id"])
     journal = hass.data.get(DOMAIN, {}).get("journals", {}).get(msg["entry_id"])
     if entry is None or entry.domain != DOMAIN or journal is None:
@@ -356,6 +414,7 @@ async def ws_journal_append(hass, connection, msg):
 @websocket_api.require_admin
 @callback
 def ws_measurement_start(hass,connection,msg):
+    _invalidate_overview(hass)
     entry=resolve_entry(hass,msg["entry_id"])
     journal=hass.data.get(DOMAIN,{}).get("journals",{}).get(msg["entry_id"])
     if entry is None or journal is None:
@@ -381,6 +440,7 @@ def ws_measurement_start(hass,connection,msg):
 @websocket_api.async_response
 async def ws_profile_create(hass, connection, msg):
     """Persist a manual profile from existing journal observations."""
+    _invalidate_overview(hass)
     entry = resolve_entry(hass, msg["entry_id"])
     runtime = hass.data.get(DOMAIN, {})
     profiles = runtime.get("profiles", {}).get(msg["entry_id"])
@@ -419,6 +479,7 @@ async def ws_profile_create(hass, connection, msg):
 @websocket_api.async_response
 async def ws_report_capture(hass, connection, msg):
     """Capture retained temperatures and explicitly reviewed manual net heat."""
+    _invalidate_overview(hass)
     entry = resolve_entry(hass, msg["entry_id"])
     runtime = hass.data.get(DOMAIN, {})
     reports = runtime.get("report_stores", {}).get(msg["entry_id"])
@@ -625,6 +686,7 @@ def ws_inertia_review(hass, connection, msg):
 @websocket_api.async_response
 async def ws_adjustment_review(hass, connection, msg):
     """Store reviewed evidence only; no physical reversal."""
+    _invalidate_overview(hass)
     try:
         topology, history, journal = _thermal_review_inputs(hass, msg["entry_id"])
         entry = resolve_entry(hass, msg["entry_id"])
@@ -676,7 +738,7 @@ def ws_flow_trial(hass, connection, msg):
             raise ValueError("configuration_changed")
         now = dt_util.utcnow().timestamp()
         result = trial_candidate(
-            topology, history.advice(topology, journal.entries, journal.reviews, valve_positions=journal.valve_positions),
+            topology, history.advice(topology, journal.entries, journal.reviews, valve_positions=journal.valve_positions,room_quality_overrides=journal.room_quality_overrides),
             journal.reviews, history.configuration_since, journal.entries,
             read_telemetry(hass, topology), now, msg["zone_id"], msg["room_id"],
             series=history.data, modes=read_modes(hass, topology, now),
@@ -699,6 +761,7 @@ def ws_flow_trial(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_manual_energy(hass, connection, msg):
+    _invalidate_overview(hass)
     runtime = hass.data.get(DOMAIN, {})
     eid = msg["entry_id"]
     store = runtime.get("report_stores", {}).get(eid)
@@ -798,6 +861,7 @@ def ws_hybrid_cost(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_local_alerts(hass, connection, msg):
+    _invalidate_overview(hass)
     runtime = hass.data.get(DOMAIN, {})
     entry = resolve_entry(hass, msg["entry_id"])
     if entry is None or entry.domain != DOMAIN or entry.entry_id not in runtime.get("active_entries", set()):
@@ -819,6 +883,7 @@ async def ws_local_alerts(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_intervention_add(hass, connection, msg):
+    _invalidate_overview(hass)
     runtime = hass.data.get(DOMAIN, {})
     entry = resolve_entry(hass, msg["entry_id"])
     reports = runtime.get("report_stores", {}).get(msg["entry_id"])
@@ -849,6 +914,7 @@ async def ws_intervention_add(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_configuration_backup(hass, connection, msg):
+    _invalidate_overview(hass)
     runtime=hass.data.get(DOMAIN,{})
     entry=resolve_entry(hass, msg["entry_id"])
     if entry is None or entry.domain!=DOMAIN or entry.entry_id not in runtime.get("active_entries",set()):
@@ -965,6 +1031,7 @@ async def async_register(hass):
         websocket_api.async_register_command(hass, ws_overview)
         websocket_api.async_register_command(hass, ws_adjustment_session)
         websocket_api.async_register_command(hass, ws_valve_positions)
+        websocket_api.async_register_command(hass, ws_room_quality_override)
         websocket_api.async_register_command(hass, ws_journal_append)
         websocket_api.async_register_command(hass, ws_measurement_start)
         websocket_api.async_register_command(hass, ws_adjustment_review)

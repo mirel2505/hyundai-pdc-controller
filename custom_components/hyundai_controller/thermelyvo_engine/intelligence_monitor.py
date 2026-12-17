@@ -18,8 +18,8 @@ class IntelligenceMonitor:
     def __init__(self,hass,entry):
         self.hass=hass
         self.entry=entry
-        self.store=Store(hass,1,storage_key(entry,"intelligence"))
-        self.pending_store=Store(hass,1,storage_key(entry,"intelligence_pending"))
+        self.store=Store(hass,1,storage_key(entry,"intelligence"),atomic_writes=True)
+        self.pending_store=Store(hass,1,storage_key(entry,"intelligence_pending"),atomic_writes=True)
         self.reports=[]
         self.night_last_reviews={}
         self.pending={}
@@ -70,7 +70,7 @@ class IntelligenceMonitor:
             entries=[r for r in journal.entries if journal_stamp(r) is not None and journal_stamp(r)<end]
             reviews=[r for r in journal.reviews if r.get("reviewed_at",float("inf"))<end]
             from .valve_limits import positions_at
-            advice=history.advice(self.topology,entries,reviews,now=end,valve_positions=positions_at(getattr(journal,"valve_positions",{}),end)) if (
+            advice=history.advice(self.topology,entries,reviews,now=end,valve_positions=positions_at(getattr(journal,"valve_positions",{}),end),room_quality_overrides=getattr(journal,"room_quality_overrides",None)) if (
                 same and hour==end and stamp-end<SLOT and not history.save_failed and journal.adjustment_session is None) else {}
             report=make_report(self.topology,self.epoch,self.start,self.pending,journal.entries,advice,
                                configuration_changed=self.changed)

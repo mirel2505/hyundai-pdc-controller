@@ -13,6 +13,36 @@ from .thermelyvo_engine.temperature_reader import read_rooms
 from .thermelyvo_engine.thermal_scope import room_reference_summary
 
 
+# A finished 48 h cycle is announced once. Cycles that finished long before
+# this feature existed (or while HA was off for weeks) are not announced
+# retroactively; the panel still shows the recommendations.
+READY_48H_MAX_AGE = 7 * 86400
+
+
+def due_48h_notifications(zones, now, already_notified):
+    """Pure selection of newly finished 48 h cycles from audit zone rows.
+
+    Each zone row carries earliest_review_at (end of its 48 h collection
+    window). A cycle is due when that moment has passed recently and this
+    exact cycle (zone + ready moment) was not announced yet. Returns a list
+    of (cycle_key, zone_name, ready_at).
+    """
+    due = []
+    for zone in zones or []:
+        if not isinstance(zone, dict):
+            continue
+        ready = zone.get("earliest_review_at")
+        if not isinstance(ready, (int, float)) or isinstance(ready, bool):
+            continue
+        if not 0 <= now - ready <= READY_48H_MAX_AGE:
+            continue
+        key = f"{zone.get('name') or 'zone'}:{int(ready)}"
+        if key in already_notified:
+            continue
+        due.append((key, zone.get("name"), ready))
+    return due
+
+
 def indoor_summary(hass, topology):
     """Use exactly the same aggregate as the Termoreglare card."""
     values=read_rooms(hass,topology) if topology.get("rooms") else {}
@@ -71,6 +101,7 @@ class ThermalAudit(SensorEntity):
         self._watched_entities=frozenset()
         self._cancel_watch=None
         self._cancel_refresh=None
+        self._notified_48h=set()
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -126,6 +157,51 @@ class ThermalAudit(SensorEntity):
         self._sync_watch()
         self.recalculate()
         self.async_write_ha_state()
+        self._notify_48h_ready()
+
+    @callback
+    def _notify_48h_ready(self):
+        """Announce a finished 48 h cycle once; no equipment commands.
+
+        The persistent notification uses a stable ID per cycle, so even a
+        restart cannot stack duplicates: re-creating it replaces the same
+        notification. An event is also fired for user automations (e.g. a
+        phone push). Failures here must never break the diagnostic sensor.
+        """
+        try:
+            attrs = self._attr_extra_state_attributes or {}
+            now = dt_util.utcnow().timestamp()
+            due = due_48h_notifications(attrs.get("zone_progress"), now,
+                                        self._notified_48h)
+            if not due:
+                return
+            from homeassistant.components import persistent_notification
+            ro = getattr(self.hass.config, "language", "").startswith("ro")
+            for key, name, ready in due:
+                self._notified_48h.add(key)
+                if ro:
+                    message = (f"Analiza de 48 de ore pentru {name or 'zonă'} "
+                               "s-a încheiat. Deschide Termic Hub → "
+                               "Termoreglare pentru recomandările la "
+                               "debitmetre. Nu s-a trimis nicio comandă "
+                               "către echipamente.")
+                    title = "Termic Hub: 48 de ore gata"
+                else:
+                    message = (f"The 48-hour analysis for {name or 'the zone'} "
+                               "is complete. Open Termic Hub → Thermal "
+                               "regulation for the flow-meter recommendations. "
+                               "No equipment command was sent.")
+                    title = "Termic Hub: 48 hours complete"
+                persistent_notification.async_create(
+                    self.hass, message, title,
+                    f"termic_hub_48h_{self.entry.entry_id}_{key}")
+                self.hass.bus.async_fire(
+                    "hyundai_controller_48h_ready",
+                    {"entry_id": self.entry.entry_id, "zone": name,
+                     "ready_at": ready})
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "48h-ready notification failed")
 
     @callback
     def recalculate(self):

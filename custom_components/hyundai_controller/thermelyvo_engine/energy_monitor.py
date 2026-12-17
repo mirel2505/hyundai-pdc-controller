@@ -24,7 +24,7 @@ class EnergyMonitor:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.history = EnergyStore(Store(hass, 1, storage_key(entry, "energy")))
+        self.history = EnergyStore(Store(hass, 1, storage_key(entry, "energy"), atomic_writes=True))
         self.fuel = FuelMonitor(hass, entry)
         self.fuel_save_failed = False
         self.cancel = None

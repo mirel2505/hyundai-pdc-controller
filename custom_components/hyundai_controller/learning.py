@@ -53,7 +53,7 @@ class LearningSensor(SensorEntity):
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
-        self.store = Store(self.hass, 1, f"hyundai_controller.{self.entry.entry_id}.learning", private=True)
+        self.store = Store(self.hass, 1, f"hyundai_controller.{self.entry.entry_id}.learning", private=True, atomic_writes=True)
         await self.restore_models()
         transitions = [self.eid("binary_sensor", s) for s in (
             "status_bit_1_defrosting","compressor_running","load_output_auxiliary_heat_source")]
@@ -328,7 +328,9 @@ class LearningSensor(SensorEntity):
             result.update(source="AHS", active=flame=="on", flow=temp("ch_flow_temp"),
                           back=temp("ch_return_temp"), target=temp("ch_flow_setpoint_temp"),
                           regime=("Manual" if weather=="off" else "Meteo (curbă neexpusă)" if weather=="on" else None))
-        elif not p["ahs"] and (not root or flame=="off"):
+        elif not p["ahs"] and flame=="off":
+            # Unknown flame (missing boiler or unavailable flag) stays
+            # unknown: it must not be learned as "boiler off" / pure PDC.
             result.update(source="PDC", active=p["compressor"], flow=p["flow"],
                           back=p.get("back"), target=p["target"], regime=p["curve"])
         return result
@@ -385,16 +387,32 @@ class LearningSensor(SensorEntity):
         target=manual if bw is False else effective if bw is True else None
         # A native Ariston CH request is optional; do not infer CH from DHW flame.
         ch=flag(boiler("binary_sensor","ch_heat_request_1"))
+        def stamp(state):
+            # Counter reporting time, so jump plausibility is judged over the
+            # counter's own interval, not the one-minute sample interval.
+            try:
+                return (getattr(state,"last_reported",None) or state.last_updated).timestamp()
+            except (AttributeError,TypeError,ValueError,OverflowError):
+                return None
+        counter_states={"electric":self.hass.states.get(meter_id),
+                        "produced":get("sensor","power_output"),
+                        "gas":boiler("sensor","central_heating_gas_consumption"),
+                        "boiler_electric":boiler("sensor","central_heating_electricity_consumption")}
+        counters={"electric":val(counter_states["electric"],"energy",ENERGY_MAX),
+                  "produced":val(counter_states["produced"],"energy",ENERGY_MAX),
+                  "gas":val(counter_states["gas"],"energy",ENERGY_MAX),
+                  "boiler_electric":val(counter_states["boiler_electric"],"energy",ENERGY_MAX)}
         return dict(t=now,key=p["key"],meter_key=meter_id+"|"+str(root),mode=p["mode"],regime=p["curve"],
             outside=p["outside"],room=p["room"],room_stamp=p["room_stamp"],flow=p["flow"],back=p.get("back"),target=p["target"],hz=p["hz"],water=p["water"],
             compressor=flag(get("binary_sensor","compressor_running")),defrost=flag(get("binary_sensor","status_bit_1_defrosting")),
-            ahs=flag(get("binary_sensor","load_output_auxiliary_heat_source")),flame=flag(boiler("binary_sensor","is_flame_on")) if root else False,ch_request=ch,
+            ahs=flag(get("binary_sensor","load_output_auxiliary_heat_source")),flame=flag(boiler("binary_sensor","is_flame_on")) if root else None,ch_request=ch,
             boiler_regime=("Manual" if bw is False else "Meteo" if bw is True else None),
             boiler_flow=bt("ch_flow_temp"),boiler_back=bt("ch_return_temp"),boiler_target=target if target is not None and 5<=target<=90 else None,
             thermal=val(get("sensor","ability_of_hydraulic_module"),"power",DYNAMIC_MAX),
-            electric=val(self.hass.states.get(meter_id),"energy",ENERGY_MAX),produced=val(get("sensor","power_output"),"energy",ENERGY_MAX),
-            gas=val(boiler("sensor","central_heating_gas_consumption"),"energy",ENERGY_MAX),
-            boiler_electric=val(boiler("sensor","central_heating_electricity_consumption"),"energy",ENERGY_MAX))
+            electric=counters["electric"],electric_stamp=stamp(counter_states["electric"]) if counters["electric"] is not None else None,
+            produced=counters["produced"],produced_stamp=stamp(counter_states["produced"]) if counters["produced"] is not None else None,
+            gas=counters["gas"],gas_stamp=stamp(counter_states["gas"]) if counters["gas"] is not None else None,
+            boiler_electric=counters["boiler_electric"],boiler_electric_stamp=stamp(counter_states["boiler_electric"]) if counters["boiler_electric"] is not None else None)
 
     def signal_diagnostics(self,sample):
         now=sample["t"]

@@ -8,6 +8,20 @@ PERIOD=900
 RETENTION=30*24*HOUR
 FIELDS=("outside","room","flow","back","target","hz","water","thermal","boiler_flow","boiler_back","boiler_target")
 COUNTERS=("electric","produced","gas","boiler_electric")
+# Plausibility ceiling per cumulative counter, in kW of implied average power
+# over the counter's own reporting interval. Deliberately generous (a whole
+# house meter, a large heat pump or boiler) so real consumption is never
+# clipped; it only rejects absurd jumps such as 1,000 kWh in one minute.
+# A rejected jump is a marked discontinuity: excluded from totals and COP,
+# counted in reasons as "<counter>_jump" and summed in the block's
+# "energy_excluded". The next sample becomes the new baseline, so a single
+# bad jump cannot poison later deltas. Correction path: the excluded amount
+# stays visible in the report ("counter_discontinuities") for manual review;
+# it is never silently re-added.
+COUNTER_MAX_KW={"electric":50.0,"produced":80.0,"gas":80.0,"boiler_electric":10.0}
+# Resolution floor: a counter that only reports whole kWh legitimately steps
+# by 1 kWh in a single minute, so no interval allowance goes below this.
+COUNTER_FLOOR_KWH={"electric":1.0,"produced":1.0,"gas":1.0,"boiler_electric":0.2}
 SOURCES=("PDC","AHS","defrost","idle","transition","unknown","other")
 
 
@@ -177,12 +191,27 @@ class Observations:
             for k in COUNTERS:
                 a,z=last.get(k),s.get(k)
                 if finite(a) and finite(z):
-                    if z>=a:
-                        differences[k]=z-a
-                        b["energy"][k]=b["energy"].get(k,0)+z-a
-                        self.count(b["counts"],k)
-                    else:
+                    if z<a:
                         self.count(b["reasons"],k+"_reset")
+                        continue
+                    # Judge the jump over the counter's own reporting interval
+                    # when stamps are known, so a counter that only reports
+                    # hourly is not punished for bunching; otherwise use the
+                    # sample interval.
+                    stamp_a,stamp_z=last.get(k+"_stamp"),s.get(k+"_stamp")
+                    if finite(stamp_a) and finite(stamp_z) and stamp_z>stamp_a:
+                        interval=stamp_z-stamp_a
+                    else:
+                        interval=t-last["t"]
+                    allowed=max(COUNTER_MAX_KW[k]*interval/3600,COUNTER_FLOOR_KWH[k])
+                    if z-a>allowed:
+                        self.count(b["reasons"],k+"_jump")
+                        excluded=b.setdefault("energy_excluded",{})
+                        excluded[k]=excluded.get(k,0)+(z-a)
+                        continue
+                    differences[k]=z-a
+                    b["energy"][k]=b["energy"].get(k,0)+z-a
+                    self.count(b["counts"],k)
             if phase in ("PDC","defrost") and source(last) in ("PDC","defrost") and all(k in differences for k in ("electric","produced")):
                 b["paired_e"]+=differences["electric"]
                 b["paired_q"]+=differences["produced"]
@@ -268,6 +297,8 @@ class Observations:
                 eta=round(estimate,1)
         cy=[x for x in self.cycles if x["t"]>=t-86400]
         paired_e=sum(b["paired_e"] for b in day);paired_q=sum(b["paired_q"] for b in day);paired_n=sum(b["paired_n"] for b in day)
+        excluded=Counter()
+        for b in day: excluded.update(b.get("energy_excluded",{}))
         cop=round(paired_q/paired_e,2) if paired_e>=1 and paired_n>=60 and paired_q>0 else None
         source_labels={"PDC":"Pompa de căldură încălzește","AHS":"Centrala încălzește","defrost":"Pompa se degivrează","idle":"Sursele sunt în repaus","transition":"Sistemul este în așteptare sau tranziție","unknown":"Sursa nu poate fi confirmată","other":"Sistemul nu este în modul Încălzire"}
         room=s.get("room")
@@ -301,6 +332,8 @@ class Observations:
             advice.append(f"Au fost observate {len(cy)} degivrări finalizate în ultimele 24 de ore. Acestea sunt analizate separat, fără a elimina restul încălzirii.")
         if len(rates["PDC"])>=3 and len(rates["AHS"])>=3:
             advice.append("Există observații pentru ambele surse în condiții apropiate. Expert arată ritmul interior; acesta nu este singur o măsură a costului sau randamentului.")
+        if excluded:
+            advice.append("Un contor a sărit implauzibil și saltul a fost exclus din totaluri și COP (discontinuitate marcată, nu absorbită). Verifică contorul; cantitatea exclusă rămâne vizibilă în datele Expert.")
         if not advice: advice.append("Menține setările dacă temperatura este confortabilă; recomandările se actualizează din observații.")
         return dict(version=2,samples=n,coverage=round(min(n,1440)/1440*100,1),minutes=dict(minutes),missing=dict(reasons),counts=dict(counts),
             user=dict(status=source_labels[phase],comfort=comfort_text,advice=advice,eta=eta),
@@ -310,6 +343,7 @@ class Observations:
                          back=s.get("boiler_back") if phase=="AHS" else s.get("back")),
             pdc=dict(gap=mean("pdc_gap"),delta=mean("pdc_delta"),hz=mean("pdc_hz"),flow=mean("pdc_water"),thermal=mean("pdc_thermal"),electric=energy_value("electric"),produced=energy_value("produced"),cop=cop,cop_samples=paired_n),
             ariston=dict(gap=mean("ahs_gap"),delta=mean("ahs_delta"),gas=energy_value("gas"),electric=energy_value("boiler_electric")),
+            counter_discontinuities={k:round(v,3) for k,v in excluded.items() if v>0},
             defrost=dict(count=len(cy),duration=med([c["duration"] for c in cy]),drop=med([c["drop"] for c in cy if finite(c["drop"])]),recovery=med([c["recovery"] for c in cy if finite(c["recovery"])]),legacy=legacy_cycles),
             house=dict(rates={p:med(v) if len(v)>=3 else None for p,v in rates.items()},cases={p:len(v) for p,v in rates.items()},eta=eta),
             ahs=dict(switches=len([x for x in self.switches if x["t"]>=t-86400]),delay=med([x["delay"] for x in self.switches if x["t"]>=t-86400 and finite(x["delay"])])),

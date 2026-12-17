@@ -63,8 +63,13 @@ def advance(record, sample, now, timezone, rate):
     delta=sample["value"]-old["value"]
     day=datetime.fromtimestamp(old["stamp"],timezone).date().isoformat()
     endday=datetime.fromtimestamp(stamp,timezone).date().isoformat()
-    if not 0<gap<=90 or not finite(delta) or delta<0 or sample["unit"]!=old["unit"] or sample.get("entity_id")!=old.get("entity_id"):
+    # Plausibility ceiling: 100 kW implied average power over the reporting
+    # interval. An absurd jump is a marked discontinuity, excluded from the
+    # ledger; the new reading already became the baseline above.
+    if not 0<gap<=90 or not finite(delta) or delta<0 or delta>max(100*gap/3600,1.0) or sample["unit"]!=old["unit"] or sample.get("entity_id")!=old.get("entity_id"):
         record["discontinuities"]=record.get("discontinuities",0)+1
+        if finite(delta) and delta>0:
+            record["excluded_kwh"]=record.get("excluded_kwh",0)+delta
         return
     # A verified counter delta across midnight is real consumption, but the
     # split between the two dates is unknown. Retain the exact interval total

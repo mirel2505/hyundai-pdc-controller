@@ -1,14 +1,23 @@
-"""Bounded review clock, independent of incidental readings or restarts."""
+"""Review clock: 48 h minimum, then continuous monitoring without expiry.
+
+Per Mirel's specification (17 Dec 2026): after the last complete adjustment
+the first recommendation is due after 48 h; if the physical adjustment cannot
+be done then, monitoring continues indefinitely and recommendations are
+refreshed hourly. There is no 14-day expiry of advice. MAX_SECONDS only caps
+how much evidence one review window spans (matching the retained history),
+so computation and storage stay bounded while the cycle itself never ends.
+"""
 from datetime import datetime
 from math import ceil, floor, isfinite
 
 SLOT = 300
 HOUR = 3600
 MIN_SECONDS = 48 * HOUR
+# Evidence span cap per review window / history retention. NOT a deadline:
+# the cycle does not expire when this much time has passed since the anchor.
 MAX_SECONDS = 14 * 24 * HOUR
-# The hourly report can finalize the fixed deadline up to one hour later.
-# This is a storage allowance, never an extension of the analysis window.
 RETENTION_GRACE_SECONDS = HOUR
+REVIEW_INTERVAL_SECONDS = HOUR
 
 
 def valid(value):
@@ -35,9 +44,13 @@ def cycle_anchor(journal, expected_by_manifold):
     A routine observation, even with a changed vector, is not a manual reset.
     An incomplete/unverified declared intervention blocks advice until a new
     complete confirmed intervention is available; it cannot start a cycle.
+    Also reports the gap before the latest anchor so the UI can warn when a
+    new adjustment was recorded less than 48 h after the previous one
+    (one change at a time; a warning, never a hard block).
     """
     expected = {mid: set(ids) for mid, ids in expected_by_manifold.items() if ids}
     anchors, previous, blocked = {}, {}, set()
+    anchor_history = {}
     rows = sorted((r for r in journal if timestamp(r) is not None), key=timestamp)
     for row in rows:
         mid = row.get("manifold_id")
@@ -59,11 +72,13 @@ def cycle_anchor(journal, expected_by_manifold):
             (phase == "after" and old.get("phase") == "before" and (marked_ok or changed)))
         if confirmed:
             anchors[mid] = (at, "confirmed_adjustment")
+            anchor_history.setdefault(mid, []).append(at)
             blocked.discard(mid)
         elif phase in ("adjustment", "after"):
             blocked.add(mid)
         elif mid not in anchors and complete(row, ids):
             anchors[mid] = (at, "initial_reference")
+            anchor_history.setdefault(mid, []).append(at)
         if isinstance(row.get("id"), str):
             previous[row["id"]] = row
     if blocked:
@@ -71,34 +86,50 @@ def cycle_anchor(journal, expected_by_manifold):
     missing = set(expected) - set(anchors)
     if not expected or missing:
         return {"status": "initial_reference_required", "manifolds": sorted(missing)}
-    at, kind = max(anchors.values())
-    return {"status": "ready", "anchor_at": at, "anchor_kind": kind}
+    mid, (at, kind) = max(anchors.items(), key=lambda item: item[1][0])
+    history = anchor_history.get(mid, [])
+    previous_at = history[-2] if len(history) >= 2 else None
+    gap_hours = (at - previous_at) / HOUR if previous_at is not None else None
+    return {"status": "ready", "anchor_at": at, "anchor_kind": kind,
+            "previous_anchor_at": previous_at,
+            "hours_since_previous_anchor": gap_hours,
+            "single_change_warning": bool(
+                kind == "confirmed_adjustment" and gap_hours is not None
+                and gap_hours < MIN_SECONDS / HOUR)}
 
 
 def review_window(now, anchor, epoch):
-    """Return the latest completed cumulative hourly window, capped at 14 days.
+    """Return the latest completed hourly review window; it never expires.
 
     A configuration epoch limits usable evidence, never moves the physical
-    deadline. Whole five-minute slots avoid mixing pre-adjustment readings.
-    After the deadline only the final fixed window may be finalized once by
-    the hourly report; after the grace period return no new review window.
+    anchor. Whole five-minute slots avoid mixing pre-adjustment readings.
+    Before 48 h of evidence the status is "collecting"; from then on it is
+    "active" forever, refreshed every hour. The evidence span is capped at
+    MAX_SECONDS (the retained history) by sliding the window start forward,
+    which bounds computation without ever ending the cycle.
     """
     if not all(valid(v) for v in (now, anchor, epoch)) or anchor > now or epoch > now:
-        return {"status": "insufficient_data", "max_hours": MAX_SECONDS // HOUR}
+        return {"status": "insufficient_data", "max_hours": None,
+                "continuous_monitoring": True, "expires": False,
+                "window_hours_cap": MAX_SECONDS // HOUR}
     first = ceil(anchor / SLOT) * SLOT
     start = max(first, ceil(epoch / SLOT) * SLOT)
-    deadline = anchor + MAX_SECONDS
-    cap = floor(deadline / SLOT) * SLOT
+    end = first + floor((now - first) / HOUR) * HOUR
     result = {"status": "collecting", "anchor_at": anchor, "evidence_start": start,
-              "deadline_at": deadline, "max_hours": MAX_SECONDS // HOUR,
-              "elapsed_hours": min(MAX_SECONDS, now - anchor) / HOUR,
-              "earliest_review_at": start + MIN_SECONDS}
-    if now >= deadline + RETENTION_GRACE_SECONDS:
-        return {**result, "status": "expired", "window_end": cap}
-    end = cap if now >= deadline else min(cap, first + floor((now - first) / HOUR) * HOUR)
+              "collecting_since": start,
+              # No deadline any more; kept as explicit None so old consumers
+              # reading the key see "no expiry" instead of a stale timestamp.
+              "deadline_at": None, "max_hours": None,
+              "continuous_monitoring": True, "expires": False,
+              "window_hours_cap": MAX_SECONDS // HOUR,
+              "review_interval_hours": REVIEW_INTERVAL_SECONDS // HOUR,
+              "elapsed_hours": (now - anchor) / HOUR,
+              "earliest_review_at": start + MIN_SECONDS,
+              "next_review_at": end + REVIEW_INTERVAL_SECONDS}
     if end < start + MIN_SECONDS:
-        if now >= deadline:
-            result["status"] = "insufficient_data"
+        result["remaining_hours"] = max(0.0, (start + MIN_SECONDS - now) / HOUR)
         return result
-    return {**result, "status": "final" if now >= deadline else "active",
-            "window_start": start, "window_end": end, "hours": (end - start) / HOUR}
+    window_start = max(start, end - MAX_SECONDS)
+    return {**result, "status": "active", "remaining_hours": 0.0,
+            "window_start": window_start, "window_end": end,
+            "hours": (end - window_start) / HOUR}

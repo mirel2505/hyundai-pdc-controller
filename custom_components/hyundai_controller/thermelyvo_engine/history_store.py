@@ -37,7 +37,7 @@ class RoomHistory:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.store = Store(hass, 1, storage_key(entry, "history"))
+        self.store = Store(hass, 1, storage_key(entry, "history"), atomic_writes=True)
         self.data = {}
         self._night_cache = {}
         self.daily_archive = {}
@@ -63,13 +63,13 @@ class RoomHistory:
         return {mode: zone_diagnostics(topology, self.data, now, journal, since, mode)
                 for mode in ("heating", "cooling")}
 
-    def advice(self, topology, journal, reviews=(), *, now=None, valve_positions=None):
+    def advice(self, topology, journal, reviews=(), *, now=None, valve_positions=None, room_quality_overrides=None):
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) and not self.save_failed else None
         from .night_activation import activate, apply_directions
         stamp = dt_util.utcnow().timestamp() if now is None else now
         legacy = {z["id"]: {"name": z["name"], "status": "insufficient_data", "rooms": {}} for z in topology["zones"]}
         try:
-            legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions)
+            legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions, room_quality_overrides=room_quality_overrides)
             from .night_report import hours as validate_hours, attach_previous
             hours = validate_hours(self.entry.options.get("night_review_hours"))
             missing = set()
@@ -83,7 +83,7 @@ class RoomHistory:
             timezone = self.hass.config.time_zone
             result = activate(topology, self.data, stamp, journal, since, reviews, legacy,
                               tz=dt_util.get_time_zone(timezone), valve_positions=valve_positions,
-                              start_hour=hours["start"], end_hour=hours["end"], current_missing=missing, cache=self._night_cache)
+                              start_hour=hours["start"], end_hour=hours["end"], current_missing=missing, cache=self._night_cache, room_quality_overrides=room_quality_overrides)
             for row in result.values():
                 row["night_settings"] = {**hours, "timezone": timezone}
             monitor = self.hass.data.get(DOMAIN, {}).get("intelligence_monitors", {}).get(self.entry.entry_id)

@@ -29,27 +29,36 @@ class ActivationTest(unittest.TestCase):
         self.assertFalse(r["night_review"]["shadow"])
 
     def test_missing_data_never_falls_back_to_day(self):
-        for r, missing in ((row(status="insufficient_data"), False), (row(), True)):
-            x = self.apply(r, missing=missing)
-            self.assertEqual((r["status"], x["direction"]), ("insufficient_data", "observe"))
-            self.assertNotIn("review_candidate", x)
+        r = row(status="insufficient_data")
+        x = self.apply(r, missing=False)
+        self.assertEqual((r["status"], x["direction"]), ("insufficient_data", "observe"))
+        self.assertNotIn("review_candidate", x)
+        # Senzor curent lipsă: degradează doar camera, nu toată casa.
+        r = row()
+        x = self.apply(r, missing=True)
+        self.assertEqual(x["direction"], "observe")
+        self.assertNotIn("review_candidate", x)
 
-    def test_collecting_expired_and_configuration_block(self):
-        for r, status in ((row(cycle="collecting"), "settling"), (row(cycle="expired"), "night_cycle_expired")):
-            self.assertEqual(self.apply(r)["direction"], "observe")
-            self.assertEqual(r["status"], status)
+    def test_collecting_and_legacy_expired_no_longer_blocks(self):
+        r = row(cycle="collecting")
+        self.assertEqual(self.apply(r)["direction"], "observe")
+        self.assertEqual(r["status"], "settling")
+        # Ciclul nu mai expiră (specificația Mirel); statusul legacy
+        # "expired" din date vechi nu mai blochează sfaturile.
+        r = row(cycle="expired")
+        self.assertEqual(self.apply(r)["direction"], "increase")
         r = row(); r["status"] = "configure_rooms"
         self.assertEqual(self.apply(r)["direction"], "observe")
         self.assertEqual(r["status"], "configure_rooms")
 
     def test_reference_quality_and_flat_room(self):
         r = row()
-        self.assertEqual(self.apply(r, {"peer": {"directional_status": "excluded"}})["direction"], "observe")
-        self.assertEqual(r["status"], "insufficient_data")
+        # O cameră exclusă degradează doar camera ei, nu toată casa.
+        self.assertEqual(self.apply(r, {"peer": {"directional_status": "excluded"}})["direction"], "increase")
         r = row()
+        # Valoare constantă 24 h = normal la pardoseală; nu blochează.
         x = self.apply(r, {"living": {"directional_status": "warning"}})
-        self.assertEqual(x["direction"], "observe")
-        self.assertNotIn("review_candidate", x)
+        self.assertEqual(x["direction"], "increase")
 
     def test_unresolved_effect_candidate_vs_unsafe_intervention(self):
         r = row()

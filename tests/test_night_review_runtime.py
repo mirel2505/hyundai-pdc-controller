@@ -40,12 +40,15 @@ class NightReviewRuntimeTest(unittest.TestCase):
                 self.assertEqual(advice["z"]["rooms"]["living"]["direction"], "decrease")
                 del series["living"][str(end - SLOT)]
                 attach(topology, series, end, journal, start, advice, tz=TZ)
-                self.assertEqual(advice["z"]["night_review"]["status"], "insufficient_data")
+                # Degradare grațioasă: doar camera fără eșantion curent cade,
+                # verdictul nopților complete rămâne pentru restul casei.
+                self.assertEqual(advice["z"]["night_review"]["status"], "observed")
+                self.assertTrue(advice["z"]["night_review"]["current_data_stale"])
                 self.assertEqual(advice["z"]["night_review"]["rooms"]["living"]["direction"], "observe")
                 fresh_advice = {"z": {}}
                 attach(topology, series, start + MAX_SECONDS + HOUR, journal, start, fresh_advice, tz=TZ)
-                self.assertEqual(fresh_advice["z"]["night_cycle"]["status"], "expired")
-                self.assertNotIn("night_review", fresh_advice["z"])
+                self.assertEqual(fresh_advice["z"]["night_cycle"]["status"], "active")
+                self.assertIn("night_review", fresh_advice["z"])
             finally:
                 sys.path.remove(directory)
                 for name in list(sys.modules):

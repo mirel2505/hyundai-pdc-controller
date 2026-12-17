@@ -20,7 +20,7 @@ class ModeMonitor:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.store = Store(hass, 1, storage_key(entry, "modes"))
+        self.store = Store(hass, 1, storage_key(entry, "modes"), atomic_writes=True)
         self.journal = EventJournal(self.store, "observed_at", 3000)
         self.previous = {}
         self.last_sample = None

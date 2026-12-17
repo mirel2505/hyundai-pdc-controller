@@ -18,11 +18,15 @@ class NightCycleTest(unittest.TestCase):
             window = review_window(BASE + h * HOUR + 1200, BASE, BASE)
             self.assertEqual((window["status"], window["hours"], window["window_start"]), ("active", h, BASE))
 
-    def test_final_cap_and_expiry(self):
-        for delay in (0, 60, HOUR - 1):
+    def test_no_expiry_continuous_monitoring(self):
+        # Specificația Mirel: după 48 h monitorizarea continuă fără expirare,
+        # cu reevaluare orară; fereastra de evidență alunecă, capată la 336 h.
+        for delay in (0, 60, HOUR - 1, 30 * 24 * HOUR):
             row = review_window(BASE + MAX_SECONDS + delay, BASE, BASE)
-            self.assertEqual((row["status"], row["hours"], row["window_end"]), ("final", 336, BASE + MAX_SECONDS))
-        self.assertEqual(review_window(BASE + MAX_SECONDS + HOUR, BASE, BASE)["status"], "expired")
+            self.assertEqual(row["status"], "active")
+            self.assertFalse(row["expires"])
+            self.assertTrue(row["continuous_monitoring"])
+            self.assertLessEqual(row["hours"], 336)
 
     def test_fractional_adjustment_does_not_include_prior_slot(self):
         at = BASE + 17
@@ -36,8 +40,8 @@ class NightCycleTest(unittest.TestCase):
         row = review_window(BASE + 80 * HOUR, BASE, BASE + 40 * HOUR)
         self.assertEqual(row["status"], "collecting")
         row = review_window(BASE + 90 * HOUR, BASE, BASE + 40 * HOUR)
-        self.assertEqual((row["hours"], row["deadline_at"]), (50, BASE + MAX_SECONDS))
-        self.assertEqual(review_window(BASE + MAX_SECONDS, BASE, BASE + 320 * HOUR)["status"], "insufficient_data")
+        self.assertEqual((row["hours"], row["deadline_at"]), (50, None))
+        self.assertEqual(review_window(BASE + MAX_SECONDS, BASE, BASE + 320 * HOUR)["status"], "collecting")
 
     def test_observations_and_unpaired_before_do_not_reset(self):
         rows = [reading("a", 0, "before", {"c": 1}),

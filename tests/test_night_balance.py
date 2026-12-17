@@ -34,11 +34,15 @@ class NightBalanceTest(unittest.TestCase):
         self.assertEqual(row["day_minus_night_c"], 7)
         self.assertGreater(sum(series["living"].values()) / len(series["living"]), 22)
 
-    def test_missing_latest_sample_blocks_advice(self):
+    def test_missing_latest_sample_does_not_cancel_night_verdict(self):
+        # Specificația Mirel: ultimul eșantion lipsă nu anulează verdictul
+        # nopților complete; se raportează doar prospețimea.
         series, start, end = fixture()
         del series["living"][str(end - SLOT)]
-        row = self.review(series, start, end)["rooms"]["living"]
-        self.assertEqual((row["status"], row["direction"]), ("insufficient_data", "observe"))
+        result = self.review(series, start, end)
+        row = result["rooms"]["living"]
+        self.assertEqual((row["status"], row["direction"]), ("observed", "increase"))
+        self.assertTrue(result.get("current_data_stale") or row.get("current_data_stale"))
 
     def test_missing_night_data_cannot_fall_back_to_day(self):
         series, start, end = fixture()

@@ -1,6 +1,85 @@
 """Night evidence is the sole source of new loop directions; no control writes."""
 from copy import deepcopy
 
+
+def build_actionability(row, night, cycle):
+    """Always-actionable summary for the UI, whatever the verdict state.
+
+    Codes, not prose: the panel translates them. Says what is missing, since
+    when data is collecting, when a decision is earliest possible, and what
+    the user can do right now.
+    """
+    rooms = row.get("rooms", {})
+    actions = []
+    for rid, room in rooms.items():
+        direction = room.get("direction")
+        candidate = room.get("review_candidate", {}).get("direction")
+        for circuit in room.get("circuits", []):
+            cdir = circuit.get("feasible_direction") or circuit.get("direction") or direction
+            if cdir in ("increase", "decrease", "hold"):
+                actions.append({"room_id": rid, "circuit_id": circuit.get("id"),
+                                "direction": cdir,
+                                "reason": circuit.get("reason") or room.get("reason"),
+                                "gradual": bool(circuit.get("gradual") or room.get("gradual")),
+                                "confidence": circuit.get("confidence", room.get("confidence")),
+                                "comparable_nights": room.get("comparable_nights")})
+        if direction == "observe" and candidate in ("increase", "decrease"):
+            actions.append({"room_id": rid, "circuit_id": None,
+                            "direction": candidate, "candidate": True,
+                            "reason": room.get("review_candidate", {}).get("reason"),
+                            "confidence": room.get("confidence"),
+                            "comparable_nights": room.get("comparable_nights")})
+    missing = []
+    status = row.get("status")
+    if status == "settling":
+        missing.append("minimum_48h_collection")
+    elif status == "initial_flow_reference_required":
+        missing.append("initial_flow_reference")
+    elif status in ("configure_operation", "configure_rooms", "configure_outdoor",
+                    "collection_blocked", "shared_reference_incompatible"):
+        missing.append(status)
+    elif status == "insufficient_data":
+        if night.get("reason"):
+            missing.append(night["reason"])
+        if night.get("comparable_nights_needed"):
+            missing.append("comparable_nights")
+        if not missing:
+            missing.append("night_evidence")
+    if row.get("current_sensor_missing"):
+        missing.append("current_sensor_missing")
+    comparable = [r["comparable_nights"] for r in rooms.values()
+                  if isinstance(r.get("comparable_nights"), int)]
+    can_act = any(a["direction"] in ("increase", "decrease") and not a.get("candidate")
+                  for a in actions)
+    do_now = []
+    if can_act:
+        do_now = ["adjust_circuits_gradually", "record_new_flows_after_adjustment"]
+    elif status == "settling":
+        do_now = ["wait_until_earliest_review"]
+    elif status == "initial_flow_reference_required":
+        do_now = ["record_initial_flows"]
+    elif status == "review_conditions" and actions and all(
+            a["direction"] == "hold" for a in actions):
+        do_now = ["no_change_needed"]
+    elif status == "insufficient_data":
+        do_now = ["keep_collecting", "check_sensor_coverage"]
+    if row.get("single_change_warning"):
+        do_now.append("wait_48h_between_changes")
+    return {"status": "ready" if can_act else status,
+            "can_act_now": can_act,
+            "missing": missing,
+            "collecting_since": cycle.get("collecting_since") or cycle.get("evidence_start")
+                                or row.get("collection_started_at") or cycle.get("anchor_at"),
+            "last_adjustment_at": row.get("last_adjustment_at"),
+            "earliest_review_at": row.get("earliest_review_at") or cycle.get("earliest_review_at"),
+            "next_update_at": cycle.get("next_review_at"),
+            "continuous_monitoring": True, "expires": False,
+            "comparable_nights": min(comparable) if comparable else night.get("comparable_nights"),
+            "valid_nights": night.get("valid_nights"),
+            "comparable_nights_needed": night.get("comparable_nights_needed"),
+            "recommended_actions": actions,
+            "what_user_can_do_now": do_now}
+
 BLOCKED = {"configure_operation", "configure_rooms", "configure_outdoor",
            "collection_blocked", "shared_reference_incompatible",
            "initial_flow_reference_required", "adjustment_in_progress"}
@@ -32,7 +111,11 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
         row.pop(key, None)
     if quality:
         row["sensor_quality"] = quality
-        row["quality_limited"] = True
+        # A flat 24 h value is normal and non-blocking; only genuinely
+        # suspect rooms limit quality, and only for themselves.
+        row["quality_limited"] = any(
+            q.get("blocking", q.get("directional_status") == "excluded")
+            for q in quality.values())
     if effect:
         row["adjustment_effect"] = effect
     status = cycle.get("status")
@@ -49,38 +132,61 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
     valid_nights = [n for n in night.get("nights", []) if n.get("status") == "valid"]
     row["outdoor_means_c"] = [n["outdoor_c"] for n in valid_nights]
     row["coverage"] = min((n["coverage"] for n in valid_nights), default=0)
-    bad_reference = any(q.get("directional_status") == "excluded" for q in quality.values())
-    if current_missing or bad_reference:
-        night.update(status="insufficient_data", reason="current_sensor_missing" if current_missing else "reference_quality_excluded")
-        for evidence in night.get("rooms", {}).values():
-            evidence.update(status="insufficient_data", direction="observe")
+    # Graceful degradation: a currently-missing or quality-excluded room
+    # loses only its own direction; the rest of the house keeps its verdict
+    # from complete nights. Outdoor missing right now is a staleness
+    # warning, not a cancellation of past-night evidence.
+    if isinstance(current_missing, (set, list, tuple)):
+        missing_ids = set(current_missing)
+    else:
+        missing_ids = {"__all__"} if current_missing else set()
+    if missing_ids:
+        row["current_sensor_missing"] = sorted(missing_ids)
+        row.setdefault("warnings", []).append(
+            {"type": "current_sensor_missing", "room_ids": sorted(missing_ids)})
+    blocking_quality = {rid for rid, q in quality.items()
+                        if q.get("blocking", q.get("directional_status") == "excluded")}
     if old_status in BLOCKED:
         row["status"] = old_status
-    elif status == "expired":
-        row["status"] = "night_cycle_expired"
     elif status == "collecting":
         row["status"] = "settling"
     elif status == "initial_reference_required":
         row["status"] = "initial_flow_reference_required"
-    elif status not in ("active", "final") or night.get("status") != "observed":
+    elif status not in ("active", "final", "expired") or night.get("status") != "observed":
+        # "expired"/"final" only appear in legacy saved cycles; the cycle
+        # itself no longer expires, so they never block a valid verdict.
         row["status"] = "insufficient_data"
     else:
         row["status"] = "review_conditions"
     for rid, item in physical.items():
         rep = item["reference"]
         evidence = deepcopy(night.get("rooms", {}).get(rep, {}))
-        if night.get("status") != "observed" or row["status"] != "review_conditions":
+        room_blocked = (rep in blocking_quality or rid in blocking_quality
+                        or rep in missing_ids or rid in missing_ids
+                        or "__all__" in missing_ids)
+        if night.get("status") != "observed" or row["status"] != "review_conditions" or room_blocked:
             evidence.update(status="insufficient_data", direction="observe")
         q = quality.get(rep, {})
         r = row["rooms"][rid] = {"name": item["name"], "circuits": deepcopy(item["circuits"]),
                                  "direction": "observe", "night_evidence": evidence,
-                                 "mean_error_c": None, "relative_error_c": evidence.get("night_relative_c")}
+                                 "mean_error_c": None, "relative_error_c": evidence.get("night_relative_c"),
+                                 "comparable_nights": evidence.get("comparable_nights"),
+                                 "confidence": evidence.get("confidence"),
+                                 "confidence_level": evidence.get("confidence_level")}
+        if room_blocked:
+            r["confidence"] = None
+            r["confidence_level"] = None
+            r["blocked_reason"] = ("sensor_quality_excluded" if rep in blocking_quality
+                                   or rid in blocking_quality else "current_sensor_missing")
         if item.get("shared_room_ids"):
             r["shared_room_ids"] = item["shared_room_ids"]
             r["hydraulic_status"] = "shared_reference_direction"
         if q:
             r["sensor_quality_status"] = q["directional_status"]
-        if evidence.get("status") != "observed" or q or not effect:
+            if q.get("flat_only") and not q.get("blocking"):
+                # Constant 24 h value: normal, informative only.
+                r["sensor_quality_note"] = "flat_value_normal"
+        if evidence.get("status") != "observed" or room_blocked or not effect:
             continue
         direction = evidence.get("direction")
         effect_status = effect.get("status")
@@ -102,21 +208,30 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
         else:
             r["review_candidate"] = {"direction": direction, "basis": "night_relative",
                                      "prior_effect_unresolved": True,
+                                     "confidence": evidence.get("confidence"),
                                      "comparable_nights": evidence.get("comparable_nights", 0)}
     # Never infer source-level balance from daytime evidence alone. The older
     # stricter curve gate still applies, even when all nighttime references agree.
     balanced = bool(row["rooms"]) and all(r["direction"] == "hold" for r in row["rooms"].values())
-    if not balanced or quality or effect.get("group_pending") or effect.get("status") != "no_adjustment":
+    if not balanced or blocking_quality or effect.get("group_pending") or effect.get("status") != "no_adjustment":
         for key in ("balance_hours", "supply_candidate", "supply_pending_adjustment",
                     "common_direction", "common_supply_direction"):
             row.pop(key, None)
         row["curve_gate"] = "balance_required" if row["status"] == "review_conditions" else "balance_data_required"
     else:
         row["curve_gate"] = old_gate
+    if cycle.get("single_change_warning"):
+        row["single_change_warning"] = True
+        row.setdefault("warnings", []).append({
+            "type": "single_change_too_soon",
+            "hours_since_previous_anchor": cycle.get("hours_since_previous_anchor"),
+            "recommended_wait_hours": 48})
+    row["actionability"] = build_actionability(row, night, cycle)
 
 
 def activate(topology, series, now, journal, since, reviews, advice, *, tz,
-             valve_positions=None, start_hour=18, end_hour=8, current_missing=(), cache=None):
+             valve_positions=None, start_hour=18, end_hour=8, current_missing=(), cache=None,
+             room_quality_overrides=None):
     from .night_review_runtime import attach_night_review
     from .curve_gate import group_inputs
     from .shared_thermal_groups import project
@@ -145,20 +260,32 @@ def activate(topology, series, now, journal, since, reviews, advice, *, tz,
         cycle = row.get("night_cycle", {})
         quality = {}
         effect = {}
-        missing = False
-        if cycle.get("status") in ("active", "final"):
+        missing = set()
+        if cycle.get("status") in ("active", "final", "expired"):
             rooms, _ = group_inputs(topology, zid, journal)
             if rooms:
                 key = (since, cycle["window_start"], cycle["window_end"],
-                       tuple(tuple(sorted(r.items())) for r in rooms))
+                       tuple(tuple(sorted(r.items())) for r in rooms),
+                       str(sorted((room_quality_overrides or {}).items(),
+                                  key=lambda item: item[0])))
                 quality = cached(cache, ("quality", zid), key, lambda: directional_quality(
-                    observations, rooms, cycle["window_start"], cycle["window_end"], complete_window=False))
+                    observations, rooms, cycle["window_start"], cycle["window_end"],
+                    complete_window=False, user_overrides=room_quality_overrides))
                 refs = {r["id"] for r in rooms}
-                missing = "__outdoor__" in current_missing or any(aliases.get(r, r) in refs for r in current_missing)
-                effect = enrich_effect(latest_effect(topology, series, now, journal, since, zid,
-                                                       {r: {} for r in physical}), reviews, since)
+                # Per-room degradation only; outdoor missing now does not
+                # cancel verdicts from complete nights.
+                missing = {aliases.get(r, r) for r in current_missing
+                           if r != "__outdoor__" and aliases.get(r, r) in refs}
+                effect = enrich_effect(latest_effect(
+                    topology, series, now, journal, since, zid,
+                    {r: {} for r in physical},
+                    room_quality_overrides=room_quality_overrides), reviews, since)
                 if effect.get("status") == "observed_effect" and "saved_review" not in effect:
                     effect = {**effect, "review_token": effect_token(effect)}
         apply_directions(row, physical, quality, effect, current_missing=missing)
     apply_valve_limits(topology, advice, valve_positions or {})
+    for row in advice.values():
+        if "actionability" in row:
+            row["actionability"] = build_actionability(
+                row, row.get("night_review", {}), row.get("night_cycle", {}))
     return advice

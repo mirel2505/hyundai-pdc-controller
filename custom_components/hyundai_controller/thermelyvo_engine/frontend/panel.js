@@ -93,6 +93,123 @@ class IrpatEfficiencyPanel extends HTMLElement {
     return {value:Number.isFinite(value)&&value>=0?value:null,timestamp:latest?.timestamp||null};
   }
 
+  parseFlowValue(value) {
+    if(value===null||value===undefined||String(value).trim()==="")return null;
+    const parsed=Number(String(value).trim().replace(",","."));
+    return Number.isFinite(parsed)?parsed:null;
+  }
+
+  liveManifoldTotal(entry, manifold) {
+    // Prefer an explicitly cumulative live total (heat-pump pump + boiler in
+    // AHS). source_live_m3h is the single recorded source sensor, so it is
+    // used for the floats but never presented as a confirmed AHS total.
+    const hydraulic=entry.hub_hydraulic?.[manifold.id]||{};
+    const cumulative=[["hub_hydraulic.total_live_m3h",hydraulic.total_live_m3h],
+      ["hub_hydraulic.manifold_total_live_m3h",hydraulic.manifold_total_live_m3h],
+      ["hub_hydraulic.live_total_m3h",hydraulic.live_total_m3h],
+      ["hub_hydraulic.source_total_live_m3h",hydraulic.source_total_live_m3h],
+      ["hub_hydraulic.water_flow_m3h",hydraulic.water_flow_m3h],
+      ["total_live_m3h",entry.total_live_m3h],["water_flow_m3h",entry.water_flow_m3h]];
+    for(const [field,value] of cumulative)
+      if(Number.isFinite(value)&&value>=0)return {m3h:value,cumulative:true,field};
+    if(Number.isFinite(hydraulic.source_live_m3h)&&hydraulic.source_live_m3h>=0)
+      return {m3h:hydraulic.source_live_m3h,cumulative:false,field:"hub_hydraulic.source_live_m3h"};
+    return null;
+  }
+
+  adviceEvidence(a) {
+    const rooms=[...Object.values(a?.rooms||{}),...Object.values(a?.night_previous?.rooms||{})];
+    const nights=key=>{const values=[a?.[key],a?.night_review?.[key],
+      ...rooms.map(r=>r?.night_evidence?.[key]??r?.evidence?.[key])].filter(Number.isFinite);
+      return values.length?Math.max(...values):null;};
+    const confidence=[a?.confidence,a?.confidence_score,a?.night_review?.confidence,
+      a?.night_review?.confidence_score].find(v=>Number.isFinite(v)||(typeof v==="string"&&v.trim()!==""));
+    return {comparableNights:nights("comparable_nights"),validNights:nights("valid_nights"),
+      confidence:confidence??null};
+  }
+
+  confidenceLabel(value) {
+    if(typeof value==="string")return value;
+    if(!Number.isFinite(value))return null;
+    return Math.round(value<=1?value*100:value)+"%";
+  }
+
+  appendAdviceEvidence(parent,a) {
+    const evidence=this.adviceEvidence(a),confidence=this.confidenceLabel(evidence.confidence);
+    if(confidence!==null)parent.append(this.node("small",
+      this.t("Scor de încredere: ","Confidence score: ")+confidence,"muted"));
+    if(evidence.comparableNights!==null)parent.append(this.node("small",
+      this.t("Concluzie din ","Conclusion from ")+evidence.comparableNights+
+      this.t(" nopți comparabile"," comparable nights")+
+      (evidence.validNights!==null?" · "+evidence.validNights+this.t(" nopți valide"," valid nights"):""),"muted"));
+    const journal=a?.before_after||a?.journal_before_after||a?.before_after_journal;
+    const rows=Array.isArray(journal)?journal:(journal?[journal]:[]);
+    for(const row of rows){
+      if(!row||typeof row!=="object")continue;
+      const parts=[];
+      if(row.label||row.name)parts.push(row.label||row.name);
+      const pair=(before,after,unit)=>{if(Number.isFinite(before)&&Number.isFinite(after))
+        parts.push(before.toFixed(2)+" → "+after.toFixed(2)+" "+unit);};
+      pair(row.flow_before_lmin??row.before_lmin,row.flow_after_lmin??row.after_lmin,"l/min");
+      pair(row.error_before_c??row.before_error_c,row.error_after_c??row.after_error_c,"°C");
+      if(row.outcome)parts.push(row.outcome);
+      if(parts.length)parent.append(this.node("small",
+        this.t("Jurnal înainte/după: ","Before/after journal: ")+parts.join(" · "),"muted"));
+    }
+    const effect=a?.adjustment_effect;
+    if(effect?.flow&&Number.isFinite(effect.flow.before_lmin)&&Number.isFinite(effect.flow.normalized_after_lmin))
+      parent.append(this.node("small",this.t("Jurnal înainte/după · debit: ","Before/after journal · flow: ")+
+        effect.flow.before_lmin.toFixed(2)+" → "+effect.flow.normalized_after_lmin.toFixed(2)+" l/min"+
+        (Number.isFinite(effect.before_error_c)&&Number.isFinite(effect.after_error_c)?
+          " · "+this.t("abatere ","error ")+effect.before_error_c.toFixed(2)+" → "+effect.after_error_c.toFixed(2)+" °C":""),"muted"));
+  }
+
+  appendAdviceStatus(parent,entry,a) {
+    // Never leave the user with a bare "insufficient data": always state what
+    // is missing, since when data is collected, when a decision is possible
+    // and what can be done right now. Monitoring never expires.
+    const evidence=this.adviceEvidence(a);
+    const since=a.collection_started_at??a.night_cycle?.anchor_at??a.last_adjustment_at??a.window_start;
+    const elapsed=a.elapsed_hours??a.night_cycle?.elapsed_hours;
+    const earliest=a.earliest_review_at??a.night_cycle?.earliest_review_at;
+    if(a.status==="review_conditions"){
+      parent.append(this.node("p",this.t("Recomandări vizibile nonstop lângă debitmetrele de mai sus","Advice stays visible beside the flow meters above")+
+        (evidence.comparableNights!==null?this.t(", din ",", from ")+evidence.comparableNights+this.t(" nopți comparabile"," comparable nights"):
+          this.t(", din ultimele nopți complete disponibile",", from the latest complete nights available"))+"."));
+    }else{
+      const missing={
+        adjustment_in_progress:this.t("Reglaje în desfășurare: lipsește salvarea tuturor citirilor noi. Acum: termină reglajele fizice, recitește toate debitmetrele și salvează; atunci pornește automat următorul ciclu de 48 h.","Adjustments in progress: the complete new readings are not saved yet. Now: finish the physical adjustments, reread every meter and save; the next 48 h cycle then starts automatically."),
+        collecting:this.t("Se colectează date: mai e nevoie de nopți comparabile (minimum 48 h). Acum: nu modifica debitele după temperaturile instantanee; lasă încălzirea normală și verifică debitmetrele de mai sus.","Collecting data: more comparable nights are needed (at least 48 h). Now: do not adjust flows from instantaneous temperatures; keep normal heating and check the meters above."),
+        settling:this.t("Stabilizare după ultimul reglaj: mai e nevoie de nopți comparabile după schimbare. Acum: nu regla din nou; monitorizarea continuă și recomandarea apare aici și lângă debitmetre.","Settling after the last adjustment: more comparable nights after the change are needed. Now: do not adjust again; monitoring continues and advice will appear here and beside the meters."),
+        insufficient_data:this.t("Acoperire insuficientă: lipsesc nopți comparabile/valide sau citiri comune suficiente. Acum: verifică dacă senzorii de cameră și cel exterior raportează; nu regla pe baza zilei. Concluzia vine din nopți (18:00–08:00), imediat ce sunt destule.","Insufficient coverage: comparable/valid nights or enough common readings are missing. Now: check that room and outdoor sensors report; do not adjust from daytime data. The conclusion comes from nights (18:00–08:00) as soon as there are enough."),
+        insufficient_block_data:this.t("Acoperire insuficientă într-un interval: lipsesc citiri comune într-o parte a nopții. Acum: verifică senzorii care nu raportează; colectarea continuă fără expirare.","Insufficient coverage in one interval: common readings are missing in part of the night. Now: check sensors that do not report; collection continues without expiry."),
+        weather_not_comparable:this.t("Vreme necomparabilă sau sarcină termică mică: nopțile nu pot fi comparate corect încă. Acum: nu regla; monitorizarea continuă și reevaluarea e orară.","Non-comparable weather or low heating demand: nights cannot be compared fairly yet. Now: do not adjust; monitoring continues with hourly reassessment."),
+        sensor_quality_review:this.t("Unele citiri trebuie verificate, dar asta nu blochează restul casei: o valoare constantă 24 h e normală la pardoseală (inerție termică). Acum: confirmă mai jos citirile care corespund temperaturii simțite; camerele cu date suficiente își păstrează recomandările.","Some readings need review, but that does not block the rest of the house: a flat 24 h value is normal with floor heating (thermal inertia). Now: confirm below the readings that match the felt temperature; rooms with enough data keep their advice."),
+        initial_flow_reference_required:this.t("Lipsesc debitele inițiale. Acum: înregistrează debitele tuturor circuitelor în formularul de sub distribuitor (zecimale acceptate, ex. 1,2); apoi colectarea de 48 h pornește automat.","Initial flows are missing. Now: record every circuit flow in the form under the manifold (decimals accepted, e.g. 1,2); the 48 h collection then starts automatically."),
+        collection_blocked:this.t("Colectare blocată de asociere/configurație. Acum: verifică asocierea camerelor și circuitelor în configurator; debitmetrele de mai sus rămân vizibile.","Collection blocked by mapping/configuration. Now: review room and loop mapping in setup; the meters above stay visible."),
+        configure_rooms:this.t("Lipsește asocierea completă camere–circuite. Acum: completeaz-o în configurator, apoi înregistrează debitele inițiale.","Complete room–loop mapping is missing. Now: complete it in setup, then record the initial flows."),
+        configure_outdoor:this.t("Lipsește senzorul exterior. Acum: alege-l în configurator; fără el nopțile nu pot fi comparate.","The outdoor sensor is missing. Now: choose it in setup; nights cannot be compared without it."),
+        configure_operation:this.t("Regimul de încălzire nu e confirmat. Acum: confirmă-l în configurator; colectarea pornește după confirmare.","Heating operation is not confirmed. Now: confirm it in setup; collection starts after confirmation."),
+        shared_reference_incompatible:this.t("Referințe de temperatură incompatibile. Acum: verifică țintele și calibrarea camerelor cu senzor comun.","Incompatible temperature references. Now: check targets and calibration of rooms sharing a sensor."),
+        night_cycle_expired:this.t("Cele 48 h au trecut: monitorizarea continuă fără expirare, cu reevaluare orară. Acum: urmărește recomandările lângă debitmetre; dacă nu poți regla fizic azi, ele rămân vizibile și se actualizează.","The 48 h have passed: monitoring continues without expiry, reassessed hourly. Now: follow the advice beside the meters; if you cannot adjust physically today, it stays visible and keeps updating.")
+      };
+      parent.append(this.node("p",missing[a.status]||this.t("Încă nu există un verdict ferm (stare: ","No firm verdict yet (status: ")+a.status+this.t("). Monitorizarea continuă; verifică debitmetrele de mai sus și detaliile analizei mai jos.","). Monitoring continues; check the meters above and the analysis details below.")));
+    }
+    if(Number.isFinite(since))parent.append(this.node("small",
+      this.t("Colectează de la: ","Collecting since: ")+new Date(since*1000).toLocaleString()+
+      (Number.isFinite(elapsed)?" · "+elapsed.toFixed(1)+this.t(" h scurse"," h elapsed"):""),"muted"));
+    else if(Number.isFinite(elapsed))parent.append(this.node("small",
+      this.t("Timp de colectare scurs: ","Collection elapsed: ")+elapsed.toFixed(1)+" h","muted"));
+    if(Number.isFinite(earliest)){
+      const past=earliest*1000<=Date.now();
+      parent.append(this.node("small",past?
+        this.t("Termenul minim de 48 h a trecut; reevaluare orară, fără ciclu nou obligatoriu.","The 48 h minimum has passed; hourly reassessment, no new cycle required."):
+        this.t("Poate decide cel mai devreme: ","Earliest decision: ")+new Date(earliest*1000).toLocaleString(),"muted"));
+    }
+    if(a.collection_progress)parent.append(this.node("small",
+      this.t("Observații comune: ","Common observations: ")+a.collection_progress.observed_slots+"/"+a.collection_progress.required_slots,"muted"));
+  }
+
   card(title, value) {
     const e = this.node("div", undefined, "card metric");
     e.append(this.node("div", title, "muted"), this.node("strong", value));
@@ -100,7 +217,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
   }
 
   flowSummary(circuits, flows) {
-    const values=circuits.map(c=>flows[c.id]).filter(v=>v!==undefined&&v!==null&&String(v).trim()!==""&&Number.isFinite(Number(v))&&Number(v)>=0).map(Number);
+    const values=circuits.map(c=>this.parseFlowValue(flows[c.id])).filter(v=>v!==null&&v>=0);
     return {count:values.length,total:values.reduce((a,b)=>a+b,0),complete:circuits.length>0&&values.length===circuits.length};
   }
 
@@ -230,8 +347,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const fields=this.node("div",undefined,"flow-fields");
     const numeric=(caption,value,update)=>{
       const label=this.node("label",caption);
-      const input=this.node("input");input.type="number";input.min="0";input.step="any";input.value=value??"";
-      input.placeholder="—";
+      const input=this.node("input");input.type="text";input.inputMode="decimal";input.autocomplete="off";
+      input.value=value??"";input.placeholder="—";input.title=this.t("Zecimale acceptate: 1,2 sau 1.2","Decimals accepted: 1,2 or 1.2");
       input.addEventListener("input",()=>update(input.value));
       label.append(input);return label;
     };
@@ -291,13 +408,13 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const measurementStatus=this.node("p","","muted");measurementStatus.setAttribute("role","status");
     const elapsed=()=>draft.measurement&&Number.isFinite(draft.measurementReceivedAt)?Math.max(0,Math.floor((Date.now()-draft.measurementReceivedAt)/1000)):null;
     const windowOpen=()=>elapsed()!==null&&elapsed()<1200;
-    const clearReadings=()=>{draft.flows={};for(const input of fields.querySelectorAll("input[type=number]"))input.value="";updateTotal();};
+    const clearReadings=()=>{draft.flows={};for(const input of fields.querySelectorAll("input[inputmode=decimal]"))input.value="";updateTotal();};
     const showWindow=()=>{
       const sensor=method.value==="sensor",age=elapsed(),open=windowOpen();
       start.hidden=measurementStatus.hidden=!sensor;
       start.disabled=starting||!select.value||this.journalSaving;
       start.textContent=draft.measurement?this.t("Repornește măsurarea","Restart measurement"):this.t("Începe măsurarea debitmetrelor","Start flow measurement");
-      for(const input of fields.querySelectorAll("input[type=number]"))input.disabled=starting||(sensor&&!open);
+      for(const input of fields.querySelectorAll("input[inputmode=decimal]"))input.disabled=starting||(sensor&&!open);
       if(sensor)measurementStatus.textContent=starting?this.t("Se pornește măsurarea…","Starting measurement…"):draft.windowError||(!draft.measurement?this.t("Pasul 1: pornește măsurarea. Pasul 2: citește și introdu toate debitele fără reglaje suplimentare.","Step 1: start measurement. Step 2: enter all flow readings without further adjustments."):!open?this.t("Fereastra a expirat. Repornește și recitește debitmetrele.","The window expired. Restart and reread the meters."):this.t("Măsurare: ","Measurement: ")+age+" s · "+(age<20?this.t("Așteaptă încă ","Wait another ")+(20-age)+" s":this.t("Poți salva după completarea tuturor citirilor; stabilitatea se verifică la salvare.","Save once all readings are complete; stability is checked on save.")));
       updateReady();
     };
@@ -317,19 +434,20 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const noteLabel=this.node("label",this.t("Observații","Notes"));
     const note=this.node("textarea");note.maxLength=2000;note.value=draft.note;
     note.addEventListener("input",()=>{draft.note=note.value;});noteLabel.append(note);form.append(noteLabel);
+    form.append(this.node("p",this.t("Debitele acceptă zecimale estimate între gradații: 1,2 sau 1.2 l/min.","Flows accept decimals estimated between graduations: 1,2 or 1.2 l/min."),"muted"));
     form.append(this.node("p",this.t("Completează toate citirile fizice. După reglaj, recitește și circuitele neatinse. Integrarea nu comandă debitmetrele.","Complete all physical readings. After adjustment, reread untouched loops too. The integration does not control flow meters."),"muted"));
     const unchanged=this.node("input");unchanged.type="checkbox";
     if(ref&&draft.phase==="observation"){unchanged.required=true;unchanged.checked=!!draft.unchanged;unchanged.addEventListener("change",()=>{draft.unchanged=unchanged.checked;updateReady();});const label=this.node("label",this.t("Confirm că nu am modificat fizic niciun debitmetru și regimul hidraulic este comparabil.","I confirm no physical valve adjustment and comparable hydraulic conditions."));label.prepend(unchanged);form.append(label);}
     const save=this.node("button",active?this.t("Finalizează reglajele","Finish adjustments"):ref?this.t("Salvează noile citiri","Save new readings"):this.t("Salvează referința inițială","Save initial reference"));save.type="submit";save.disabled=this.journalSaving||!circuits.length;
     const message=this.node("p",draft.message,"muted");message.setAttribute("role","status");
     form.append(save,message);
-    updateReady=()=>{const complete=this.flowSummary(circuits,draft.flows).complete;const sensor=method.value==="sensor";const manualOK=active?(draft.source!==""&&Number.isFinite(Number(draft.source))&&Number(draft.source)>0):draft.source===""||(Number.isFinite(Number(draft.source))&&Number(draft.source)>=0);const adjustedOK=!adjusting()||(!!draft.previous_id&&circuits.some(c=>draft.adjusted[c.id]));save.disabled=this.journalSaving||starting||!complete||!adjustedOK||(unchanged.required&&!unchanged.checked)||(sensor?(!windowOpen()||elapsed()<20):!manualOK);};
+    updateReady=()=>{const complete=this.flowSummary(circuits,draft.flows).complete;const sensor=method.value==="sensor";const sourceValue=this.parseFlowValue(draft.source);const manualOK=active?(sourceValue!==null&&sourceValue>0):draft.source===""||(sourceValue!==null&&sourceValue>=0);const adjustedOK=!adjusting()||(!!draft.previous_id&&circuits.some(c=>draft.adjusted[c.id]));save.disabled=this.journalSaving||starting||!complete||!adjustedOK||(unchanged.required&&!unchanged.checked)||(sensor?(!windowOpen()||elapsed()<20):!manualOK);};
     updateReady();
     if(draft.editing){const tick=()=>{if(!form.isConnected)return;showWindow();setTimeout(tick,250);};setTimeout(tick,250);}
     form.addEventListener("submit",async event=>{
       event.preventDefault();
       if(this.journalSaving||!this._hass||save.disabled) return;
-      const readings=Object.fromEntries(circuits.filter(c=>draft.flows[c.id]!==undefined&&draft.flows[c.id]!=="").map(c=>[c.id,Number(draft.flows[c.id])]));
+      const readings=Object.fromEntries(circuits.filter(c=>this.parseFlowValue(draft.flows[c.id])!==null).map(c=>[c.id,this.parseFlowValue(draft.flows[c.id])]));
       if(Object.keys(readings).length!==circuits.length|| (adjusting()&&!draft.previous_id)){
         message.textContent=this.t("Introdu toate debitele circuitelor.","Enter every circuit flow reading.");return;
       }
@@ -347,7 +465,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         if(!draft.sourceEntity){message.textContent=this.t("Alege senzorul de debit.","Choose a flow sensor.");this.reportActionError(message.textContent,"journal_append");return;}
         if(!draft.measurement){message.textContent=this.t("Începe întâi măsurarea.","Start the measurement first.");this.reportActionError(message.textContent,"journal_append");return;}
         request.source_flow_entity_id=draft.sourceEntity;request.measurement_token=draft.measurement.token;
-      }else if(draft.source!=="")request.source_total_m3h=Number(draft.source);
+      }else if(draft.source!=="")request.source_total_m3h=this.parseFlowValue(draft.source);
       this.journalSaving=true;save.disabled=true;
       try{
         await this._hass.callWS(request);
@@ -1832,9 +1950,15 @@ class IrpatEfficiencyPanel extends HTMLElement {
 
   qualityAndAdaptiveDetails(parent,a,names) {
     if(a.directional_reassessment?.status==="manual_review")parent.append(this.node("p",this.t("48 h reevaluate: direcții noi de verificat manual. Învățarea efectului anterior este separată; fără calcul numeric de debit.","48 h reassessed: new directions for manual review. Previous-effect learning is separate; no numerical flow calculation."),"muted"));
-    const labels={isolated_spike:this.t("Salt izolat de minimum 3°C","Isolated jump of at least 3°C"),flat_with_changing_peers:this.t("Valoare constantă 24 h cu exterior și alte camere variabile","Flat for 24 h while outdoors and peers vary"),large_room_excursion:this.t("Variație mare față de celelalte camere","Large excursion relative to other rooms"),insufficient_room_coverage:this.t("Date insuficiente pentru această cameră","Insufficient observations for this room")};
-    for(const [rid,q] of Object.entries(a.sensor_quality||{}))parent.append(this.node("p",(names.get(rid)||rid)+" · "+(q.flags||[]).map(f=>labels[f]||f).join(" · ")+(q.directional_status==="warning"?this.t(" · Avertisment, analiza continuă"," · Warning, analysis continues"):q.directional_status==="excluded"?this.t(" · Cameră exclusă temporar"," · Room temporarily excluded"):""),"muted"));
-    if(Object.keys(a.sensor_quality||{}).length)parent.append(this.node("small",this.t("Semnale de verificat, nu defect confirmat. Istoricul original rămâne neschimbat. Recomandările consultative pentru camerele cu date suficiente continuă; calculul numeric și reglajul global rămân protejate.","Flags to investigate, not confirmed faults. Original history is unchanged. Advisory directions for rooms with adequate data continue; numerical and global adjustments stay guarded."),"muted"));
+    const labels={isolated_spike:this.t("Salt izolat de minimum 3°C","Isolated jump of at least 3°C"),flat_with_changing_peers:this.t("Valoare constantă 24 h — notă informativă, normală la pardoseală (inerție termică)","Flat for 24 h — informative note, normal with floor heating (thermal inertia)"),large_room_excursion:this.t("Variație mare față de celelalte camere","Large excursion relative to other rooms"),insufficient_room_coverage:this.t("Date insuficiente pentru această cameră","Insufficient observations for this room")};
+    for(const [rid,q] of Object.entries(a.sensor_quality||{})){
+      const flatOnly=(q.flags||[]).length>0&&(q.flags||[]).every(f=>f==="flat_with_changing_peers");
+      parent.append(this.node("p",(names.get(rid)||rid)+" · "+(q.flags||[]).map(f=>labels[f]||f).join(" · ")+
+        (flatOnly?this.t(" · nu blochează recomandările"," · does not block advice"):
+         q.directional_status==="warning"?this.t(" · Avertisment, analiza continuă"," · Warning, analysis continues"):
+         q.directional_status==="excluded"?this.t(" · Cameră exclusă temporar, restul casei continuă"," · Room temporarily excluded, the rest of the house continues"):""),"muted"));
+    }
+    if(Object.keys(a.sensor_quality||{}).length)parent.append(this.node("small",this.t("O valoare constantă 24 h poate fi temperatura reală a unei pardoseli cu inerție mare: e o notă informativă, nu un defect confirmat și nu blochează reglajul celorlalte camere. Istoricul original rămâne neschimbat.","A flat 24 h value can be the real temperature of a high-inertia floor: it is an informative note, not a confirmed fault, and does not block adjustments for the other rooms. Original history is unchanged."),"muted"));
     const q=a.primary_review;
     const gaps=a.observation_gaps;
     if(gaps?.missing_slots)parent.append(this.node("small",this.t("Intervale fără date: ","Missing slots: ")+gaps.missing_slots+" · "+this.t("gol maxim: ","longest gap: ")+gaps.longest_gap_minutes+" min. "+this.t("Nu sunt completate sau interpretate ca debit zero.","Not filled or interpreted as zero flow."),"muted"));
@@ -1872,50 +1996,41 @@ class IrpatEfficiencyPanel extends HTMLElement {
   }
 
   flowAdviceGate(entry) {
+    // Rendered AFTER the manifolds: meters and per-loop advice come first on
+    // the flows page; this card carries the actionable status plus the
+    // folded analysis details (day/night means, quality notes).
     const box=this.node("section",undefined,"card advice-card flow-advice-gate");
-    box.append(this.node("h3",this.t("Recomandări la debitmetre","Advice at flow meters")));
+    box.append(this.node("h3",this.t("Analiză și pași următori","Analysis and next steps")));
     if(this.displayMode!=="heating"){
       box.append(this.node("p",this.t("Reglajele consultative sunt disponibile doar pentru încălzire.","Advisory adjustments are available for heating only.")));
       return box;
     }
     const rows=Object.entries(entry.balance_advice||{});
-    if(!rows.length)box.append(this.node("p",this.t("Nu sunt încă recomandări disponibile.","No advice available yet.")));
-    const reasons={
-      adjustment_in_progress:this.t("Reglaje în desfășurare. Monitorizarea continuă; noua perioadă începe numai la salvarea tuturor debitelor.","Adjustments in progress. Monitoring continues; a new period begins only when all readings are saved."),
-      collecting:this.t("Colectare date: nu modifica debitele pe baza temperaturilor instantanee.","Collecting data: do not adjust flows based on instantaneous temperatures."),
-      settling:this.t("Stabilizare după ultimul reglaj.","Settling after the last adjustment."),
-      insufficient_data:this.t("Acoperire insuficientă a datelor.","Insufficient data coverage."),
-      insufficient_block_data:this.t("Acoperire insuficientă într-un interval de 6 ore.","Insufficient six-hour block coverage."),
-      weather_not_comparable:this.t("Vreme necomparabilă sau sarcină termică mică.","Non-comparable weather or low heating demand."),
-      sensor_quality_review:this.t("Verifică senzorii înainte de reglaje.","Review sensors before adjusting."),
-      initial_flow_reference_required:this.t("Înregistrează debitele inițiale mai jos.","Record initial flows below."),
-      collection_blocked:this.t("Colectare blocată; verifică asocierea și configurația.","Collection blocked; review mapping and configuration."),
-      configure_rooms:this.t("Verifică asocierea camerelor și circuitelor.","Review room and loop mapping."),
-      configure_outdoor:this.t("Configurează senzorul exterior.","Configure outdoor sensor."),
-      configure_operation:this.t("Verifică regimul de încălzire.","Review heating operation."),
-      shared_reference_incompatible:this.t("Referințe de temperatură incompatibile.","Incompatible temperature references.")
-    };
+    if(!rows.length)box.append(this.node("p",this.t("Încă nu există o analiză pentru această zonă. Acum: verifică distribuitorul, circuitele și camerele de mai sus și înregistrează debitele inițiale în formularul de sub distribuitor; colectarea de 48 h (nopți comparabile) pornește automat, iar recomandările vor apărea lângă fiecare debitmetru, vizibile nonstop.","No analysis exists for this zone yet. Now: check the manifold, loops and rooms above and record the initial flows in the form under the manifold; the 48 h collection (comparable nights) starts automatically and advice will appear beside every meter, visible at all times.")));
     for(const [id,a] of rows){
       const zone=this.node("div",undefined,"advice-zone");
       zone.append(this.node("strong",a.name||this.t("Zonă de încălzire","Heating zone")));
-      this.appendBalanceReference(zone,a);
-      this.qualityAndAdaptiveDetails(zone,a,new Map((entry.topology.rooms||[]).map(r=>[r.id,r.name])));
+      this.appendAdviceStatus(zone,entry,a);
+      this.appendAdviceEvidence(zone,a);
+      const details=this.node("details",undefined,"analysis-details");
+      details.append(this.node("summary",this.t("Detalii analiză · medii zi/noapte, avertismente","Analysis details · day/night means, warnings")));
+      this.appendBalanceReference(details,a);
+      this.qualityAndAdaptiveDetails(details,a,new Map((entry.topology.rooms||[]).map(r=>[r.id,r.name])));
+      if(details.childNodes.length>1)zone.append(details);
       if(a.status==="review_conditions"){
         const key=this.adviceReviewKey(entry,id,a);
-        if(a.advice_basis==="night_relative")zone.append(this.node("p",this.t("Indicații actualizate automat; verifică fizic înainte de reglaj.","Directions update automatically; verify locally before adjusting.")));
-        else if(this.reviewedWindows.has(key))zone.append(this.node("p",this.t("Analiză confirmată. Indicațiile apar lângă circuitele de mai jos.","Analysis confirmed. Directions appear beside the loops below.")));
+        if(a.advice_basis==="night_relative")zone.append(this.node("p",this.t("Indicații actualizate automat din nopți comparabile; verifică fizic înainte de reglaj. Reglajul îl poți face ziua: recomandarea rămâne vizibilă.","Directions update automatically from comparable nights; verify locally before adjusting. You can adjust during the day: the advice stays visible.")));
+        else if(this.reviewedWindows.has(key))zone.append(this.node("p",this.t("Analiză confirmată. Indicațiile apar lângă circuitele de mai sus.","Analysis confirmed. Directions appear beside the loops above.")));
         else this.appendAdviceConfirmation(zone,key,a);
         for(const [rid,q] of Object.entries(a.sensor_quality||{})){
           if(q.directional_status!=="warning")continue;
           const name=entry.topology.rooms.find(r=>r.id===rid)?.name||rid;
           const qualityKey="quality:"+key+":"+rid;
           if(this.reviewedWindows.has(qualityKey))zone.append(this.node("small",this.t("Citire confirmată pentru această analiză: ","Reading acknowledged for this analysis: ")+name,"muted"));
-          else {const b=this.node("button",this.t("Confirmă citirea: ","Confirm reading: ")+name);b.type="button";b.onclick=()=>{this.reviewedWindows.add(qualityKey);this.render();};zone.append(b);}
+          else {const save=async decision=>{try{entry.room_quality_overrides=await this._hass.callWS({type:"hyundai_controller_thermelyvo/room_quality_override",entry_id:entry.entry_id,room_id:rid,decision,confirmed:true});this.reviewedWindows.add(qualityKey);}catch(e){this.reportActionError(e?.message||this.t("Decizie nesalvată","Decision not saved"),"room_quality_override");return;}await this.refresh();this.render();};
+            const b=this.node("button",this.t("Senzorul e bun, asta e temperatura: ","Sensor is fine, this is the temperature: ")+name);b.type="button";b.onclick=()=>save("confirmed_ok");zone.append(b);
+            const x=this.node("button",this.t("Exclude camera din calcul: ","Exclude room from calculation: ")+name);x.type="button";x.onclick=()=>save("excluded");zone.append(x);}
         }
-      }else{
-        zone.append(this.node("p",reasons[a.status]||this.t("Nu există încă o indicație de reglaj validată.","No validated adjustment direction yet."),"muted"));
-        if(a.collection_progress)zone.append(this.node("small",this.t("Observații comune: ","Common observations: ")+a.collection_progress.observed_slots+"/"+a.collection_progress.required_slots,"muted"));
-        if(a.remaining_hours>0)zone.append(this.node("small",this.t("Reevaluare cel mai devreme: ","Earliest reassessment: ")+new Date(a.earliest_review_at*1000).toLocaleString(),"muted"));
       }
       if(!entry.adjustment_session&&a.status==="review_conditions"){
         for(const m of entry.topology.manifolds.filter(m=>m.zone_id===id&&entry.hub_hydraulic?.[m.id]?.reference)){
@@ -1931,12 +2046,13 @@ class IrpatEfficiencyPanel extends HTMLElement {
     }
     return box;
   }
-
   loopAdvice(entry,manifold,circuit) {
     const a=entry.balance_advice?.[manifold.zone_id];
     const r=a?.rooms?.[circuit.room_id];
-    if(this.displayMode!=="heating"||a?.status!=="review_conditions"||
-       !r?.circuits?.some(c=>c.id===circuit.id&&c.manifold_id===manifold.id))return null;
+    if(this.displayMode!=="heating")return null;
+    if(a?.status!=="review_conditions"||
+       !r?.circuits?.some(c=>c.id===circuit.id&&c.manifold_id===manifold.id))
+      return {status:"pending",row:r||null,zone:a||null};
     const key=this.adviceReviewKey(entry,manifold.zone_id,a);
     if(a.advice_basis!=="night_relative"&&!this.reviewedWindows.has(key))return {status:"review"};
     const shared=!!r.shared_room_ids?.length;
@@ -1959,6 +2075,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       decrease:this.t("Redu debitul","Reduce flow"),
       hold:this.t("Menține debitul","Keep flow"),
       observe:this.t("Continuă analiza","Continue analysis"),
+      pending:this.t("În analiză","Analysing"),
       fully_open:this.t("Deschis complet","Fully open")
     };
     const multi=advice.count>1&&["increase","decrease"].includes(advice.status);
@@ -1966,6 +2083,13 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const mark=this.node("div",undefined,"loop-advice");mark.dataset.adviceStatus=advice.status;
     mark.append(this.node("strong",label));
     if(advice.status==="review"){loop.append(mark);return;}
+    if(advice.status==="pending"){
+      const evidence=advice.zone?this.adviceEvidence(advice.zone):{comparableNights:null};
+      mark.append(this.node("small",evidence.comparableNights!==null?
+        evidence.comparableNights+this.t(" nopți comparabile · pașii sunt sub distribuitoare"," comparable nights · next steps are below the manifolds"):
+        this.t("Colectare în curs · pașii sunt sub distribuitoare","Collecting · next steps are below the manifolds")));
+      loop.append(mark);return;
+    }
     if(advice.candidate)mark.append(this.node("small",this.t("Probă manuală","Manual trial")));
     if(advice.status==="fully_open")mark.append(this.node("small",this.t("Redistribuire","Redistribution")));
     const delta=advice.row?.balance_reference_delta_c??advice.row?.relative_error_c;
@@ -1977,7 +2101,11 @@ class IrpatEfficiencyPanel extends HTMLElement {
     if(advice.candidate)detail.append(this.node("small",advice.candidate.prior_effect_unresolved?this.t("Reevaluare cumulativă · efect anterior neizolat","Cumulative reassessment · previous effect not isolated"):advice.candidate.basis==="comfort"?this.t("Candidat: abatere de la țintă","Candidate: target deviation"):this.t("Candidat: abatere relativă","Candidate: relative deviation")));
     if(["increase","decrease"].includes(advice.status))detail.append(this.node("small",this.t("Verifică debitul · fără pas numeric","Check flow · no numerical step")));
     if(Number.isFinite(advice.row?.mean_error_c))detail.append(this.node("small",this.t("Față de țintă: ","From target: ")+(advice.row.mean_error_c>0?"+":"")+advice.row.mean_error_c.toFixed(2)+"°C"));
-    if(advice.row?.sensor_quality_status==="warning")detail.append(this.node("small",advice.qualityConfirmed?this.t("Citire confirmată de tine · avertisment păstrat","Reading acknowledged by you · warning retained"):this.t("Valoare constantă · confirmă local citirea înainte de reglaj","Flat value · verify locally before adjusting"),"muted"));
+    const loopConfidence=this.confidenceLabel(advice.row?.confidence??advice.row?.confidence_score??advice.zone?.confidence??advice.zone?.confidence_score);
+    if(loopConfidence!==null)detail.append(this.node("small",this.t("Scor de încredere: ","Confidence score: ")+loopConfidence));
+    const loopNights=advice.row?.night_evidence?.comparable_nights??advice.row?.comparable_nights;
+    if(Number.isFinite(loopNights))detail.append(this.node("small",this.t("Din ","From ")+loopNights+this.t(" nopți comparabile"," comparable nights")));
+    if(advice.row?.sensor_quality_status==="warning")detail.append(this.node("small",advice.qualityConfirmed?this.t("Citire confirmată de tine","Reading acknowledged by you"):this.t("Valoare constantă 24 h · notă informativă (inerție pardoseală), nu blochează reglajul","Flat 24 h value · informative note (floor inertia), does not block adjustment"),"muted"));
     if(advice.status==="observe"&&!advice.candidate)detail.append(this.node("small",advice.row?.sensor_quality_status==="excluded"?this.t("Verifică senzorul acestei camere","Review this room sensor"):advice.row?.effect_guard?this.t("Evaluează ultimul reglaj","Review prior adjustment"):this.t("Direcție insuficient susținută","Direction not sufficiently supported")));
     mark.append(detail);
     loop.append(mark);
@@ -1989,12 +2117,19 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const box=this.node("div",undefined,"journal-record");
     const hour=h=>String(h).padStart(2,"0")+":00";
     box.append(this.node("strong",this.t("Analiză nocturnă prioritară","Night-first review")+" · "+hour(settings.start??n.start_hour??18)+"–"+hour(settings.end??n.end_hour??8)));
-    if(Number.isFinite(c.elapsed_hours))box.append(this.node("small",this.t("Ciclu cumulativ: ","Cumulative cycle: ")+c.elapsed_hours.toFixed(1)+" / 336 h","muted"));
-    const status=c.status==="expired"?this.t("Ciclu încheiat. Monitorizarea continuă; următorul ciclu începe după un reglaj manual confirmat.","Cycle complete. Monitoring continues; a new cycle starts after a confirmed manual adjustment."):
-      c.status==="collecting"?this.t("Colectare automată · prima analiză după minimum 48 h.","Automatic collection · first review after at least 48 h."):
-      c.status==="unconfirmed_intervention"?this.t("Reglaj neconfirmat: verifică jurnalul.","Unconfirmed adjustment: review the journal."):
-      n.status==="observed"?this.t("Recomandări actualizate automat din date nocturne comparabile.","Advice updated automatically from comparable nights."):
-      this.t("Date insuficiente · fără recomandare bazată pe zi.","Insufficient data · no daytime fallback.");
+    if(Number.isFinite(c.elapsed_hours))box.append(this.node("small",this.t("Colectare cumulativă: ","Cumulative collection: ")+c.elapsed_hours.toFixed(1)+this.t(" h · monitorizarea continuă fără expirare; după primele 48 h recomandările se actualizează orar"," h · monitoring continues without expiry; after the first 48 h advice updates hourly"),"muted"));
+    const earliest=c.earliest_review_at??a.earliest_review_at;
+    if(Number.isFinite(earliest))box.append(this.node("small",earliest*1000<=Date.now()?
+      this.t("Termenul minim de 48 h a trecut; reevaluare orară.","The 48 h minimum has passed; hourly reassessment."):
+      this.t("Poate decide cel mai devreme: ","Earliest decision: ")+new Date(earliest*1000).toLocaleString(),"muted"));
+    const evidence=this.adviceEvidence(a);
+    const status=c.status==="expired"?this.t("48 h au trecut: monitorizarea continuă fără expirare și recomandările se actualizează orar; un ciclu nou începe după un reglaj manual confirmat și salvarea noilor debite.","48 h have passed: monitoring continues without expiry and advice updates hourly; a new cycle starts after a confirmed manual adjustment and saving the new flows."):
+      c.status==="collecting"?this.t("Colectare automată · prima analiză după minimum 48 h (nopți comparabile). Până atunci nu regla după temperaturile de zi.","Automatic collection · first review after at least 48 h (comparable nights). Until then do not adjust from daytime temperatures."):
+      c.status==="unconfirmed_intervention"?this.t("Reglaj neconfirmat: verifică jurnalul și salvează citirile, ca monitorizarea să continue pe baza corectă.","Unconfirmed adjustment: review the journal and save the readings so monitoring continues on the right basis."):
+      n.status==="observed"?this.t("Recomandări actualizate automat din date nocturne comparabile, vizibile nonstop lângă debitmetre.","Advice updated automatically from comparable nights, visible at all times beside the meters."):
+      this.t("Încă nu sunt destule nopți comparabile pentru un verdict","Not enough comparable nights for a verdict yet")+
+        (evidence.comparableNights!==null?" ("+evidence.comparableNights+this.t(" până acum"," so far")+")":"")+
+        this.t(". Lipsește acoperire nocturnă validă (regim confirmat, citiri comune); verifică senzorii, lasă încălzirea normală și nu regla după zi. Colectarea continuă fără expirare.",". Valid night coverage is missing (confirmed operation, common readings); check the sensors, keep normal heating and do not adjust from daytime data. Collection continues without expiry.");
     box.append(this.node("p",status,"muted"));
     const nights=n.nights||[];
     if(nights.length){
@@ -2049,7 +2184,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     }
     const rows=Object.entries(entry.balance_advice||{});
     if(!rows.length){box.append(this.node("p",this.t("Configurează distribuitorul, circuitele și sursa de încălzire pentru a începe analiza.","Configure the distributor, loops and heating source to start analysis.")));return box;}
-    const labels={collection_blocked:this.t("Validarea datelor comune este blocată; verifică motivul de mai sus.","Common data validation is blocked; review the reason above."),shared_reference_incompatible:this.t("Referințe comune incompatibile: verifică țintele, calibrarea și zona circuitelor.","Incompatible shared references: check targets, calibration and circuit zone."),collecting:this.t("Colectăm 48 h de date după configurare.","Collecting 48 h of data after setup."),configure_operation:this.t("Confirmă tipul de încălzire și reglarea manuală a circuitelor în configurator.","Confirm heating operation and manual loop control in setup."),configure_rooms:this.t("Asociază toate circuitele, senzorii și țintele zonei (minimum două camere).","Link all zone loops, sensors and targets (at least two rooms)."),configure_outdoor:this.t("Alege o referință de temperatură exterioară.","Choose an outdoor temperature reference."),settling:this.t("Așteptăm 48 h după ultimul reglaj înregistrat.","Waiting 48 h after the last logged adjustment."),insufficient_data:this.t("Date insuficiente. Sunt necesare cel puțin 90% citiri comune în fiecare zi.","Insufficient data. At least 90% common readings per day are required."),insufficient_block_data:this.t("Date insuficiente în cel puțin un interval de 6 ore. Sunt necesare minimum 90% citiri comune în fiecare interval.","Insufficient data in at least one six-hour block. At least 90% common readings per block are required."),weather_not_comparable:this.t("Condiții exterioare diferite sau sarcină termică prea mică. Nu recomandăm reglaje.","Different outdoor conditions or low heating demand. No adjustments advised.")};
+    const labels={collection_blocked:this.t("Validarea datelor comune este blocată; verifică motivul de mai sus.","Common data validation is blocked; review the reason above."),shared_reference_incompatible:this.t("Referințe comune incompatibile: verifică țintele, calibrarea și zona circuitelor.","Incompatible shared references: check targets, calibration and circuit zone."),collecting:this.t("Colectăm date: mai e nevoie de nopți comparabile (minimum 48 h). Nu regla după temperaturile instantanee; recomandările apar lângă debitmetre și rămân vizibile nonstop.","Collecting data: more comparable nights are needed (at least 48 h). Do not adjust from instantaneous temperatures; advice appears beside the meters and stays visible at all times."),configure_operation:this.t("Confirmă tipul de încălzire și reglarea manuală a circuitelor în configurator.","Confirm heating operation and manual loop control in setup."),configure_rooms:this.t("Asociază toate circuitele, senzorii și țintele zonei (minimum două camere).","Link all zone loops, sensors and targets (at least two rooms)."),configure_outdoor:this.t("Alege o referință de temperatură exterioară.","Choose an outdoor temperature reference."),settling:this.t("Stabilizare după ultimul reglaj: mai e nevoie de nopți comparabile. Nu regla din nou; monitorizarea continuă fără expirare, cu reevaluare orară după 48 h.","Settling after the last adjustment: more comparable nights are needed. Do not adjust again; monitoring continues without expiry, reassessed hourly after 48 h."),insufficient_data:this.t("Acoperire insuficientă: lipsesc nopți comparabile sau citiri comune (minimum 90% pe zi). Verifică senzorii; colectarea continuă fără expirare și concluzia vine din nopți, nu din zi.","Insufficient coverage: comparable nights or common readings are missing (at least 90% per day). Check the sensors; collection continues without expiry and the conclusion comes from nights, not daytime."),insufficient_block_data:this.t("Acoperire insuficientă într-un interval de 6 ore (minimum 90% citiri comune). Verifică senzorii care nu raportează; colectarea continuă.","Insufficient coverage in a six-hour block (at least 90% common readings). Check sensors that do not report; collection continues."),weather_not_comparable:this.t("Vreme necomparabilă sau sarcină termică mică: nopțile nu pot fi comparate încă. Nu regla; reevaluarea e orară și monitorizarea nu expiră.","Non-comparable weather or low heating demand: nights cannot be compared yet. Do not adjust; reassessment is hourly and monitoring does not expire.")};
     const names=new Map(entry.topology.rooms.map(r=>[r.id,r.name]));
     for(const [id,a] of rows){
       // Keep physical room labels distinct, even with a common temperature reference.
@@ -2062,6 +2197,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         }
       }
       this.appendBalanceReference(zone,a);
+      this.appendAdviceEvidence(zone,a);
       const progress=a.collection_progress;
       if(a.collection_blockers?.length){
         const reasons={unsupported_emitters:this.t("Emițătoare necompatibile cu echilibrarea IPAT","Emitters incompatible with floor balancing"),operation_not_eligible:this.t("Regim sau control circuite neeligibil","Ineligible operating mode or circuit control"),unassigned_circuits:this.t("Circuite fără cameră asociată","Loops without a room"),targeted_rooms_without_circuits:this.t("Camere cu țintă, fără circuit asociat","Rooms with targets but no linked loop"),too_few_rooms:this.t("Prea puține camere","Too few rooms"),rooms_without_sensor:this.t("Camere fără senzor","Rooms without sensor"),incompatible_shared_sensor:this.t("Referințe comune incompatibile","Incompatible shared references"),rooms_in_multiple_zones:this.t("Camere în mai multe zone","Rooms in multiple zones"),rooms_without_target:this.t("Camere fără țintă","Rooms without target"),zone_without_rooms:this.t("Zonă fără camere","Zone without rooms"),outdoor_reference_missing:this.t("Referință exterioară lipsă","Outdoor reference missing"),too_few_independent_references:this.t("Prea puține referințe distincte","Too few independent references"),thermal_configuration_unconfirmed:this.t("Configurație termică neconfirmată","Unconfirmed thermal configuration")};
@@ -2098,7 +2234,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       zone.append(this.node("strong",stage,"advice-stage"));
       if(a.balance_hours===24)zone.append(this.node("small",this.t("Echilibru relativ al referințelor de temperatură pe 24 h; nu certifică echilibrul individual al camerelor cu senzor comun.","Relative balance of temperature references over 24 h; does not certify individual balance of rooms with a shared sensor."),"muted"));
       if(a.status!=="review_conditions"){
-        zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Citiri suspecte: verifică senzorii înainte de reglaje.","Suspect readings: review sensors before adjustments."):labels[a.status]||(a.status==="night_cycle_expired"?this.t("Ciclu de 14 zile încheiat","14-day cycle complete"):a.status)));
+        zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Unele citiri trebuie verificate; valoarea constantă 24 h e o notă informativă (inerție pardoseală) și nu blochează restul casei.","Some readings need review; a flat 24 h value is an informative note (floor inertia) and does not block the rest of the house."):labels[a.status]||(a.status==="night_cycle_expired"?this.t("48 h au trecut · monitorizare continuă, reevaluare orară","48 h passed · monitoring continues, hourly reassessment"):a.status)));
         this.qualityAndAdaptiveDetails(zone,a,names);
         if(a.status==="weather_not_comparable" && a.weather_diagnostics){
           const w=a.weather_diagnostics, fmt=v=>Number.isFinite(v)?v.toFixed(2)+" °C":"—";
@@ -2141,7 +2277,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
           const line=this.node("div",undefined,"advice-line");line.append(this.icon(r.direction==="increase"?"up":r.direction==="decrease"?"down":r.direction==="hold"?"check":"clock"));
           const allLimited=r.circuits.length>0&&r.circuits.every(c=>c.direction_limit==="fully_open");
           const text=this.node("div");text.append(this.node("strong",names.get(rid)||rid),this.node("p",(allLimited?this.t("Deschis complet · verifică redistribuirea","Fully open · review redistribution"):desc[r.direction])+(Number.isFinite(r.mean_error_c)?" · "+(r.mean_error_c>0?"+":"")+r.mean_error_c.toFixed(2)+" °C":"")));
-          if(r.sensor_quality_status)text.append(this.node("small",r.sensor_quality_status==="excluded"?this.t("Date excluse numai pentru această cameră.","Data excluded for this room only."):this.t("Valoare constantă: verifică local înainte de reglaj.","Flat value: verify locally before adjusting."),"muted"));
+          if(r.sensor_quality_status)text.append(this.node("small",r.sensor_quality_status==="excluded"?this.t("Date excluse numai pentru această cameră; restul casei continuă.","Data excluded for this room only; the rest of the house continues."):this.t("Valoare constantă 24 h: notă informativă, normală la pardoseală; nu blochează reglajul.","Flat 24 h value: informative note, normal with floor heating; does not block adjustment."),"muted"));
           if(r.shared_room_ids?.length>1)text.append(this.node("small",this.t("Senzor comun: debitmetrele acestei camere rămân separate. Direcția se aplică grupului; verifică o buclă pe rând, fără a atribui individual efectul.","Shared sensor: this room’s flow meters remain separate. Direction applies to the group; review one loop at a time without claiming individual effect."),"muted"));
           if(r.circuits.some(c=>c.direction_limit==="fully_open"))text.append(this.node("small",this.t("Circuite la maxim: ","Fully open loops: ")+r.circuits.filter(c=>c.direction_limit==="fully_open").map(c=>"#"+c.position).join(", ")+". "+this.t("Debitul poate varia indirect.","Flow may change indirectly."),"muted"));
           if(r.review_candidate&&!r.effect_guard&&!allLimited)text.append(this.node("p",(r.review_candidate.direction==="increase"?this.t("Candidat de verificat: creștere","Candidate to review: increase"):this.t("Candidat de verificat: reducere","Candidate to review: decrease"))+" · "+(r.review_candidate.basis==="comfort"?this.t("abatere de la țintă","target deviation"):this.t("abatere relativă","relative deviation"))+" · "+this.t("dovezi mai slabe, nu reglaj validat","weaker evidence, not a validated adjustment"),"muted"));
@@ -2257,7 +2393,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const inputs={};
     for(const [key,caption] of Object.entries(fields)){
       const label=this.node("label",caption+" (L/min)");
-      const input=this.node("input");input.type="number";input.min="0.01";input.step="any";input.required=true;
+      const input=this.node("input");input.type="text";input.inputMode="decimal";input.required=true;
       label.append(input);form.append(label);inputs[key]=input;
     }
     const cb=this.node("input");cb.type="checkbox";cb.required=true;
@@ -2270,7 +2406,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     form.addEventListener("submit",async event=>{
       event.preventDefault();
       if(this.busy||this.journalSaving||!cb.checked||!this._hass)return;
-      const values=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,Number(v.value)]));
+      const values=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,this.parseFlowValue(v.value)]));
       this.journalSaving=true;button.disabled=true;output.replaceChildren();
       try{
         const r=await this._hass.callWS({type:"hyundai_controller_thermelyvo/flow_trial",entry_id:entry.entry_id,zone_id:zoneId,room_id:roomId,revision:entry.revision,selected_source_id:sourceSelect.value,confirmed:true,...values});
@@ -2957,7 +3093,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const f=this.setupForm(night,this.t("Salvează intervalul nocturn","Save night interval"),()=>this.setupAction("night_review_hours",{start:Number(from.value),end:Number(to.value)}));
       const from=this.setupField(f.form,this.t("Început (ora locală HA)","Start (HA local time)"),"select",String(cfg.start),opts);
       const to=this.setupField(f.form,this.t("Sfârșit (ora locală HA)","End (HA local time)"),"select",String(cfg.end),opts);
-      f.form.append(this.node("small",this.t("Se aplică datelor existente din ciclul curent. Nu resetează termenul de 14 zile și nu schimbă debitele.","Applies to available data in the current cycle. Does not reset the 14-day deadline or change flows."),"muted"));
+      f.form.append(this.node("small",this.t("Se aplică datelor existente din ciclul curent. Nu resetează colectarea (monitorizarea continuă fără expirare) și nu schimbă debitele.","Applies to available data in the current cycle. Does not reset collection (monitoring continues without expiry) or change flows."),"muted"));
       f.finish();section.append(night);
       }
       section.append(this.buildingDetailsForm(t),this.advancedContextForm(t));
@@ -3391,6 +3527,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
       .loop-advice{border-top:1px solid var(--ir-edge);margin-top:5px;padding:4px 2px;line-height:1.25;overflow-wrap:anywhere;color:var(--secondary-text-color)}
       .loop-advice strong{display:block;font-size:.76rem}.loop-advice small{display:block}
       .loop-advice[data-advice-status=increase]{color:var(--ir-cold)}.loop-advice[data-advice-status=decrease]{color:var(--ir-warm)}.loop-advice[data-advice-status=hold]{color:var(--ir-good)}
+      .meter{position:relative;overflow:hidden}.meter-float{position:absolute;left:1px;right:1px;height:5px;border-radius:2px;background:var(--ir-cold);box-shadow:0 0 4px color-mix(in srgb,var(--ir-cold) 65%,transparent);transition:bottom .8s ease}
+      .analysis-details{margin:6px 0}.analysis-details>summary{cursor:pointer;color:var(--ir-accent);font-weight:600;padding:6px 0;min-height:28px}.live-total{font-weight:600}
       .setup{max-width:900px;margin:4px auto}.setup-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:5px 0}.setup-nav button{display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;padding:5px 3px;position:relative}.setup-nav .line-icon{width:16px;height:16px}.setup-nav button small{display:none}.setup-nav button[data-complete=true]::after{content:"✓";color:var(--ir-good);font-size:.8rem}.setup-nav button[aria-current=step]{border:1px solid var(--ir-violet);background:color-mix(in srgb,var(--ir-violet) 17%,var(--card-background-color))}.setup-item{padding:6px 8px;margin:4px 0;border-radius:9px;background:color-mix(in srgb,var(--ir-violet) 4%,transparent)}.setup-item>summary{min-height:32px;box-sizing:border-box;font-weight:600;cursor:pointer}.sensor-item[data-linked=true]{border-inline-start:3px solid var(--ir-good)}.sensor-item[data-linked=false]{border-inline-start:3px solid var(--ir-warm)}
       .setup .setup-form{gap:5px;margin:5px 0}.setup .inline-form{grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:5px}.setup .inline-form button{max-width:124px}.setup .remove-confirm{margin:3px 0}.setup .remove-confirm summary{font-size:.78rem}.setup [role=status]:empty{display:none}
       @media(min-width:720px){.setup-nav{grid-template-columns:repeat(6,minmax(0,1fr))}.dashboard-controls{grid-template-columns:auto minmax(0,1fr);align-items:center}.dashboard-toggles{justify-self:end;width:min(100%,440px)}.room-grid{grid-template-columns:repeat(auto-fit,minmax(275px,1fr))}}
@@ -3482,7 +3620,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
       }
       const showRooms=this.dashboardPage==="home";
       if(showRooms)main.append(this.balanceHeader(entry),this.balancePanel(entry),this.universalEmitterPanel(entry));
-      else main.append(this.flowAdviceGate(entry));
+      // Flows page: manifolds with live meters and per-loop advice first;
+      // the analysis/next-steps card is appended after the manifolds below.
       const rooms = new Map((t.rooms||[]).map(r=>[r.id,r]));
       for (const floor of t.floors||[]) {
         const floorRooms=(t.rooms||[]).filter(r=>r.floor_id===floor.id);
@@ -3548,15 +3687,42 @@ class IrpatEfficiencyPanel extends HTMLElement {
           section.append(this.node("h3",manifold.name));
           const loops = this.node("div",undefined,"loops");
           const circuits = (t.circuits||[]).filter(c=>c.manifold_id===manifold.id).sort((a,b)=>a.position-b.position);
+          const readings=new Map(circuits.map(c=>[c.id,this.recordedFlow(entry,manifold,c)]));
+          const manualValues=circuits.map(c=>readings.get(c.id).value).filter(v=>v!==null);
+          const manualSum=manualValues.reduce((sum,v)=>sum+v,0);
+          const manualComplete=circuits.length>0&&manualValues.length===circuits.length;
+          const live=this.liveManifoldTotal(entry,manifold);
+          const liveLmin=live?live.m3h*1000/60:null;
+          if(live)section.append(this.node("p",
+            (live.cumulative?this.t("Debit total live folosit (cumulat pompă + centrală): ","Live total flow used (heat-pump pump + boiler combined): "):
+              this.t("Debit sursă live folosit pentru plutitoare: ","Live source flow used for the floats: "))+
+            live.m3h.toFixed(2)+" m³/h ("+liveLmin.toFixed(1)+" l/min)"+
+            (live.cumulative?"":this.t(" · totalul cumulat AHS nu e confirmat separat de backend"," · the combined AHS total is not confirmed separately by the backend"))+
+            (manualComplete?"":this.t(" · citiri manuale incomplete, ponderi parțiale"," · manual readings incomplete, partial shares")),"live-total"));
+          else section.append(this.node("p",this.t("Debit total live indisponibil · plutitoarele arată ultima citire manuală.","Live total flow unavailable · floats show the latest manual reading."),"muted"));
           const trialForms=[];
           for (const circuit of circuits) {
             const loop = this.node("div",undefined,"loop");
             const label = this.node("strong",String(circuit.position));
             const meter = this.node("div",undefined,"meter");
-            const reading=this.recordedFlow(entry,manifold,circuit);
-            const recorded=reading.value===null?this.t("Debit neînregistrat","Flow not recorded"):this.t("Debit manual înregistrat","Recorded manual flow");
+            const reading=readings.get(circuit.id);
+            // Live float: each loop keeps its manual share of the live total,
+            // so floats rise and fall with the modulating pump. Without a
+            // live total the float stays at the manual reading. Scale 0–6.
+            const estimated=reading.value!==null&&live&&manualSum>0?reading.value/manualSum*liveLmin:null;
+            const shown=estimated??reading.value;
+            if(shown!==null){
+              const float=this.node("div",undefined,"meter-float");
+              float.style.bottom="calc("+Math.min(100,Math.max(0,shown/6*100)).toFixed(1)+"% - 2px)";
+              meter.append(float);
+            }
+            const recorded=reading.value===null?this.t("Debit neînregistrat","Flow not recorded"):
+              estimated!==null?this.t("Debit manual înregistrat; plutitor estimat din debitul total live","Recorded manual flow; float estimated from the live total flow"):
+              this.t("Debit manual înregistrat","Recorded manual flow");
             meter.setAttribute("aria-label",recorded);
-            loop.append(label,meter,this.node("div",undefined,"supply"),this.node("div",undefined,"pipe"),this.node("div",undefined,"return"),this.node("div",circuit.name,"label"),this.node("small",rooms.get(circuit.room_id)?.name||this.t("Neasociat","Unassigned"),"muted"),this.node("div",reading.value===null?"— l/min":reading.value.toFixed(2)+" l/min","muted"),this.node("small",reading.timestamp?new Date(reading.timestamp).toLocaleString():"","muted"));
+            loop.append(label,meter,this.node("div",undefined,"supply"),this.node("div",undefined,"pipe"),this.node("div",undefined,"return"),this.node("div",circuit.name,"label"),this.node("small",rooms.get(circuit.room_id)?.name||this.t("Neasociat","Unassigned"),"muted"),this.node("div",reading.value===null?"— l/min":reading.value.toFixed(2)+" l/min","muted"));
+            if(estimated!==null)loop.append(this.node("small","≈ "+estimated.toFixed(2)+this.t(" l/min acum (estimat)"," l/min now (estimated)"),"muted"));
+            loop.append(this.node("small",reading.timestamp?new Date(reading.timestamp).toLocaleString():"","muted"));
             if(entry.valve_positions?.[circuit.id]?.fully_open===true)loop.append(this.node("small",this.t("Poziție: deschis complet","Position: fully open"),"muted"));
             const advice=this.loopAdvice(entry,manifold,circuit);
             this.appendLoopAdvice(loop,advice);
@@ -3571,12 +3737,13 @@ class IrpatEfficiencyPanel extends HTMLElement {
             loops.append(loop);
           }
           if (!circuits.length) section.append(this.node("p",this.t("Nu există circuite adăugate.","No circuits added."),"muted"));
-          section.append(this.node("small",this.t("Ultima observație manuală din jurnal, nu debit live. Lipsa unei citiri este afișată cu —.","Latest manual journal observation, not live flow. Missing readings are shown as —."),"muted"),loops,...trialForms,this.journalForm(entry,manifold,circuits));
+          section.append(this.node("small",live?this.t("Valorile l/min sunt ultima observație manuală; plutitorul și valoarea ≈ sunt estimate proporțional din debitul total live și ponderile manuale. Lipsa unei citiri este afișată cu —.","The l/min values are the latest manual observation; the float and ≈ value are estimated proportionally from the live total flow and manual shares. Missing readings are shown as —."):this.t("Ultima observație manuală din jurnal, nu debit live. Lipsa unei citiri este afișată cu —.","Latest manual journal observation, not live flow. Missing readings are shown as —."),"muted"),loops,...trialForms,this.journalForm(entry,manifold,circuits));
         }
         main.append(section);
       }
       if(!showRooms){
         if(!t.manifolds.length)main.append(this.node("p",this.t("Nu există distribuitoare configurate.","No distributors configured."),"muted"));
+        main.append(this.flowAdviceGate(entry));
         if(this.viewMode==="expert")main.append(this.referenceProfiles(entry));
         else main.append(this.node("p",this.t("Activează Expert pentru profilurile de referință.","Select Expert for reference profiles."),"page-intro"));
       }

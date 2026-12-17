@@ -53,8 +53,13 @@ def trial_candidate(topology, advice, reviews, epoch, journal, telemetry, now,
     room = row.get("rooms", {}).get(room_id, {})
     direction = room.get("direction")
     effect = row.get("adjustment_effect", {})
+    # A flat 24 h value is normal/non-blocking; only blocking quality
+    # evidence (or a quality-limited row) stops a manual trial.
+    blocking_quality = any(
+        q.get("blocking", q.get("directional_status") == "excluded")
+        for q in (row.get("sensor_quality") or {}).values())
     if (row.get("status") != "review_conditions" or row.get("common_direction")
-            or row.get("quality_limited") or row.get("sensor_quality")
+            or row.get("quality_limited") or blocking_quality
             or row.get("advice_basis") in ("adaptive_relative", "night_relative")
             or room.get("shared_room_ids") or effect.get("evaluation_basis")=="shared_reference_response"
             or direction not in ("increase", "decrease") or len(room.get("circuits", [])) != 1
@@ -172,4 +177,5 @@ def trial_candidate(topology, advice, reviews, epoch, journal, telemetry, now,
             "source_scenario_lmin": source_flow+change,
             "source_min_lmin": source_min, "source_max_lmin": source_max,
             "source_reserve_lmin": reserve,
+            "confidence": round(min(0.9, 0.5 + 0.1 * len(comparable)), 3),
             "requires_remeasurement": True, "source_scenario_not_prediction": True}

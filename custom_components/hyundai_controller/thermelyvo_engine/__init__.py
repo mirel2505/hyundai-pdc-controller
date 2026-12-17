@@ -48,9 +48,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.warning("Entry already initialized or awaiting cleanup: %s", eid)
         return False
     factories = (
-        lambda: ReportStore(Store(hass, 1, storage_key(entry, "reports"))),
-        lambda: HydraulicJournal(Store(hass, 1, storage_key(entry, "journal"))),
-        lambda: ProfileStore(Store(hass, 1, storage_key(entry, "profiles"))),
+        lambda: ReportStore(Store(hass, 1, storage_key(entry, "reports"), atomic_writes=True)),
+        lambda: HydraulicJournal(Store(hass, 1, storage_key(entry, "journal"), atomic_writes=True)),
+        lambda: ProfileStore(Store(hass, 1, storage_key(entry, "profiles"), atomic_writes=True)),
         lambda: RoomHistory(hass, entry),
         lambda: DefrostMonitor(hass, entry),
         lambda: EnergyMonitor(hass, entry),

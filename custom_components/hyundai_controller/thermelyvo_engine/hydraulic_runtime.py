@@ -7,7 +7,7 @@ from uuid import uuid4
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .hydraulic_workflow import calibrated_estimates, current_reference, window_quality
+from .hydraulic_workflow import calibrated_estimates, current_reference, total_live_flow, window_quality
 from .telemetry_reader import read_telemetry
 from .thermal_scope import hydraulic_fingerprint, legacy_fingerprint
 
@@ -77,5 +77,6 @@ def overview(hass,topology,journal):
         live=read_flow(hass,eid) if eid else None
         # The calibration is invalid after topology edits, even if IDs survive.
         model=calibrated_estimates(topology,mid,journal.entries,live) if info.get("topology_signature") in (topology_signature(topology),legacy_fingerprint(topology)) else {"status":"calibration_required","estimated_lmin":{}}
-        out[mid]={"reference":ref,"source_live_m3h":live,"model":model}
+        total=total_live_flow(topology,mid,lambda eid: read_flow(hass,eid))
+        out[mid]={"reference":ref,"source_live_m3h":live,"model":model,**total}
     return out

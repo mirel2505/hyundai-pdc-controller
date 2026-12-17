@@ -73,6 +73,7 @@ class SourceObservations:
         self.lock=asyncio.Lock()
         self.closed=False
         self.healthy=False
+        self._saved_digest=None
 
     async def start(self):
         try:
@@ -96,6 +97,41 @@ class SourceObservations:
             self.cancel=async_track_time_interval(self.hass,self.sample,timedelta(seconds=30))
         except Exception:
             _LOGGER.exception("Source activity history unavailable; old store retained")
+
+    def _payload(self):
+        return {"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters),"activity_days":deepcopy(self.activity_days),"source_costs":deepcopy(self.source_costs),"external_meters":deepcopy(self.external_meters)}
+
+    @staticmethod
+    def _digest(payload):
+        """Digest of the durable content only.
+
+        Volatile runtime fields (last_at/last_value/last_changed and counter
+        "previous" baselines) are reset on every start anyway, so a sample
+        that only moved those does not need a disk write. This turns the
+        unconditional 30-second save into a save-on-change without losing
+        durable data: anything that survives a restart changes the digest.
+        """
+        from hashlib import sha256
+        from json import dumps
+        durable=deepcopy(payload)
+        for section in ("records","auxiliary"):
+            for row in durable.get(section,{}).values():
+                if isinstance(row,dict):
+                    for key in ("last_at","last_value","last_changed"):
+                        row.pop(key,None)
+        for section in ("counters","source_costs","external_meters"):
+            for row in durable.get(section,{}).values():
+                if isinstance(row,dict):
+                    row.pop("previous",None)
+        return sha256(dumps(durable,sort_keys=True,default=str).encode()).hexdigest()
+
+    async def _save_if_changed(self):
+        payload=self._payload()
+        digest=self._digest(payload)
+        if digest==self._saved_digest:
+            return
+        await self.store.async_save(payload)
+        self._saved_digest=digest
 
     async def sample(self,_now):
         async with self.lock:
@@ -147,7 +183,7 @@ class SourceObservations:
                     rate=tariff_scenarios.interval_rate(self.hass,parent,sample["stamp"]) if sample else None
                     auxiliary_history.update_counter(self.counters,identifier,sample,tz,rate)
             try:
-                await self.store.async_save({"records":deepcopy(self.records),"auxiliary":deepcopy(self.auxiliary),"counters":deepcopy(self.counters),"activity_days":deepcopy(self.activity_days),"source_costs":deepcopy(self.source_costs),"external_meters":deepcopy(self.external_meters)})
+                await self._save_if_changed()
             except Exception:
                 self.healthy=False
                 _LOGGER.exception("Source activity save failed")
@@ -156,7 +192,12 @@ class SourceObservations:
         self.closed=True
         if self.cancel: self.cancel();self.cancel=None
         async with self.lock:
-            pass
+            # Flush any durable change not yet saved (save-on-change above).
+            if self.healthy and self.store is not None:
+                try:
+                    await self._save_if_changed()
+                except Exception:
+                    _LOGGER.exception("Source activity final save failed")
 
     def auxiliary_overview(self,topology):
         day=dt_util.now().date().isoformat();counts=auxiliary_history.meter_counts(topology);out={}

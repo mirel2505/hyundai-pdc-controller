@@ -57,6 +57,47 @@ def window_quality(samples, start, end):
             "max_m3h":max(values),"median_m3h":center,"relative_range":spread}
 
 
+def total_live_flow(topology, mid, reader):
+    """Live total flow into a manifold, cumulative across heat sources.
+
+    In AHS the heat-pump circulation pump keeps running while the gas boiler
+    adds its own flow, so the manifold total is the sum of every source
+    serving the zone (about 2.5 m3/h at Mirel), not a single source meter.
+    A direct manifold meter, when declared, is the total itself. Missing
+    source readings yield None plus the missing entities: never invent a
+    partial total.
+    """
+    manifold=next((m for m in topology.get("manifolds",[]) if m.get("id")==mid),None)
+    if manifold is None:
+        return {"total_live_m3h":None,"components":{},"missing":[],"basis":"unknown_manifold"}
+    telemetry=topology.get("telemetry",[])
+    direct=[b.get("entity_id") for b in telemetry
+            if b.get("group")=="manifolds" and b.get("owner_id")==mid and b.get("role")=="flow" and b.get("entity_id")]
+    if direct:
+        value=reader(direct[0])
+        ok=valid(value) and value>=0
+        return {"total_live_m3h":value if ok else None,
+                "components":{direct[0]:value if ok else None},
+                "missing":[] if ok else [direct[0]],"basis":"manifold_meter"}
+    zone=manifold.get("zone_id")
+    source_ids={s["id"] for s in topology.get("sources",[]) if zone in s.get("zone_ids",[])}
+    entities=[]
+    for b in telemetry:
+        if b.get("group")=="sources" and b.get("owner_id") in source_ids and b.get("role")=="flow" and b.get("entity_id") and b["entity_id"] not in entities:
+            entities.append(b["entity_id"])
+    if not entities:
+        return {"total_live_m3h":None,"components":{},"missing":[],"basis":"no_source_flow_binding"}
+    components={}; missing=[]
+    for eid in entities:
+        value=reader(eid)
+        if valid(value) and value>=0:
+            components[eid]=value
+        else:
+            components[eid]=None; missing.append(eid)
+    total=None if missing else sum(components.values())
+    return {"total_live_m3h":total,"components":components,"missing":missing,
+            "basis":"cumulative_sources" if len(entities)>1 else "single_source"}
+
 def calibrated_estimates(topology, mid, journal, live):
     """Interpolate only independently repeated stable readings in same valve epoch.
 

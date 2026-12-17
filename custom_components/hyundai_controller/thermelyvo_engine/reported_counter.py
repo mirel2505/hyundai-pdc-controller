@@ -30,6 +30,13 @@ def advance(ledger, old, sample, signature, now, timezone):
     delta = meter_delta(old["value"], v)
     if delta is None or t <= ledger.get("last_report", -1):
         return baseline
+    # Plausibility ceiling: 100 kW implied average power over the reporting
+    # interval. An absurd jump is a marked discontinuity, excluded from the
+    # ledger; the returned baseline still advances to the new reading.
+    if delta > max(100*(t-old["timestamp"])/3600, 1.0):
+        ledger["discontinuities"] = ledger.get("discontinuities", 0)+1
+        ledger["excluded_kwh"] = ledger.get("excluded_kwh", 0)+delta
+        return baseline
     closing = datetime.fromtimestamp(t, timezone).date().isoformat()
     opening = datetime.fromtimestamp(old["timestamp"], timezone).date().isoformat()
     row = ledger.setdefault("days", {}).setdefault(closing, {

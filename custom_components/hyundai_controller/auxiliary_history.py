@@ -31,6 +31,14 @@ def update_counter(records,key,sample,tz,rate=None):
     gap=after["stamp"]-before["stamp"]
     delta=after["value"]-before["value"]
     if not 0<gap<=90 or not finite(delta) or delta<0:return
+    # Plausibility ceiling: 100 kW implied average power over the reporting
+    # interval (generous for any single source/device meter). An absurd jump
+    # is a marked discontinuity, excluded from the ledger; the new reading
+    # already became the baseline above, so later deltas stay clean.
+    if delta>max(100*gap/3600,1.0):
+        row["discontinuities"]=row.get("discontinuities",0)+1
+        row["excluded_kwh"]=row.get("excluded_kwh",0)+delta
+        return
     day=datetime.fromtimestamp(before["stamp"],tz).date().isoformat()
     if datetime.fromtimestamp(after["stamp"],tz).date().isoformat()!=day:return
     daily=row["days"].setdefault(day,{"kwh":0.0,"seconds":0.0,"costs":{},"priced_kwh":0.0,"priced_seconds":0.0})
@@ -44,7 +52,7 @@ def update_counter(records,key,sample,tz,rate=None):
 def summary(records,key,day):
     row=records.get(key,{})
     days=row.get("days",{})
-    return {"today":deepcopy(days.get(day)),"recent":[{"date":d,**deepcopy(days[d])} for d in sorted(days)[-14:]],"basis":"observed_counter_deltas_only"}
+    return {"today":deepcopy(days.get(day)),"recent":[{"date":d,**deepcopy(days[d])} for d in sorted(days)[-14:]],"basis":"observed_counter_deltas_only","discontinuities":row.get("discontinuities",0),"excluded_kwh":round(row.get("excluded_kwh",0),3)}
 
 def meter_counts(topology):
     result=Counter(b["entity_id"] for b in topology.get("telemetry",[]) if b["role"] in ("electrical_energy","thermal_energy"))

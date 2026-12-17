@@ -26,9 +26,41 @@ def comparable_schedule(a, b, delta):
     return bool(common) and len(common) >= .75 * len(set(a) | set(b)) and mean(abs(a[h] - b[h]) for h in common) <= delta
 
 
+def _confidence(residuals, direction, tolerance, coverages):
+    """0..1 trust in a direction: comparable nights + clarity of the gap.
+
+    Two comparable nights with a barely-over-tolerance gap stay near 0.35;
+    five or more nights with a clear, consistent gap approach 1. An
+    "observe" verdict (nights disagree) is capped low on purpose.
+    """
+    nights = len(residuals)
+    if nights < 2:
+        return None
+    nights_factor = min(1.0, 0.55 + 0.15 * (nights - 2))
+    if direction in ("increase", "decrease"):
+        margin = min(abs(v) for v in residuals) - tolerance
+    elif direction == "hold":
+        margin = tolerance - max(abs(v) for v in residuals)
+    else:
+        margin = -tolerance
+    clarity_factor = 0.6 + 0.4 * min(1.0, max(0.0, margin) / 0.5)
+    coverage_factor = mean(coverages) if coverages else 1.0
+    value = nights_factor * clarity_factor * coverage_factor
+    if direction == "observe":
+        value = min(value, 0.35)
+    return round(max(0.0, min(1.0, value)), 3)
+
+
+def _confidence_level(value):
+    if value is None:
+        return None
+    return "high" if value >= 0.75 else "medium" if value >= 0.5 else "low"
+
+
 def review_nights(rooms, series, start, end, *, tz, source_id,
                   other_source_ids=(), start_hour=18, end_hour=8,
-                  min_coverage=.9, tolerance=.5, weather_delta=2., duty_delta=.25):
+                  min_coverage=.9, tolerance=.5, weather_delta=2., duty_delta=.25,
+                  day_min_coverage=.5):
     """Use synchronized evidence, with day comfort separate from advice."""
     if (type(start_hour) is not int or type(end_hour) is not int or
             not 0 <= start_hour < 24 or not 0 <= end_hour < 24 or start_hour == end_hour):
@@ -45,6 +77,8 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
     targets = {r["id"]: r["target_c"] for r in rooms}
     grouped = {}
     day = []
+    day_slots = 0
+    last_common_sample_at = None
 
     def read(stamp):
         key = str(stamp)
@@ -60,7 +94,10 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
         local = datetime.fromtimestamp(stamp, tz)
         date = night_date(local, start_hour, end_hour)
         sample = read(stamp)
+        if sample is not None:
+            last_common_sample_at = stamp
         if date is None:
+            day_slots += 1
             if sample is not None:
                 day.append(sample)
         else:
@@ -111,20 +148,40 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
                and abs(a["heating_fraction"] - b["heating_fraction"]) <= duty_delta
                and comparable_schedule(sa, sb, duty_delta)}
     latest = read(int(end) - SLOT)
-    result["reason"] = ("latest_common_sample_missing" if latest is None else
-                        "insufficient_comparable_nights" if len(matched) < 2 else None)
+    # A missing latest five-minute sample must not cancel a verdict drawn
+    # from complete nights: recommendations stay visible at any hour, with
+    # the staleness reported instead of silently dropping the advice.
+    result["latest_common_sample_at"] = last_common_sample_at
+    result["latest_sample_age_seconds"] = (
+        int(end) - SLOT - last_common_sample_at
+        if last_common_sample_at is not None else None)
+    result["current_data_stale"] = latest is None
+    result["comparable_nights"] = len(matched)
+    result["valid_nights"] = len(used)
+    result["comparable_nights_needed"] = max(0, 2 - len(matched))
+    # Daytime figures are informative only and need minimum coverage of the
+    # daytime slots inside the window before any day mean is reported.
+    day_coverage = len(day) / day_slots if day_slots else None
+    result["day_coverage"] = day_coverage
+    result["day_basis"] = "informative_only"
+    day_usable = bool(day) and day_coverage is not None and day_coverage >= day_min_coverage
+    result["reason"] = ("insufficient_comparable_nights" if len(matched) < 2 else None)
     for rid in ids:
         evidence = [used[i][1] for i in sorted(matched)]
         residuals = [mean(s[1][rid] for s in night) for night in evidence]
         night_mean = mean(mean(s[0][rid] for s in night) for night in comfort) if comfort else None
-        day_mean = mean(s[0][rid] for s in day) if day else None
-        day_relative = mean(s[1][rid] for s in day) if day else None
+        day_mean = mean(s[0][rid] for s in day) if day_usable else None
+        day_relative = mean(s[1][rid] for s in day) if day_usable else None
         row = {"status": "insufficient_data", "direction": "observe", "valid_nights": len(used),
                "comparable_nights": len(evidence), "comfort_nights": len(comfort),
                "night_mean_c": night_mean, "day_mean_c": day_mean,
                "day_minus_night_c": day_mean - night_mean if day_mean is not None and night_mean is not None else None,
-               "day_relative_c": day_relative, "night_relative_c": mean(residuals) if residuals else None}
-        if latest is not None and len(residuals) >= 2:
+               "day_relative_c": day_relative, "day_coverage": day_coverage,
+               "day_basis": "informative_only",
+               "night_relative_c": mean(residuals) if residuals else None,
+               "night_residuals_c": residuals,
+               "confidence": None, "confidence_level": None}
+        if len(residuals) >= 2:
             row["status"] = "observed"
             if all(v < -tolerance for v in residuals):
                 row["direction"] = "increase"
@@ -132,9 +189,13 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
                 row["direction"] = "decrease"
             elif all(abs(v) <= tolerance for v in residuals):
                 row["direction"] = "hold"
-            # Daytime is secondary corroboration only; it cannot change direction.
+            # Daytime is secondary corroboration only; it cannot change,
+            # confirm away or cancel the night verdict.
             if day_relative is not None and row["direction"] in ("increase", "decrease"):
                 row["day_supports_night"] = (day_relative < -tolerance if row["direction"] == "increase" else day_relative > tolerance)
+            row["confidence"] = _confidence(residuals, row["direction"], tolerance,
+                                            [used[i][0]["coverage"] for i in sorted(matched)])
+            row["confidence_level"] = _confidence_level(row["confidence"])
         result["rooms"][rid] = row
     if any(r["status"] == "observed" for r in result["rooms"].values()):
         result["status"] = "observed"

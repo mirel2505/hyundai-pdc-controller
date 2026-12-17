@@ -19,6 +19,9 @@ class HydraulicJournal:
         self.adjustment_session = None
         self.unchanged_at = {}
         self.valve_positions = {}
+        # User decision per room: "confirmed_ok" | "excluded" (A8). The
+        # panel still has to expose the buttons; the data path is ready.
+        self.room_quality_overrides = {}
         self.lock = asyncio.Lock()
         self.closed = False
 
@@ -36,15 +39,42 @@ class HydraulicJournal:
             self.unchanged_at = data.get("unchanged_at", {})
             self.valve_positions = data.get("valve_positions", {})
             if not isinstance(self.valve_positions,dict):raise ValueError("invalid_valve_positions")
+            overrides = data.get("room_quality_overrides", {})
+            if not isinstance(overrides, dict) or any(
+                    v not in ("confirmed_ok", "excluded") for v in overrides.values()):
+                raise ValueError("invalid_room_quality_overrides")
+            self.room_quality_overrides = overrides
             if self.adjustment_session is not None and not isinstance(self.adjustment_session, dict):
                 raise ValueError("invalid_adjustment_session")
             if not isinstance(self.unchanged_at, dict):
                 raise ValueError("invalid_unchanged_confirmation")
 
-    async def _save_state(self, entries, reviews, session, unchanged, positions=None):
+    async def _save_state(self, entries, reviews, session, unchanged, positions=None,
+                          overrides=None):
         await self.store.async_save({"entries": entries, "reviews": reviews,
             "adjustment_session": session, "unchanged_at": unchanged,
+            "room_quality_overrides": self.room_quality_overrides
+                if overrides is None else overrides,
             "valve_positions":self.valve_positions if positions is None else positions})
+
+    async def async_set_room_quality_override(self, room_id, decision, *, confirmed=False):
+        """Persist the user's call on a suspect sensor: trust it or exclude
+        the room. ``decision=None`` clears a previous override."""
+        async with self.lock:
+            if self.closed or confirmed is not True or not isinstance(room_id, str) or not room_id:
+                raise ValueError("room_quality_confirmation_required")
+            if decision not in ("confirmed_ok", "excluded", None):
+                raise ValueError("invalid_room_quality_override")
+            updated = dict(self.room_quality_overrides)
+            if decision is None:
+                updated.pop(room_id, None)
+            else:
+                updated[room_id] = decision
+            await self._save_state(self.entries, self.reviews,
+                                   self.adjustment_session, self.unchanged_at,
+                                   overrides=updated)
+            self.room_quality_overrides = updated
+            return deepcopy(updated)
 
     async def async_set_valve_positions(self, topology, manifold_id, fully_open_ids, expected_ids, *, confirmed=False):
         """Declare existing valve positions without declaring a physical intervention."""
@@ -70,13 +100,16 @@ class HydraulicJournal:
                 raise ValueError("invalid_manifold")
             current=self.adjustment_session
             unchanged=dict(self.unchanged_at)
+            from .adjustment_session import session_status
+            expired = bool(current) and session_status(
+                current, now.timestamp())["expired"]
             if action=="continue":
-                if current is not None or confirmed is not True:
+                if (current is not None and not expired) or confirmed is not True:
                     raise ValueError("active_session_or_confirmation_required")
                 unchanged[manifold_id]=now.isoformat()
                 updated=None
             elif action=="start":
-                if current is not None:
+                if current is not None and not expired:
                     if current["manifold_id"]==manifold_id:
                         return deepcopy(current)
                     raise ValueError("adjustment_session_active")
@@ -88,6 +121,11 @@ class HydraulicJournal:
                     "topology_signature":hydraulic_fingerprint(topology),
                     "started_at":now.isoformat(),"stage":"adjusting",
                     "advice":deepcopy(advice or {})}
+                if expired:
+                    # Forgotten session abandoned visibly, not silently.
+                    updated["abandoned_expired_session"]={
+                        "manifold_id":current.get("manifold_id"),
+                        "started_at":current.get("started_at")}
             elif action in ("ready","cancel"):
                 if not current or current["token"]!=token or current["manifold_id"]!=manifold_id:
                     raise ValueError("adjustment_session_changed")
@@ -136,6 +174,12 @@ class HydraulicJournal:
             if self.closed:
                 raise ValueError("journal_closed")
             session=self.adjustment_session
+            if session is not None and session_token is None:
+                # An expired, forgotten session must not block recording
+                # flows forever; it is abandoned (and cleared on save).
+                from .adjustment_session import session_status
+                if session_status(session)["expired"]:
+                    session=None
             if session is not None or session_token is not None:
                 if (not session or session_token!=session["token"] or session["manifold_id"]!=manifold_id
                         or session["stage"]!="reading" or not hub_workflow or kwargs.get("phase")!="adjustment"
@@ -180,13 +224,60 @@ class HydraulicJournal:
                 moved=set(snapshot["adjusted_circuit_ids"]) or circuit_ids(topology,manifold_id)
                 for cid in moved:positions.pop(cid,None)
             snapshot["fully_open_circuit_ids"]=sorted(full_ids(topology,manifold_id,positions))
+            warnings=[]
+            if snapshot["phase"] in ("adjustment","after"):
+                warning=self._single_change_warning(manifold_id,snapshot)
+                if warning:
+                    warnings.append(warning)
+            if session:
+                from .adjustment_session import session_status
+                stamp=datetime.fromisoformat(snapshot["timestamp"]).timestamp()
+                if session_status(session,stamp)["expired"]:
+                    warnings.append({"type":"adjustment_session_expired",
+                                     "started_at":session.get("started_at")})
+            if warnings:
+                # Warning only, never a hard block (one change at a time).
+                snapshot["warnings"]=warnings
+                snapshot["context"]["warnings"]=deepcopy(warnings)
             updated = [*self.entries, snapshot]
-            await self._save_state(updated,self.reviews,None if session else self.adjustment_session,self.unchanged_at,positions)
+            abandoned = session is None and self.adjustment_session is not None
+            await self._save_state(updated,self.reviews,None if session or abandoned else self.adjustment_session,self.unchanged_at,positions)
             self.entries = updated
             self.valve_positions=positions
-            if session:
+            if session or abandoned:
                 self.adjustment_session=None
             return deepcopy(snapshot)
+
+    def _single_change_warning(self, manifold_id, snapshot):
+        """Warn when a new adjustment is recorded <48 h after the previous
+        cycle anchor (initial reference or last confirmed adjustment)."""
+        try:
+            stamp=datetime.fromisoformat(snapshot["timestamp"]).timestamp()
+        except (ValueError,TypeError,KeyError):
+            return None
+        anchors=[]
+        for row in self.entries:
+            if row.get("manifold_id")!=manifold_id:
+                continue
+            if row.get("phase") in ("adjustment","after"):
+                anchors.append(row)
+            elif row.get("phase")=="before" and not anchors:
+                anchors.append(row)
+        if not anchors:
+            return None
+        previous=anchors[-1]
+        try:
+            previous_at=datetime.fromisoformat(previous["timestamp"]).timestamp()
+        except (ValueError,TypeError,KeyError):
+            return None
+        gap_hours=(stamp-previous_at)/3600
+        if gap_hours>=48:
+            return None
+        return {"type":"single_change_too_soon",
+                "hours_since_previous_adjustment":gap_hours,
+                "previous_adjustment_at":previous_at,
+                "recommended_wait_hours":48,
+                "earliest_recommended_at":previous_at+48*3600}
 
     async def async_review(self, evaluate, *, snapshot_id, token, decision, confirmed, epoch, now):
         """Recompute under the journal lock, persist before publishing."""
