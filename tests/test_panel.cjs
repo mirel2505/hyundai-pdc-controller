@@ -228,3 +228,36 @@ test("legacy delta rejects old, future, unaligned and incompatible HA readings",
   assert.equal(panel.reportedTemperatureDelta(temp(35,10,"°F"),temp(30,10),now),null);
   assert.equal(panel.reportedTemperatureDelta(undefined,temp(30,10),now),null);
 });
+
+
+test("power outage preserves last-known value but never reports it as live; recovery is automatic",()=>{
+  const panel=Object.create(HyundaiPanel.prototype),now=Date.now();
+  panel._panel={config:{entry_id:"owner",prefix:"unit"}};
+  panel.sourceInventory={sources:[{id:"p",hub_source:{prefix:"unit"}}],bindings:[{group:"sources",owner_id:"p",role:"electrical_power",entity_id:"sensor.input"}]};
+  const input={state:"1.2",attributes:{unit_of_measurement:"kW"},last_reported:new Date(now).toISOString()};
+  panel._hass={states:{"sensor.input":input}};
+  assert.equal(panel.primaryPowerReading(now).watts,1200);
+  input.state="unavailable";let r=panel.primaryPowerReading(now+10000);
+  assert.equal(r.watts,null);assert.equal(r.last_known_watts,1200);assert.equal(r.last_known_at,now);
+  input.state="0";input.last_reported=new Date(now+15000).toISOString();
+  assert.equal(panel.primaryPowerReading(now+15000).watts,0);
+  r=panel.primaryPowerReading(now+195001);
+  assert.equal(r.status,"stale");assert.equal(r.watts,null);assert.equal(r.last_known_watts,0);
+  panel.sourceInventory.bindings[0].entity_id="sensor.other";
+  assert.equal(panel.primaryPowerReading(now+195001).last_known_watts,undefined);
+});
+
+test("in-flight inventory read cannot overwrite mapping returned by a save",async()=>{
+  const panel=Object.create(HyundaiPanel.prototype),pending=[],notes={textContent:""};
+  panel._panel={config:{entry_id:"synthetic-entry"}};
+  panel._hass={user:{is_admin:true},callWS:request=>new Promise(resolve=>pending.push({request,resolve}))};
+  panel.$=selector=>selector==="#dial-power"?null:notes;panel.page="source-catalog";
+  panel.renderInventoryCards=()=>{};panel.renderInventoryList=()=>{};
+  panel.sourceInventory={revision:"initial"};
+  const request=panel.loadInventory(false);
+  panel.sourceInventory={revision:"saved"};
+  pending[0].resolve({revision:"outdated"});await Promise.resolve();
+  assert.equal(panel.sourceInventory.revision,"saved");assert.equal(pending.length,2);
+  pending[1].resolve({revision:"fresh"});await request;
+  assert.equal(panel.sourceInventory.revision,"fresh");
+});

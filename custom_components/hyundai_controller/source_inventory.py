@@ -466,12 +466,12 @@ def configure_informational_power(hass,topology,source_id,entity_id):
     """Map only an informational electrical-power sensor, never equipment controls."""
     if not any(s["id"]==source_id for s in topology["sources"]):
         raise ValueError("invalid_reference")
+    old=next((b for b in topology.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==source_id and b["role"]=="electrical_power"),{})
+    if old.get("entity_id")==entity_id:return deepcopy(topology)
     if entity_id is not None:
         if not eligible(hass,"electrical_power",entity_id):raise ValueError("invalid_power_sensor")
         if any(b.get("entity_id")==entity_id and (b.get("role")=="thermal_power" or b.get("role")=="electrical_power" and b.get("owner_id")!=source_id) for b in topology.get("telemetry",[])):
             raise ValueError("shared_or_thermal_power_sensor")
-    old=next((b for b in topology.get("telemetry",[]) if b["group"]=="sources" and b["owner_id"]==source_id and b["role"]=="electrical_power"),{})
-    if old.get("entity_id")==entity_id:return deepcopy(topology)
     return set_binding(topology,"sources",source_id,"electrical_power",entity_id,old.get("name"))
 
 

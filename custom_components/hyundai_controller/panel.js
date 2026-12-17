@@ -1440,33 +1440,43 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
   }
   primaryPowerReading(now=Date.now()){
     const source=this.primaryPowerSource();
-    if(!source)return {watts:null,status:"source_unavailable"};
+    if(!source){this.lastDialPower=null;return {watts:null,status:"source_unavailable"};}
     const bindings=(this.sourceInventory?.bindings||[]).filter(b=>b.group==="sources"&&b.owner_id===source.id&&b.role==="electrical_power");
-    if(bindings.length!==1)return {watts:null,status:bindings.length?"ambiguous":"unmapped",source};
+    if(bindings.length!==1){this.lastDialPower=null;return {watts:null,status:bindings.length?"ambiguous":"unmapped",source};}
     const id=bindings[0].entity_id,state=this._hass?.states?.[id];
     const result={watts:null,source,entity_id:id};
-    if(!state||!usable(state.state))return {...result,status:"unavailable"};
-    if(!id.startsWith("sensor.")||!["W","kW"].includes(state.attributes?.unit_of_measurement))return {...result,status:"invalid_unit"};
+    const owner=this._panel?.config?.entry_id;
+    if(this.lastDialPower?.entity_id!==id||this.lastDialPower?.source_id!==source.id||this.lastDialPower?.owner!==owner)this.lastDialPower=null;
+    const old=()=>this.lastDialPower&&this.lastDialPower.stamp<=now?{last_known_watts:this.lastDialPower.watts,last_known_at:this.lastDialPower.stamp}:{};
+    if(!state||!usable(state.state))return {...result,...old(),status:"unavailable"};
+    if(!id.startsWith("sensor.")||!["W","kW"].includes(state.attributes?.unit_of_measurement)){this.lastDialPower=null;return {...result,status:"invalid_unit"};}
     const stamp=Date.parse(state.last_reported||state.last_updated);
-    if(!Number.isFinite(stamp)||now-stamp< -5000||now-stamp>180000)return {...result,status:"stale"};
+    if(!Number.isFinite(stamp)||now-stamp< -5000)return {...result,...old(),status:"stale"};
     const raw=number(state.state);
-    if(raw===null||raw<0)return {...result,status:"invalid_value"};
+    if(raw===null||raw<0)return {...result,...old(),status:"invalid_value"};
     const watts=raw*(state.attributes.unit_of_measurement==="kW"?1000:1);
-    return Number.isFinite(watts)?{...result,watts:Math.round(watts),status:"reported"}:{...result,status:"invalid_value"};
+    if(!Number.isFinite(watts))return {...result,...old(),status:"invalid_value"};
+    if(stamp<=now&&(!this.lastDialPower||stamp>=this.lastDialPower.stamp))this.lastDialPower={owner,source_id:source.id,entity_id:id,stamp,watts:Math.round(watts)};
+    if(now-stamp>180000)return {...result,...old(),status:"stale"};
+    return {...result,watts:Math.round(watts),status:"reported"};
   }
   primaryElectricalPower(now=Date.now()){return this.primaryPowerReading(now).watts;}
   refreshDialPower(){
     const node=this.$("#dial-power");if(!node)return;
     const reading=this.primaryPowerReading(),watts=reading.watts;
-    node.textContent=watts===null?"— W":watts+" W";node.dataset.valid=String(watts!==null);
+    const historical=watts===null&&Number.isFinite(reading.last_known_watts);
+    node.textContent=watts!==null?watts+" W":historical?reading.last_known_watts+" W*":"— W";node.dataset.valid=String(watts!==null);
+    node.dataset.historical=String(historical);
     const en=this.uiLanguage==="en",label=en?"Instant electrical power":"Putere electrică instantanee";
     const reasons={source_unavailable:["Catalog surse indisponibil","Source catalog unavailable"],unmapped:["Senzor de putere neasociat","Power sensor not linked"],ambiguous:["Mapare ambiguă","Ambiguous mapping"],unavailable:["Senzor indisponibil","Sensor unavailable"],invalid_unit:["Unitate incompatibilă (necesar W/kW)","Incompatible unit (W/kW required)"],stale:["Citire veche sau timestamp indisponibil","Stale reading or unavailable timestamp"],invalid_value:["Citire invalidă","Invalid reading"]};
-    const reason=reasons[reading.status]?.[en?1:0]||label;
+    let reason=reasons[reading.status]?.[en?1:0]||label;
+    if(reading.entity_id&&watts===null)reason+=" · "+(en?"Sensor remains linked: ":"Senzorul rămâne asociat: ")+reading.entity_id;
+    if(historical)reason+=" · "+(en?"* Last reading, not live: ":"* Ultima citire, nu valoare live: ")+new Date(reading.last_known_at).toLocaleString();
     node.setAttribute("aria-label",label+": "+node.textContent);node.title=reason;
     const note=this.$("#dial-power-note"),status=this.$("#dial-power-status"),button=this.$("#dial-power-configure");
     if(!note||!status||!button)return;
     note.hidden=watts!==null;status.textContent=reason;
-    button.hidden=watts!==null||!reading.source||!this._hass?.user?.is_admin;
+    button.hidden=!["unmapped","ambiguous","invalid_unit"].includes(reading.status)||!reading.source||!this._hass?.user?.is_admin;
     button.textContent=en?"Select power sensor":"Asociază senzorul de putere";
   }
   openDialPowerSettings(){
@@ -1570,11 +1580,13 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
       return;
     }
     this.inventoryLoading=true;this.inventoryRequested=true;
-    const owner=this._panel.config.entry_id;
+    const owner=this._panel.config.entry_id, previousInventory=this.sourceInventory;
     const note=this.$("#source-catalog-note");if(showEditor)note.textContent="Se citește configurația…";
     try{
       const inventory=await this._hass.callWS({type:"hyundai_controller/source_inventory",entry_id:owner});
       if(!this._hass?.user?.is_admin||this._panel?.config?.entry_id!==owner)return;
+      // A save may have returned a newer mapping while this read was in flight.
+      if(this.sourceInventory!==previousInventory){this.inventoryQueued=true;this.inventoryQueuedEditor=!!(this.inventoryQueuedEditor||showEditor);return;}
       this.sourceInventory=inventory;
       this.refreshDialPower();
       this.renderInventoryCards();if(this._panel.config.prefix){this.$("#primary-legacy .console").hidden=!!(inventory.catalog_initialized&&!inventory.sources.some(s=>s.hub_source?.prefix===this._panel.config.prefix));this.$("#boiler").hidden=!this.boilerRoot()||!!(inventory.catalog_initialized&&!inventory.legacy_boiler_ids?.length);}if(showEditor||this.page==="source-catalog")this.renderInventoryList();if(this.page==="costs"){this.extraKey=null;this.renderExtra();}
