@@ -57,7 +57,7 @@ def audit_snapshot(hass,owner):
     session=getattr(journal,"adjustment_session",None)
     advice=session_advice(history.advice(topology,journal.entries,journal.reviews,now=now,valve_positions=getattr(journal,"valve_positions",{})),session)
     attrs["adjustment_session_status"]=session.get("stage") if session else "inactive"
-    attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours","collection_progress","collection_blockers","primary_review","observation_gaps","adaptive_review","weather_diagnostics","advice_basis","directional_reassessment","sensor_quality","quality_limited","balance_reference")}
+    attrs["zone_progress"]=[{k:v.get(k) for k in ("name","status","curve_gate","coverage","hours","remaining_hours","earliest_review_at","balance_hours","collection_progress","collection_blockers","primary_review","observation_gaps","adaptive_review","weather_diagnostics","advice_basis","directional_reassessment","sensor_quality","quality_limited","balance_reference","night_cycle","night_settings")}
         for v in list(advice.values())[:24]]
     names={r["id"]:r["name"] for r in topology["rooms"]}
     circuits={c["id"]:c.get("name",str(c.get("position",""))) for c in topology["circuits"]}
@@ -80,7 +80,7 @@ def audit_snapshot(hass,owner):
         for a,v in summaries:
             summary["recommendations"].append({"zone":a["name"],"status":a["status"],
                 "direction":v["direction"],"mean_error_c":v.get("mean_error_c"),
-                "relative_error_c":v.get("relative_error_c"),"balance_reference_delta_c":v.get("balance_reference_delta_c"),"supporting_blocks_per_day":v.get("supporting_blocks_per_day"),
+                "night_evidence":v.get("night_evidence"),"relative_error_c":v.get("relative_error_c"),"balance_reference_delta_c":v.get("balance_reference_delta_c"),"supporting_blocks_per_day":v.get("supporting_blocks_per_day"),
                 "sensor_quality_status":v.get("sensor_quality_status"),"review_candidate":v.get("review_candidate"),"shared_reference":bool(v.get("shared_room_ids")),
                 "effect_guard":bool(v.get("effect_guard")),"persistence_guard":bool(v.get("persistence_guard")),
                 "circuit_positions":[c["position"] for c in v.get("circuits",[])],"hydraulic_limit":v.get("hydraulic_limit"),"limited_circuit_positions":[c["position"] for c in v.get("circuits",[]) if c.get("direction_limit")=="fully_open"]})

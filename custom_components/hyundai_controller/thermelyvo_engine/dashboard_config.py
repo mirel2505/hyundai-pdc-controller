@@ -26,7 +26,8 @@ from .advanced_context import configure as configure_context
 
 
 def revision(entry):
-    payload = [generation(entry), entry.options.get("topology", empty_topology())]
+    from .night_report import hours
+    payload = [generation(entry), entry.options.get("topology", empty_topology()), hours(entry.options.get("night_review_hours"))]
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -85,7 +86,8 @@ def source_entities(hass):
 def snapshot(hass, entry):
     topology = entry.options.get("topology", empty_topology())
     floors, areas = read_structure(hass)
-    return {"revision": revision(entry), "topology": topology,
+    from .night_report import hours
+    return {"revision": revision(entry), "topology": topology, "night_review_hours": hours(entry.options.get("night_review_hours")),
             "native_floors": floors, "native_areas": areas,
             "entities": list(temperature_entities(hass).values()),
             "room_temperatures": read_rooms(hass, topology),

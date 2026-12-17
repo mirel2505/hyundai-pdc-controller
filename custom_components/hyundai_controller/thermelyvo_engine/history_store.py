@@ -68,7 +68,8 @@ class RoomHistory:
         stamp = dt_util.utcnow().timestamp() if now is None else now
         legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions)
         try:
-            hours = self.entry.options.get("night_review_hours", {})
+            from .night_report import hours as validate_hours, attach_previous
+            hours = validate_hours(self.entry.options.get("night_review_hours"))
             missing = set()
             if now is None:
                 for rid, room in read_rooms(self.hass, topology).items():
@@ -77,10 +78,17 @@ class RoomHistory:
                 eid = topology.get("outdoor_entity_id")
                 if not eid or read_binding(self.hass, {"entity_id": eid, "name": "Outdoor"})["status"] != "reported":
                     missing.add("__outdoor__")
-            return activate(topology, self.data, stamp, journal, since, reviews, legacy,
-                            tz=dt_util.get_time_zone(self.hass.config.time_zone),
-                            valve_positions=valve_positions, start_hour=hours.get("start", 18),
-                            end_hour=hours.get("end", 8), current_missing=missing)
+            timezone = self.hass.config.time_zone
+            result = activate(topology, self.data, stamp, journal, since, reviews, legacy,
+                              tz=dt_util.get_time_zone(timezone), valve_positions=valve_positions,
+                              start_hour=hours["start"], end_hour=hours["end"], current_missing=missing)
+            for row in result.values():
+                row["night_settings"] = {**hours, "timezone": timezone}
+            monitor = self.hass.data.get(DOMAIN, {}).get("intelligence_monitors", {}).get(self.entry.entry_id)
+            if monitor and since is not None:
+                epoch = f"{self.configuration_epoch_hash or self.configuration_hash}:{since}"
+                attach_previous(result, getattr(monitor, "night_last_reviews", {}), epoch, stamp)
+            return result
         except Exception:
             _LOGGER.exception("Night advice failed; no fallback to daytime directions")
             for row in legacy.values():

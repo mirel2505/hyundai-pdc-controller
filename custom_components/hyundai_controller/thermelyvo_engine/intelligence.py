@@ -113,10 +113,10 @@ def make_report(topology,epoch,start,samples,journal,advice,*,configuration_chan
     for zid,a in advice.items():
         diagnostics[zid]={"name":a["name"],"status":a["status"],"curve_gate":a.get("curve_gate"),
              "coverage":a.get("coverage"),"window_start":a.get("window_start"),"window_end":a.get("window_end"),
-             **{k:deepcopy(a[k]) for k in ("weather_diagnostics","relative_observations","adaptive_review","advice_basis","sensor_quality","primary_review","observation_gaps","night_cycle","night_review","legacy_advice") if k in a},
+             **{k:deepcopy(a[k]) for k in ("weather_diagnostics","relative_observations","adaptive_review","advice_basis","sensor_quality","primary_review","observation_gaps","night_cycle","night_review","legacy_advice","night_settings") if k in a},
              "common_errors_c":a.get("common_errors_c",[]),"outdoor_means_c":a.get("outdoor_means_c",[]),
              "supply_direction":a.get("common_supply_direction") or a.get("supply_candidate"),"supply_pending_adjustment":a.get("supply_pending_adjustment",False),"balance_hours":a.get("balance_hours"),
-             "rooms":{rid:{k:deepcopy(v[k]) for k in ("direction","mean_error_c","relative_error_c","learning","effect_guard","persistence_guard","supporting_blocks_per_day","night_evidence","review_candidate") if k in v}
+             "rooms":{rid:{k:deepcopy(v[k]) for k in ("name","direction","mean_error_c","relative_error_c","learning","effect_guard","persistence_guard","supporting_blocks_per_day","night_evidence","review_candidate") if k in v}
                       for rid,v in a.get("rooms",{}).items()},
              "adjustment_effect":{k:deepcopy(v) for k,v in a.get("adjustment_effect",{}).items()
                   if k in ("status","snapshot_id","outcome","room_id","circuit_id","before_error_c","after_error_c","before_relative_error_c","after_relative_error_c","saved_review")}}

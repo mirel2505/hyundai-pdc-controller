@@ -93,6 +93,21 @@ async def ws_configuration_action(hass, connection, msg):
             if resolve_entry(hass,msg["entry_id"]) is not entry:
                 raise TopologyError("configuration_changed")
             p=msg["payload"]
+            if msg["action"] == "night_review_hours":
+                from .night_report import hours
+                if p is None or set(p) != {"start", "end"}:
+                    raise TopologyError("invalid_night_hours")
+                try:
+                    settings = hours(p)
+                except ValueError as exc:
+                    raise TopologyError("invalid_night_hours") from exc
+                if settings != hours(entry.options.get("night_review_hours")):
+                    update_options(hass, entry, options={**entry.options, "night_review_hours": settings})
+                    from homeassistant.helpers.dispatcher import async_dispatcher_send
+                    from ..thermelyvo_bridge import audit_signal
+                    async_dispatcher_send(hass, audit_signal(entry.owner))
+                connection.send_result(msg["id"], snapshot(hass, entry))
+                return
             if msg["action"]=="remove" and p.get("collection")=="sources":
                 primary=entry.owner.data.get("prefix")
                 if primary and any(s["id"]==p.get("id") and s.get("hub_source",{}).get("prefix")==primary for s in entry.options.get("topology",{}).get("sources",[])):

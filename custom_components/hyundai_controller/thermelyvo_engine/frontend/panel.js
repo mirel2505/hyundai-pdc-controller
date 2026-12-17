@@ -1985,10 +1985,10 @@ class IrpatEfficiencyPanel extends HTMLElement {
 
   appendNightReview(parent,a) {
     if(a.status==="adjustment_in_progress")return;
-    const c=a.night_cycle||{}, n=a.night_review||{};
+    const c=a.night_cycle||{}, n=a.night_review||{}, settings=a.night_settings||{};
     const box=this.node("div",undefined,"journal-record");
     const hour=h=>String(h).padStart(2,"0")+":00";
-    box.append(this.node("strong",this.t("Analiză nocturnă prioritară","Night-first review")+" · "+hour(n.start_hour??18)+"–"+hour(n.end_hour??8)));
+    box.append(this.node("strong",this.t("Analiză nocturnă prioritară","Night-first review")+" · "+hour(settings.start??n.start_hour??18)+"–"+hour(settings.end??n.end_hour??8)));
     if(Number.isFinite(c.elapsed_hours))box.append(this.node("small",this.t("Ciclu cumulativ: ","Cumulative cycle: ")+c.elapsed_hours.toFixed(1)+" / 336 h","muted"));
     const status=c.status==="expired"?this.t("Ciclu încheiat. Monitorizarea continuă; următorul ciclu începe după un reglaj manual confirmat.","Cycle complete. Monitoring continues; a new cycle starts after a confirmed manual adjustment."):
       c.status==="collecting"?this.t("Colectare automată · prima analiză după minimum 48 h.","Automatic collection · first review after at least 48 h."):
@@ -1997,7 +1997,12 @@ class IrpatEfficiencyPanel extends HTMLElement {
       this.t("Date insuficiente · fără recomandare bazată pe zi.","Insufficient data · no daytime fallback.");
     box.append(this.node("p",status,"muted"));
     const fmt=v=>Number.isFinite(v)?v.toFixed(2)+"°C":"—";
-    for(const [id,r] of Object.entries(a.rooms||{})){
+    const saved=a.night_previous;
+    if(saved){
+      box.append(this.node("p",(saved.final?this.t("Raport final salvat","Saved final report"):this.t("Ultimul raport disponibil · final incomplet","Last available report · incomplete final"))+" · "+new Date(saved.report_end*1000).toLocaleString()+" · "+this.t("Istoric, nu recomandare nouă","Historical, not new advice"),"muted"));
+    }
+    const rows=saved?Object.entries(saved.rooms||{}).map(([id,r])=>[id,{name:r.name,night_evidence:r.evidence}]):Object.entries(a.rooms||{});
+    for(const [id,r] of rows){
       const e=r.night_evidence;
       if(!e||!Number.isFinite(e.valid_nights))continue;
       box.append(this.node("small",(r.name||id)+" · "+this.t("Zi ","Day ")+fmt(e.day_mean_c)+" · "+this.t("Noapte ","Night ")+fmt(e.night_mean_c)+" · Δ "+fmt(e.day_minus_night_c)+" · "+this.t("Nopți comparabile/valide: ","Comparable/valid nights: ")+e.comparable_nights+"/"+e.valid_nights,"muted"));
@@ -2306,6 +2311,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         configuration_changed:this.t("Configurația s-a schimbat. Se încarcă datele actuale; repetă acțiunea.","Configuration changed. Reloading the latest data; repeat the action."),
         invalid_position:this.t("Verifică numărul sau poziția circuitului.","Check circuit count or position."),
         duplicate_position:this.t("Această poziție există deja.","This position already exists."),
+        invalid_night_hours:this.t("Alege două ore diferite între 00:00 și 23:00.","Choose two different hours between 00:00 and 23:00."),
         invalid_number:this.t("Verifică valorile numerice.","Check the numeric values."),
         invalid_name:this.t("Introdu un nume valid.","Enter a valid name."),
         invalid_entity:this.t("Entitate indisponibilă sau unitate incompatibilă.","Entity unavailable or incompatible unit."),
@@ -2939,6 +2945,14 @@ class IrpatEfficiencyPanel extends HTMLElement {
     };
     const stepHeading=this.node("div",undefined,"hero-heading");stepHeading.append(this.icon(["home","rooms","sensor","loops","heat","check"][this.setupStep]),this.node("h2",steps[this.setupStep][1]));section.append(stepHeading);
     if(this.setupStep===0) {
+      const night=this.node("details",undefined,"setup-item");night.append(this.node("summary",this.t("Interval nocturn de echilibrare","Night balancing interval")));
+      const cfg=d.night_review_hours||{start:18,end:8};
+      const opts=Array.from({length:24},(_,h)=>[String(h),String(h).padStart(2,"0")+":00"]);
+      const f=this.setupForm(night,this.t("Salvează intervalul nocturn","Save night interval"),()=>this.setupAction("night_review_hours",{start:Number(from.value),end:Number(to.value)}));
+      const from=this.setupField(f.form,this.t("Început (ora locală HA)","Start (HA local time)"),"select",String(cfg.start),opts);
+      const to=this.setupField(f.form,this.t("Sfârșit (ora locală HA)","End (HA local time)"),"select",String(cfg.end),opts);
+      f.form.append(this.node("small",this.t("Se aplică datelor existente din ciclul curent. Nu resetează termenul de 14 zile și nu schimbă debitele.","Applies to available data in the current cycle. Does not reset the 14-day deadline or change flows."),"muted"));
+      f.finish();section.append(night);
       section.append(this.buildingDetailsForm(t),this.advancedContextForm(t));
       section.append(this.node("p",this.t("Selectează explicit camerele pe care vrei să le monitorizezi. Zonele HA neimportate nu participă la termoreglare. Camerele existente și circuitele lor rămân neschimbate.","Explicitly select the rooms to monitor. Unimported HA areas do not participate in thermal regulation. Existing rooms and their circuits are unchanged.")));
       const areas=Object.entries(d.native_areas),nativeFloors=Object.entries(d.native_floors);

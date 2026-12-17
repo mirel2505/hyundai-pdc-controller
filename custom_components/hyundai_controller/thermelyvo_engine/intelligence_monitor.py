@@ -21,6 +21,7 @@ class IntelligenceMonitor:
         self.store=Store(hass,1,storage_key(entry,"intelligence"))
         self.pending_store=Store(hass,1,storage_key(entry,"intelligence_pending"))
         self.reports=[]
+        self.night_last_reviews={}
         self.pending={}
         self.start=None
         self.topology=None
@@ -39,6 +40,9 @@ class IntelligenceMonitor:
             if not isinstance(rows,list) or any(not isinstance(r,dict) or not isinstance(r.get("start"),int) for r in rows):
                 raise ValueError("invalid_intelligence_store")
             self.reports=rows[-RETENTION:]
+            saved = stored.get("night_last_reviews", {})
+            if isinstance(saved, dict):
+                self.night_last_reviews = {k: v for k, v in saved.items() if isinstance(v, dict)}
         pending=await self.pending_store.async_load()
         if pending is not None:
             if (not isinstance(pending,dict) or not isinstance(pending.get("start"),int)
@@ -71,12 +75,15 @@ class IntelligenceMonitor:
             report=make_report(self.topology,self.epoch,self.start,self.pending,journal.entries,advice,
                                configuration_changed=self.changed)
             updated=append_report(self.reports,report)
+            from .night_report import remember
+            last_reviews=remember(self.night_last_reviews,report,{z["id"] for z in topology["zones"]})
             try:
-                await self.store.async_save({"reports":updated})
+                await self.store.async_save({"reports":updated,"night_last_reviews":last_reviews})
             except Exception:
                 self.save_failed=True
                 raise
             self.reports=updated
+            self.night_last_reviews=last_reviews
             self.save_failed=False
             # Fit only once per completed hour, off the HA event loop.
             self.hub_forecast_cache=None
