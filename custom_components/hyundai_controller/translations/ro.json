@@ -3,13 +3,21 @@
   "config": {
     "step": {
       "user": {
+        "title": "Configurează Termic Hub",
+        "description": "Alege configurarea comună pentru orice instalație sau profilul de control Midea/3DStar existent.",
+        "menu_options": {
+          "universal": "Instalație nouă · configurator surse",
+          "midea_legacy": "Profil Midea / 3DStar existent"
+        }
+      },
+      "reconfigure": {
         "title": "Alege modulul pompei",
         "description": "Selectează modulul ESPHome conectat la pompă. Dacă lista este goală, introdu prefixul comun al entităților 3DS.",
         "data": {
           "prefix": "Modul ESPHome"
         }
       },
-      "reconfigure": {
+      "midea_legacy": {
         "title": "Alege modulul pompei",
         "description": "Selectează modulul ESPHome conectat la pompă. Dacă lista este goală, introdu prefixul comun al entităților 3DS.",
         "data": {
@@ -22,7 +30,8 @@
     },
     "abort": {
       "already_configured": "Controllerul este deja configurat.",
-      "reconfigure_successful": "Modulul a fost actualizat."
+      "reconfigure_successful": "Modulul a fost actualizat.",
+      "use_source_catalog": "Configurează echipamentele din Setări surse de căldură."
     }
   },
   "options": {

@@ -5,7 +5,9 @@ from datetime import datetime, timedelta, timezone
 import math
 
 SAMPLE_SECONDS = 300
-RETENTION_DAYS = 8
+from .night_cycle import MAX_SECONDS, RETENTION_GRACE_SECONDS
+
+RETENTION_DAYS = MAX_SECONDS // 86400
 
 
 def bucket(timestamp):
@@ -15,7 +17,7 @@ def bucket(timestamp):
 def record_samples(data, timestamp, values):
     """Keep one observation per UTC slot and room; never interpolate gaps."""
     slot = bucket(timestamp)
-    cutoff = slot - RETENTION_DAYS * 86400
+    cutoff = slot - RETENTION_DAYS * 86400 - RETENTION_GRACE_SECONDS
     for room_id, series in list(data.items()):
         data[room_id] = {k: v for k, v in series.items() if int(k) >= cutoff}
         if not data[room_id]:

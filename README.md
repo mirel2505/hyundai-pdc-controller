@@ -52,8 +52,10 @@ Senzorii comuni compatibili nu mai blochează direcțiile pe circuitele asociate
 | 0.7.25 | Reevaluarea consultativă după 48 h, inclusiv după intervenții pe mai multe circuite |
 | 0.7.26 | Sesiune persistentă de reglaj, salvare completă a distribuitorului și monitorizare continuă |
 | 0.7.27 | Avertismente locale pentru temperaturi constante; izolarea referințelor cu date problematice |
+| 0.7.28 | Poziția «deschis complet» per circuit; referință termică automată ±0,5 °C |
+| 0.7.29 | Analiză nocturnă configurabilă și raport zi/noapte; monitorizare cumulativă orară |
 
-[Toate versiunile și notele de actualizare](https://github.com/mirel2505/hyundai-pdc-controller/releases)
+[Ultimele versiuni publicate](https://github.com/mirel2505/hyundai-pdc-controller/releases) · [Istoricul complet al versiunilor](docs/ISTORIC-VERSIUNI.md)
 
 ### Instalare și actualizare
 
@@ -108,8 +110,10 @@ Compatible shared sensors no longer suppress directions for their linked circuit
 | 0.7.25 | Advisory reassessment after 48 h, including multi-loop adjustments |
 | 0.7.26 | Persistent manifold adjustment session, complete final readings and continuous monitoring |
 | 0.7.27 | Local constant-temperature warnings and isolation of problematic references |
+| 0.7.28 | Per-circuit fully-open position; automatic thermal reference ±0.5 °C |
+| 0.7.29 | Configurable night analysis with day/night report; cumulative hourly monitoring |
 
-[All release notes](https://github.com/mirel2505/hyundai-pdc-controller/releases)
+[Latest published releases](https://github.com/mirel2505/hyundai-pdc-controller/releases) · [Full version history](docs/ISTORIC-VERSIUNI.md)
 
 ### Installation
 

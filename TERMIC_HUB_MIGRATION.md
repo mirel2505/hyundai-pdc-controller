@@ -1,5 +1,7 @@
 # Termic Hub v0.6.0 — candidat nepublicat
 
+> **Document istoric.** Starea curentă a proiectului (v0.7.29, 17 decembrie 2026) este în [AGENTS.md](AGENTS.md) și [docs/ISTORIC-VERSIUNI.md](docs/ISTORIC-VERSIUNI.md). Conținutul de mai jos descrie o etapă anterioară și rămâne păstrat pentru deciziile din el.
+
 Schimbarea cerinței: Termic Hub trebuie să poată funcționa după eliminarea integrării ThermelYVO separate. Nu este suficient un link sau reutilizarea permanentă a instalării vechi.
 
 ## Etapa de compatibilitate

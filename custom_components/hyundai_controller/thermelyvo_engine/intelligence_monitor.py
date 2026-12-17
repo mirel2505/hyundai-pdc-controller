@@ -8,10 +8,11 @@ from .storage_identity import storage_key
 from .const import DOMAIN
 from .intelligence import HOUR,SLOT,RETENTION,append_report,make_report,summary,hydraulic_history,stamp as journal_stamp
 from .hybrid_evidence import read_modes
-from .telemetry_reader import read_telemetry
+from .telemetry_reader import read_telemetry, restrict_age
 from .live_diagnostics import live_diagnostics
 from .adaptive_evidence import NUMERIC_ROLES
 from .advanced_context import read_context, forecast_points
+from .. import climate_context
 
 class IntelligenceMonitor:
     def __init__(self,hass,entry):
@@ -20,6 +21,7 @@ class IntelligenceMonitor:
         self.store=Store(hass,1,storage_key(entry,"intelligence"))
         self.pending_store=Store(hass,1,storage_key(entry,"intelligence_pending"))
         self.reports=[]
+        self.night_last_reviews={}
         self.pending={}
         self.start=None
         self.topology=None
@@ -29,6 +31,7 @@ class IntelligenceMonitor:
         self.closed=False
         self.forecast_hour=None
         self.forecast_cache=None
+        self.hub_climate_cache=None
 
     async def async_load(self):
         stored=await self.store.async_load()
@@ -37,6 +40,9 @@ class IntelligenceMonitor:
             if not isinstance(rows,list) or any(not isinstance(r,dict) or not isinstance(r.get("start"),int) for r in rows):
                 raise ValueError("invalid_intelligence_store")
             self.reports=rows[-RETENTION:]
+            saved = stored.get("night_last_reviews", {})
+            if isinstance(saved, dict):
+                self.night_last_reviews = {k: v for k, v in saved.items() if isinstance(v, dict)}
         pending=await self.pending_store.async_load()
         if pending is not None:
             if (not isinstance(pending,dict) or not isinstance(pending.get("start"),int)
@@ -63,18 +69,51 @@ class IntelligenceMonitor:
             # Freeze recommendations at the completed hour boundary, not the next sample.
             entries=[r for r in journal.entries if journal_stamp(r) is not None and journal_stamp(r)<end]
             reviews=[r for r in journal.reviews if r.get("reviewed_at",float("inf"))<end]
-            advice=history.advice(self.topology,entries,reviews,now=end) if (
-                same and hour==end and stamp-end<SLOT and not history.save_failed) else {}
+            from .valve_limits import positions_at
+            advice=history.advice(self.topology,entries,reviews,now=end,valve_positions=positions_at(getattr(journal,"valve_positions",{}),end)) if (
+                same and hour==end and stamp-end<SLOT and not history.save_failed and journal.adjustment_session is None) else {}
             report=make_report(self.topology,self.epoch,self.start,self.pending,journal.entries,advice,
                                configuration_changed=self.changed)
             updated=append_report(self.reports,report)
+            from .night_report import remember
+            last_reviews=remember(self.night_last_reviews,report,{z["id"] for z in topology["zones"]})
             try:
-                await self.store.async_save({"reports":updated})
+                await self.store.async_save({"reports":updated,"night_last_reviews":last_reviews})
             except Exception:
                 self.save_failed=True
                 raise
             self.reports=updated
+            self.night_last_reviews=last_reviews
             self.save_failed=False
+            # Fit only once per completed hour, off the HA event loop.
+            self.hub_forecast_cache=None
+            self.hub_supply_cache=None
+            self.hub_extended_cache=None
+            weather_identity=climate_context.forecast_identity(topology)
+            if same and hour==end and stamp-end<SLOT and not history.save_failed:
+                try:
+                    from .. import cooling_optimizer,joint_optimizer
+                    def calculate_extended():
+                        return {"cooling":cooling_optimizer.evaluate(topology,updated,epoch,stamp,thermal_only=True),"joint":joint_optimizer.evaluate(topology,updated,epoch,stamp,thermal_only=True)}
+                    result=await self.hass.async_add_executor_job(calculate_extended)
+                    self.hub_extended_cache={"epoch":epoch,"hour":hour,"weather_identity":weather_identity,**result}
+                except Exception:
+                    self.hub_extended_cache=None
+            if same and hour==end and stamp-end<SLOT and not history.save_failed:
+                try:
+                    from ..supply_optimizer import evaluate as evaluate_supply
+                    result=await self.hass.async_add_executor_job(evaluate_supply,deepcopy(topology),updated[-720:],epoch,stamp,True)
+                    self.hub_supply_cache={"epoch":epoch,"hour":hour,"weather_identity":weather_identity,"sources":result}
+                except Exception:
+                    self.hub_supply_cache=None
+            if same and hour==end and stamp-end<SLOT and not history.save_failed:
+                try:
+                    from .forecast_model import analyze as analyze_forecast
+                    forecasts=await self.hass.async_add_executor_job(analyze_forecast, [r for r in updated[-720:] if r.get("epoch")==epoch and (r.get("weather_forecast") or {}).get("entity_id")==weather_identity],stamp)
+                    self.hub_forecast_cache={"epoch":epoch,"hour":hour,"weather_identity":weather_identity,"forecasts":forecasts}
+                except Exception:
+                    # Optional prediction failure never prevents observation storage.
+                    self.hub_forecast_cache=None
             self.pending={}
             self.start=None
         if self.start is None or self.epoch!=epoch:
@@ -83,10 +122,12 @@ class IntelligenceMonitor:
             self.epoch=epoch
             self.topology=deepcopy(topology)
             self.pending={}
-        telemetry=read_telemetry(self.hass,topology)
-        slow_telemetry=read_telemetry(self.hass,topology,max_age=7200)
-        modes=read_modes(self.hass,topology,dt_util.utcnow().timestamp())
-        captured_at=dt_util.utcnow().timestamp()
+        self.topology=deepcopy(topology)
+        snapshot_at=dt_util.utcnow()
+        captured_at=snapshot_at.timestamp()
+        slow_telemetry=read_telemetry(self.hass,topology,max_age=7200,now=snapshot_at)
+        telemetry=restrict_age(slow_telemetry)
+        modes=read_modes(self.hass,topology,captured_at)
         sun=self.hass.states.get("sun.sun")
         daylight=None
         if sun is not None and sun.state in ("above_horizon","below_horizon"):
@@ -105,26 +146,38 @@ class IntelligenceMonitor:
                         report_times[rid][r["entity_id"]]=reported.timestamp()
                 except (TypeError,ValueError,OverflowError):
                     continue
+        from ..cooling_optimizer import capture as capture_cooling
         self.pending[str(int(stamp)//SLOT*SLOT)]={
+            "hub_cooling_context":capture_cooling(self.hass,topology,captured_at),
             "rooms":dict(values),
             "captured_at":captured_at,
             "daylight":daylight,
             "advanced_context":read_context(self.hass,topology,captured_at),
             "room_report_times":report_times,
             "telemetry":{":".join(s[k] for k in ("group","owner_id","role")):
-                {k:s.get(k) for k in ("value","unit","status","timestamp")} for s in telemetry},
+                {k:s.get(k) for k in ("entity_id","value","unit","status","timestamp")} for s in telemetry},
             "slow_telemetry":{**{":".join(s[k] for k in ("group","owner_id","role")):
                 {k:s.get(k) for k in ("entity_id","value","unit","status","timestamp")} for s in slow_telemetry if s["role"] in NUMERIC_ROLES},
                 **{"rooms:"+rid+":temperature:"+r["entity_id"]:{"entity_id":r["entity_id"],"value":r.get("temperature_c"),"unit":"°C","status":"reported","timestamp":report_times[rid][r["entity_id"]]}
                     for rid,room in rooms.items() for r in room.get("readings",[]) if r["entity_id"] in report_times[rid]}},
             "modes":modes,
-            "metrics":live_diagnostics(topology,telemetry,rooms,stamp)["sources"]}
+            "metrics":live_diagnostics(topology,telemetry,rooms,captured_at)["sources"]}
         # Explicitly selected weather entity only. Read-only forecast action, once/hour.
         eid=topology.get("advanced_context",{}).get("forecast_entity")
-        if self.forecast_hour!=(hour,epoch):
-            self.forecast_hour=(hour,epoch)
+        weather_key=(hour,epoch,climate_context.forecast_identity(topology))
+        if self.forecast_hour!=weather_key:
+            if self.forecast_hour and self.forecast_hour[2]!=weather_key[2]:
+                self.hub_forecast_cache=None
+                self.hub_supply_cache=None
+                self.hub_extended_cache=None
+            self.forecast_hour=weather_key
             self.forecast_cache=None
-            if eid and self.hass.services.has_service("weather","get_forecasts"):
+            self.hub_climate_cache=await climate_context.fetch(self.hass,topology)
+            if self.hub_climate_cache and self.hub_climate_cache.get("status")=="modeled":
+                forecast=self.hub_climate_cache["forecast"]
+                if forecast["issued_at"]<hour+HOUR and forecast["points"]:
+                    self.forecast_cache=forecast
+            if eid and not climate_context.modeled_identity(topology) and self.hass.services.has_service("weather","get_forecasts"):
                 state=self.hass.states.get(eid)
                 if state is not None:
                     try:
@@ -137,6 +190,8 @@ class IntelligenceMonitor:
                     except Exception:
                         # Unsupported or unavailable forecast must not stop monitoring.
                         self.forecast_cache=None
+        if self.hub_climate_cache is not None:
+            self.pending[str(int(stamp)//SLOT*SLOT)]["hub_climate"]=self.hub_climate_cache
         if self.forecast_cache is not None:
             self.pending[str(int(stamp)//SLOT*SLOT)]["weather_forecast"]=self.forecast_cache
         try:

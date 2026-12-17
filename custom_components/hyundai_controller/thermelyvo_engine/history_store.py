@@ -23,7 +23,10 @@ from .zone_analysis import zone_diagnostics
 from .thermal_review import zone_weather
 from .balance_advice import recommendations
 from .hybrid_evidence import isolation_samples, mode_key, read_modes
+from .primary_relative_review import source_samples
 from .telemetry_reader import read_telemetry
+from .thermal_scope import fingerprint as thermal_fingerprint, legacy_fingerprint, v0719_fingerprint
+from .epoch_audit import next_audit
 
 OUTDOOR_KEY = "__outdoor__"
 
@@ -36,6 +39,7 @@ class RoomHistory:
         self.entry = entry
         self.store = Store(hass, 1, storage_key(entry, "history"))
         self.data = {}
+        self._night_cache = {}
         self.daily_archive = {}
         self.alerts = AlertState()
         self._cancel = None
@@ -44,10 +48,12 @@ class RoomHistory:
         self.save_failed = False
         self.configuration_hash = None
         self.configuration_since = None
+        self.configuration_audit = {}
+        self.configuration_epoch_hash = None
 
     @staticmethod
     def fingerprint(topology):
-        return hashlib.sha256(json.dumps(topology, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return thermal_fingerprint(topology)
 
     def diagnostics(self, topology, journal):
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) else None
@@ -57,9 +63,41 @@ class RoomHistory:
         return {mode: zone_diagnostics(topology, self.data, now, journal, since, mode)
                 for mode in ("heating", "cooling")}
 
-    def advice(self, topology, journal, reviews=(), *, now=None):
+    def advice(self, topology, journal, reviews=(), *, now=None, valve_positions=None):
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) and not self.save_failed else None
-        return recommendations(topology, self.data, dt_util.utcnow().timestamp() if now is None else now, journal, since, reviews)
+        from .night_activation import activate, apply_directions
+        stamp = dt_util.utcnow().timestamp() if now is None else now
+        legacy = {z["id"]: {"name": z["name"], "status": "insufficient_data", "rooms": {}} for z in topology["zones"]}
+        try:
+            legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions)
+            from .night_report import hours as validate_hours, attach_previous
+            hours = validate_hours(self.entry.options.get("night_review_hours"))
+            missing = set()
+            if now is None:
+                for rid, room in read_rooms(self.hass, topology).items():
+                    if not room["readings"] or any(r["status"] != "reported" for r in room["readings"]):
+                        missing.add(rid)
+                eid = topology.get("outdoor_entity_id")
+                if not eid or read_binding(self.hass, {"entity_id": eid, "name": "Outdoor"})["status"] != "reported":
+                    missing.add("__outdoor__")
+            timezone = self.hass.config.time_zone
+            result = activate(topology, self.data, stamp, journal, since, reviews, legacy,
+                              tz=dt_util.get_time_zone(timezone), valve_positions=valve_positions,
+                              start_hour=hours["start"], end_hour=hours["end"], current_missing=missing, cache=self._night_cache)
+            for row in result.values():
+                row["night_settings"] = {**hours, "timezone": timezone}
+            monitor = self.hass.data.get(DOMAIN, {}).get("intelligence_monitors", {}).get(self.entry.entry_id)
+            if monitor and since is not None:
+                epoch = f"{self.configuration_epoch_hash or self.configuration_hash}:{since}"
+                attach_previous(result, getattr(monitor, "night_last_reviews", {}), epoch, stamp)
+            return result
+        except Exception:
+            _LOGGER.exception("Night advice failed; no fallback to daytime directions")
+            for row in legacy.values():
+                row["night_cycle"] = {"status": "insufficient_data"}
+                row["night_review"] = {"status": "analysis_error"}
+                apply_directions(row, {}, {}, {})
+            return legacy
 
     def outdoor_overview(self, topology):
         entity_id = topology.get("outdoor_entity_id")
@@ -91,6 +129,21 @@ class RoomHistory:
                 raise ValueError("Invalid daily temperature archive")
             self.configuration_hash = stored.get("configuration_hash")
             self.configuration_since = stored.get("configuration_since")
+            self.configuration_audit = stored.get("configuration_audit", {})
+            self.configuration_epoch_hash = stored.get("configuration_epoch_hash") or self.configuration_hash
+            # Migrate only if the previous full hash proves the exact current configuration.
+            # Otherwise retain the archive and require a new verified window.
+            topology=self.entry.options.get("topology",empty_topology())
+            if self.configuration_hash in (legacy_fingerprint(topology),v0719_fingerprint(topology)) and self.configuration_hash!=self.fingerprint(topology):
+                old=self.configuration_hash
+                self.configuration_hash=self.fingerprint(topology)
+                # Preserve the report epoch and its original timestamp only with
+                # exact proof. Rebase field digests at next successful sample.
+                if isinstance(self.configuration_audit,dict):
+                    self.configuration_audit={**self.configuration_audit,"thermal_hash":None}
+                for days in self.daily_archive.values():
+                    for row in days.values():
+                        if row.get("configuration_hash")==old:row["configuration_hash"]=self.configuration_hash
         self._cancel = async_track_time_interval(self.hass, self.async_sample, timedelta(minutes=5))
 
     async def async_sample(self, now):
@@ -118,19 +171,27 @@ class RoomHistory:
                         and reading["temperature_c"] is not None):
                     values[OUTDOOR_KEY] = reading["temperature_c"]
             stamp = dt_util.utcnow().timestamp()
-            if len(topology.get("sources", [])) > 1:
-                # Invalid snapshots overwrite any earlier evidence in the same slot.
-                values.update({mode_key(s["id"]): -1 for s in topology["sources"]})
-                values.update(isolation_samples(topology, read_modes(self.hass, topology, stamp),
-                                                read_telemetry(self.hass, topology), stamp))
+            if topology.get("sources"):
+                modes=read_modes(self.hass,topology,stamp)
+                telemetry=read_telemetry(self.hass,topology)
+                values.update(source_samples(topology,modes,telemetry,stamp))
+                from .night_operation import mode_samples, read_native
+                values.update(mode_samples(topology,modes,telemetry,read_native(self.hass,topology),stamp))
+                if len(topology["sources"])>1:
+                    values.update({mode_key(s["id"]): -1 for s in topology["sources"]})
+                    values.update(isolation_samples(topology,modes,telemetry,stamp))
             try:
+                audit = next_audit(self.configuration_audit, self.configuration_hash, self.configuration_since, topology, stamp)
                 saved = await save_sample(self.store, self.data, self.configuration_hash,
                                           self.configuration_since, fingerprint,
-                                          stamp, values, archive=self.daily_archive)
+                                          stamp, values, archive=self.daily_archive, configuration_audit=audit, epoch_hash=self.configuration_epoch_hash)
                 self.data = saved["rooms"]
+                self._night_cache.clear()
                 self.daily_archive = saved["daily_archive"]
                 self.configuration_hash = saved["configuration_hash"]
                 self.configuration_since = saved["configuration_since"]
+                self.configuration_audit = saved["configuration_audit"]
+                self.configuration_epoch_hash = saved["configuration_epoch_hash"]
                 self.save_failed = False
             except Exception:
                 self.save_failed = True
@@ -138,9 +199,9 @@ class RoomHistory:
             runtime = self.hass.data.get(DOMAIN, {})
             monitor = runtime.get("intelligence_monitors", {}).get(self.entry.entry_id)
             journal = runtime.get("journals", {}).get(self.entry.entry_id)
-            if monitor and journal:
+            if monitor and journal and self.configuration_hash == fingerprint and self.configuration_since is not None:
                 try:
-                    await monitor.async_observe(topology, f"{fingerprint}:{self.configuration_since}", stamp,
+                    await monitor.async_observe(topology, f"{self.configuration_epoch_hash or fingerprint}:{self.configuration_since}", stamp,
                                                 values, rooms, self, journal)
                 except Exception:
                     _LOGGER.exception("Could not save hourly intelligence report")

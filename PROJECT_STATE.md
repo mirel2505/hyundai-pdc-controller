@@ -1,5 +1,7 @@
 # PROJECT_STATE — AHS Control (baza istorică)
 
+> **Document istoric.** Starea curentă a proiectului (v0.7.29, 17 decembrie 2026) este în [AGENTS.md](AGENTS.md) și [docs/ISTORIC-VERSIUNI.md](docs/ISTORIC-VERSIUNI.md). Conținutul de mai jos descrie o etapă anterioară și rămâne păstrat pentru deciziile din el.
+
 **Dezvoltarea Termic Hub continuă în [TERMIC_HUB_HANDOFF.md](TERMIC_HUB_HANDOFF.md), ramura development/termic-hub.** Informațiile de mai jos descriu baza stabilă AHS v0.5.17.
 
 Ultima actualizare documentară: 2026-12-08. Acest document este punctul de intrare pentru un chat nou. Documentație publică, generică: fără date private ale utilizatorului sau telemetrie brută.
@@ -11,7 +13,7 @@ Ultima actualizare documentară: 2026-12-08. Acest document este punctul de intr
 - Domeniu persistent HA: `hyundai_controller`. Titlu: AHS Control. Păstrează ID-urile de configurare, entitățile, fișierul de stocare și calea panoului `controller-pdc` la actualizări. Schimbarea numelui comercial nu implică migrarea domeniului.
 - Ultima versiune stabilă verificată la întocmire: [v0.5.17](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.5.17); commit cod `a6355c82b5ec45d430102a074ca8591cbe90528d`. CI [48035461067](https://github.com/mirel2505/hyundai-pdc-controller/actions/runs/48035461067). 67 teste Python, 13 JS; test mobil și publicare trebuie verificate pe rezultatul final al CI înainte de orice afirmație ulterioară.
 - Instalare de referință: v0.5.17 confirmată în HA; motorul este activ, nu raportează erori de învățare, senzorii configurați sunt disponibili. Importul Recorder termină citirea loturilor, dar nu produce încă ferestre acceptate pentru calibrare. Acest fapt este diferit de validarea estimatorului pe instalația reală.
-- Documentele de release `RELEASE-0.5.*.md` explică fiecare etapă. README vechi păstrat ca istoric, nu ca instrucțiuni active.
+- Documentele de release `docs/ISTORIC-VERSIUNI.md` (anexa cu vechile `RELEASE-0.5.*.md`) explică fiecare etapă. README vechi păstrat ca istoric, nu ca instrucțiuni active.
 
 ## 2. Scop și cerințe funcționale
 

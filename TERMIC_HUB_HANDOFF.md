@@ -1,3 +1,17 @@
+# TERMIC_HUB_HANDOFF — checkpoint universal, 2026-12-08
+
+> **Document istoric.** Starea curentă a proiectului (v0.7.29, 17 decembrie 2026) este în [AGENTS.md](AGENTS.md) și [docs/ISTORIC-VERSIUNI.md](docs/ISTORIC-VERSIUNI.md). Conținutul de mai jos descrie o etapă anterioară și rămâne păstrat pentru deciziile din el.
+
+**Acest antet înlocuiește instrucțiunile de continuare din checkpointul vechi de mai jos.** Repository public: fără date private, secrete sau istoricul locuinței.
+
+- Ramură activă: `development/termic-hub-universal`. Citește întâi `docs/istoric/UNIVERSAL_ROADMAP.md` și `docs/istoric/FINAL-ACCEPTANCE.md`. Main și backupul original rămân neatinse.
+- Ultima beta publicată: [v0.7.0-beta.2](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.7.0-beta.2). Nu confunda cu un release stabil. Ultima stabilă rămâne v0.6.1.
+- Motor ThermelYVO pin RC5 d0c682d0bbc7e274f93ec8e4fccc7840553f349b; toate modificările motorului trebuie să fie reproductibile prin `tools/vendor_thermelyvo.py`. Nu schimba domeniul și entitățile legacy. Două taburi: Surse de căldură și Termoreglare, temă comună.
+- CI complet verde: [48110268738](https://github.com/mirel2505/hyundai-pdc-controller/actions/runs/48110268738) pentru db8c13d0e236696c345cb7d23b85560d9f787324, include prognoză de confort validată condiționată și tarif orar 24h. Modificări ulterioare: localizare configurator 6fb00497929dd3838d10cc0dcb40528bba1d3572 și catalog 208 titluri EN (commitul acestui document). Verifică CI la HEAD, nu presupune succes.
+- Rămân: traducerea tuturor narațiunilor legacy, validarea fizică pe HA, paritatea completă a configurării, modelarea efectului schimbării turului/puterii (prognoza actuală presupune regim neschimbat). Nicio secvențiere autonomă, nicio comandă fără confirmare explicită, nicio publicare stabilă prematură. Beta.2 rămâne separată.
+
+## Checkpoint istoric (nu reprezintă starea curentă)
+
 # TERMIC_HUB_HANDOFF — continuarea proiectului într-un chat nou
 
 Checkpoint: 2026-12-08. Document public, fără date private, tokenuri, adrese sau istoric brut al locuinței. Nu este un release și nu autorizează instalarea sau eliminarea ThermelYVO.
@@ -10,7 +24,7 @@ Checkpoint: 2026-12-08. Document public, fără date private, tokenuri, adrese s
 - Ultima versiune stabilă verificată: AHS Control v0.5.17, cod a6355c82b5ec45d430102a074ca8591cbe90528d, ramura development/homeheat-control.
 - ThermelYVO instalat separat la ultima verificare: 0.1.0-rc.5, domeniu irpat_efficiency. Sursa completă: https://github.com/mirel2505/irpat-efficiency/tree/d0c682d0bbc7e274f93ec8e4fccc7840553f349b . RC6 este o dezvoltare separată, neintegrată. Nu schimba pinul fără analiză.
 - thermelyvo-memory este repository de memorie/documentație, nu codul instalabil.
-- PROJECT_STATE.md, VALIDATION.md și RELEASE-0.5.*.md păstrează deciziile AHS. TERMIC_HUB_MIGRATION.md descrie noua arhitectură și migrarea. Acest handoff are prioritate pentru direcția nouă.
+- PROJECT_STATE.md, VALIDATION.md și anexa din docs/ISTORIC-VERSIUNI.md păstrează deciziile AHS. TERMIC_HUB_MIGRATION.md descrie noua arhitectură și migrarea. Acest handoff are prioritate pentru direcția nouă.
 
 ## Cerința finală
 
@@ -58,3 +72,7 @@ Nu echivala 575 teste upstream cu testarea tuturor funcțiilor după adaptare. T
 ## Prompt de preluare
 
 Continuăm Termic Hub, repository mirel2505/hyundai-pdc-controller, ramura development/termic-hub. Citește TERMIC_HUB_HANDOFF.md și TERMIC_HUB_MIGRATION.md, apoi documentația AHS și VALIDATION.md. Verifică HEAD, release și CI înainte de modificări. Candidatul v0.6.0 are testele de bază trecute; motorul este independent în build, dar nu este publicat și nu este migrat în HA real. Ultima întrebare privește uniformizarea designului ThermelYVO cu AHS. Nu publica și nu modifica instalația fără confirmare. Continuă de aici.
+
+
+## Politică distribuție actualizată — 8 decembrie 2026
+La cererea explicită a utilizatorului, distribuțiile pentru instalare prin HA Marketplace trebuie publicate ca release normal, numerotare finală (fără sufix beta/RC), latest, după succesul CI candidate și Core. Nu folosi prerelease pentru update-urile destinate utilizatorului. Versiunea 0.7.0 conține codul validat al beta.3, cu metadate de versiune actualizate; testarea fizică și calibrarea rămân necesare. Release-urile anterioare și ramura main se păstrează pentru rollback. Nu afirma că update-ul a ajuns în HA înainte de verificarea entității Marketplace. Această politică înlocuiește instrucțiunile anterioare privind canalul beta.

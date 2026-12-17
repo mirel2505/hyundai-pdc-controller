@@ -1,0 +1,39 @@
+# Termic Hub 0.7.19 — development checkpoint 1
+
+## PRIORITY — release policy changed by user, 2026-12-10
+Publish each functional, regression-tested lot as a normal Marketplace update once candidate and HA Core pass. No longer wait for completion of the full roadmap. This overrides earlier consolidated-only release instructions; no publication on failing CI. Keep configuration, history, sampling and firmware intact. Installation remains a separate user action.
+
+## PRIORITY — scope decision, 2026-12-10
+User explicitly excludes any modification to the Modbus module or its ESPHome firmware for now. This overrides firmware tuning proposals in the earlier handoff. Optimize only Termic Hub using existing Home Assistant data: event-driven display, bounded/coalesced overview refresh, consistent snapshots, per-role report age/skew and explicit missing/stale/invalid status. Do not change physical polling, firmware, YAML, registers, baud rate, or add another Modbus master. Do not manufacture measurement freshness; existing sampling, configuration and history must remain intact. Firmware access or tuning is not a prerequisite for the 0.7.19 lot.
+
+## Source reporting investigation (historical context, no firmware work authorized)
+- The live bridge exposes an ESPHome version sensor; firmware version confirmed as 2026.10.1 on 10 December 2026. Firmware YAML is not in the authorized Bridge YAML list. Actual poll schedule, register groups, scan duration, timeout/retry rates and publication filters cannot be confirmed from HA state history. No private identifiers, readings, config hashes or installation data are included here.
+- 3DStar publishes an example with a 10 s update interval: https://3dstar.ro/integrare_pompa_de_caldura_prin_modbus_in_home_assistant . It is not proof of the installed configuration. ESPHome 2026.9+ changed Modbus scheduling: https://esphome.io/blog/2026/09/16/esphome-2026-9/ ; https://esphome.io/components/sensor/modbus_controller/ ; https://esphome.io/components/sensor/ . Need authorized actual firmware source and successful response instrumentation before tuning physical polling; do not flash firmware, change baud/registers or introduce another Modbus master. Proposed 5–10 s dynamic/30 s outdoor/60–120 s static remains a test target, not a measured result.
+- Distinguish hardware response, ESPHome publication, HA last_reported, HA last_updated and state-change history. No synthetic heartbeat or cached-state refresh establishes physical freshness.
+
+## First development change
+Universal source telemetry and Midea diagnostic values update in place on HA state changes, rather than rebuilding the source card tree whenever a measured value changes. Structural changes, catalog presence and activity still invalidate the structural key. Timestamps on live value tooltips are HA report/update timestamps, explicitly not proof of a new Modbus read. No faster WebSocket polling, new service calls, sampling changes or history/config changes. Existing 30 s inventory refresh remains separate. Browser regression covers live value updates, node identity, unavailable state and timestamp explanation.
+
+## Remaining
+Development CI 48473854293 completed successfully for d3bccc5d6c661991c572c56d2ba9cab8c84d9d08. No measured physical/UI performance claim. Physical firmware tuning is deferred by explicit user decision, not a release blocker. Continue all stages in CHAT_HANDOFF_2026-12-10.md, including thermal identity/history, snapshot diagnostics, data gaps, mode/defrost evidence, recommendations and UI, across subsequent validated releases.
+
+## Checkpoint 2 — sampled configuration audit and native diagnostic
+- Retain the exact 0.7.18 thermal/hydraulic fingerprints and sampling schedule. Record a bounded local ledger (32 sampled transitions) atomically in the existing room-history store. Field digests enable identifying changed normalized fields without storing raw configuration values; prior unknown changes remain unknown. Identical current fingerprint seeds the baseline without resetting the existing epoch. Audit revision counts observed transitions, not every UI edit; transient edits between samples cannot be recovered. Native diagnostic exposes the last transition, not digests.
+- Native hydraulic diagnostic uses one telemetry snapshot and one clock; repeat bindings share the same HA state object. Existing 900s age and 300s skew gates remain unchanged. Separate missing entity, unavailable, stale, invalid, unmapped and reported roles; optional unmapped roles are not faults. Hydraulic quality is distinct from thermal collection status. Report basis distinguishes HA report from HA update; neither proves physical Modbus polling.
+- Added Core regressions for epoch preservation, observed/unknown change reasons, atomic persistence and coherent telemetry snapshot. CI on the new commit must pass; UI presentation and remaining algorithm/history audit are not complete. No HA or firmware changes; no release.
+
+## Checkpoint 3 — snapshot reuse, historic meter identity and UI
+- Candidate and HA Core completed successfully for checkpoint 2 (CI 48475557341); publish skipped as intended.
+- Reuse one HA telemetry snapshot for strict and slow hourly observations, using identical acquisition time and unchanged age gates. Live thermal diagnostics and defrost monitor use one report clock. Do not assign new epoch observations if room-history persistence has not yet established that epoch.
+- Filter new hourly informational electrical and paired heat/electric power statistics by the actual meter entity identity; old stored reports are not rewritten. Existing thermal-only recommendation gates remain unchanged.
+- Legacy PDC and boiler cards no longer calculate a delta from unaligned, stale or incompatible temperatures. No control changes. Termoreglare shows snapshot time, per-role availability and age in both modes, HA timestamp basis in Expert, and last observed configuration transition. No high-rate WS requests or firmware changes. New tests added; validate new commit before release.
+
+## Checkpoint 4 — observation gaps and defrost/mode evidence
+- Runtime defrost quality distinguishes held HA binary state, missing state and interruption from a physically observed continuous cycle; records report timestamp basis and age, whether a cycle start was actually sampled, and interruption count since monitor/mapping initialization. New diagnostics do not change the existing completed-event counting, duration calculation, storage or sampling interval. Existing history is not relabeled.
+- Mode transitions now carry explicit reason: evidence acquired/lost, mapping changed, or reported HA state changed; never a physical switching assertion. Live mode status includes report age and uses the existing 300 s gate. Both modes show quality, not just expert. Regression tests cover gaps, initially active cycle and mapping change. CI still required before publication.
+
+## Checkpoint 5 — integrated regression coverage
+- Checkpoint 3 CI 48476107178 completed successfully. Added Chromium coverage for the new diagnostic UI in User and Expert, including stale/unmapped roles, timestamp basis, previous configuration transition, incomplete defrost and remapped mode observations. Added Core native diagnostic test for one snapshot and separation of stale vs unavailable vs unmapped. These are synthetic acceptance tests, not live physical validation. Publish when the release candidate and Core pass; remaining review may continue in subsequent versions.
+
+## 0.7.19 release candidate
+Integrated development run 48476689126: candidate and core completed successfully; publish skipped because it was development. Version bump synchronizes manifest, static assets, UI and browser tests. Release workflow repeats validation and checks exact distribution blobs. Physical performance and post-install continuity are not yet verified. No changes to live HA or the Modbus firmware.

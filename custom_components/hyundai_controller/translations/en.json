@@ -3,13 +3,21 @@
   "config": {
     "step": {
       "user": {
+        "title": "Set up Termic Hub",
+        "description": "Choose a shared equipment configuration or the existing Midea/3DStar control profile.",
+        "menu_options": {
+          "universal": "New installation · source configurator",
+          "midea_legacy": "Existing Midea / 3DStar profile"
+        }
+      },
+      "reconfigure": {
         "title": "Choose the heat pump bridge",
         "description": "Select the ESPHome bridge connected to your pump. If none appears, enter the common prefix of its 3DS entities.",
         "data": {
           "prefix": "ESPHome bridge"
         }
       },
-      "reconfigure": {
+      "midea_legacy": {
         "title": "Choose the heat pump bridge",
         "description": "Select the ESPHome bridge connected to your pump. If none appears, enter the common prefix of its 3DS entities.",
         "data": {
@@ -22,7 +30,8 @@
     },
     "abort": {
       "already_configured": "Controller already configured.",
-      "reconfigure_successful": "Bridge updated."
+      "reconfigure_successful": "Bridge updated.",
+      "use_source_catalog": "Configure equipment in Heating source settings."
     }
   },
   "options": {

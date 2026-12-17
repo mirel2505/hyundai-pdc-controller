@@ -30,6 +30,10 @@ from .report_inputs import prepare_capture
 from .profile_review import review_profile
 from .thermal_review import review_curve, review_inertia
 from .balance_advice import recommendations
+from . import hydraulic_runtime
+from .adjustment_session import session_advice
+from .universal_emitters import overview as emitter_overview
+from ..shared_energy import snapshot as shared_energy_snapshot
 from .adjustment_memory import DECISIONS
 from .flow_trial import trial_candidate
 from .hybrid_evidence import read_modes
@@ -86,6 +90,28 @@ async def ws_configuration_action(hass, connection, msg):
             connection.send_error(msg["id"], "configuration_changed", "Configuration changed; reopen setup")
             return
         try:
+            if resolve_entry(hass,msg["entry_id"]) is not entry:
+                raise TopologyError("configuration_changed")
+            p=msg["payload"]
+            if msg["action"] == "night_review_hours":
+                from .night_report import hours
+                if p is None or set(p) != {"start", "end"}:
+                    raise TopologyError("invalid_night_hours")
+                try:
+                    settings = hours(p)
+                except ValueError as exc:
+                    raise TopologyError("invalid_night_hours") from exc
+                if settings != hours(entry.options.get("night_review_hours")):
+                    update_options(hass, entry, options={**entry.options, "night_review_hours": settings})
+                    from homeassistant.helpers.dispatcher import async_dispatcher_send
+                    from ..thermelyvo_bridge import audit_signal
+                    async_dispatcher_send(hass, audit_signal(entry.owner))
+                connection.send_result(msg["id"], snapshot(hass, entry))
+                return
+            if msg["action"]=="remove" and p.get("collection")=="sources":
+                primary=entry.owner.data.get("prefix")
+                if primary and any(s["id"]==p.get("id") and s.get("hub_source",{}).get("prefix")==primary for s in entry.options.get("topology",{}).get("sources",[])):
+                    raise TopologyError("legacy_primary")
             updated = apply_action(hass, entry.options.get("topology", empty_topology()),
                                    msg["action"], msg["payload"])
             if updated != entry.options.get("topology", empty_topology()):
@@ -93,6 +119,9 @@ async def ws_configuration_action(hass, connection, msg):
                 # sidebar or restart equipment on each confirmed graphical edit.
                 update_options(hass, 
                     entry, options={**entry.options, "topology": deepcopy(updated)})
+                from homeassistant.helpers.dispatcher import async_dispatcher_send
+                from ..thermelyvo_bridge import audit_signal
+                async_dispatcher_send(hass,audit_signal(entry.owner))
             connection.send_result(msg["id"], snapshot(hass, entry))
         except TopologyError as exc:
             connection.send_error(msg["id"], str(exc), str(exc))
@@ -117,30 +146,36 @@ def ws_overview(hass, connection, msg):
         energy = hass.data[DOMAIN]["energy_monitors"].get(entry.entry_id)
         mode_monitor = hass.data[DOMAIN]["mode_monitors"].get(entry.entry_id)
         reports = hass.data[DOMAIN]["report_stores"].get(entry.entry_id)
+        intelligence=hass.data[DOMAIN].get("intelligence_monitors",{}).get(entry.entry_id)
+        from ..climate_context import current, weather_options
+        from homeassistant.util import dt as climate_dt
+        climate=current(hass,topology,climate_dt.utcnow().timestamp())
         rooms = read_rooms(hass, topology)
-        telemetry = read_telemetry(hass, topology)
-        modes = {}
-        for source in topology["sources"]:
-            binding = source.get("mode_binding")
-            if not binding:
-                continue
-            state = hass.states.get(binding["entity_id"])
-            reported = (getattr(state, "last_reported", None) or state.last_updated) if state else None
-            modes[source["id"]] = classify_mode(
-                binding, state.state if state else None,
-                reported.timestamp() if reported else None, dt_util.utcnow().timestamp())
+        from .thermal_scope import room_reference_summary
+        comfort={mode:room_reference_summary(topology,rooms,mode) for mode in ("heating","cooling")}
+        snapshot_at = dt_util.utcnow()
+        telemetry = read_telemetry(hass, topology, now=snapshot_at)
+        modes = read_modes(hass, topology, snapshot_at.timestamp())
         energy_history = energy.overview(topology, telemetry) if energy else {}
-        live = live_diagnostics(topology, telemetry, rooms, dt_util.utcnow().timestamp())
+        live = live_diagnostics(topology, telemetry, rooms, snapshot_at.timestamp())
+        from .epoch_audit import public_summary
         overview.append({"entry_id": entry.entry_id, "name": entry.title, "topology": topology, "revision": revision(entry),
                          "integration_version": hass.data[DOMAIN].get("integration_version"),
                          "local_alerts": entry.options.get("local_alerts") is True,
                          "outdoor": history.outdoor_overview(topology) if history else None,
-                         "balance_advice": history.advice(topology, journal.entries, journal.reviews) if history and journal else {},
+                         "balance_advice": session_advice(history.advice(topology, journal.entries, journal.reviews,valve_positions=journal.valve_positions), journal.adjustment_session) if history and journal else {},
+                         "adjustment_session": deepcopy(journal.adjustment_session) if journal else None,
+                         "valve_positions":deepcopy(journal.valve_positions) if journal else {},
+                         "unchanged_at": deepcopy(journal.unchanged_at) if journal else {},
                          "adjustment_reviews": deepcopy(journal.reviews[-30:]) if journal else [],
                          "profiles": profiles.list_profiles() if profiles else [],
                          "defrost": monitor.overview(topology) if monitor else {},
                          "journal": journal.recent() if journal else [],
-                         "room_temperatures": rooms,
+                         "hub_hydraulic": hydraulic_runtime.overview(hass,topology,journal) if journal else {},
+                         "room_temperatures": rooms, "hub_comfort": comfort, "universal_emitters": emitter_overview(hass, topology, history, rooms, journal.entries if journal else []),
+                         "hub_energy": shared_energy_snapshot(hass, entry, topology),
+                         "hub_climate": climate,
+                         "hub_weather_options": weather_options(hass),
                          "telemetry": telemetry,
                          "reported_modes": modes,
                          "mode_history": mode_monitor.overview(topology) if mode_monitor else {},
@@ -156,12 +191,83 @@ def ws_overview(hass, connection, msg):
                          "economics": economic_overview(topology),
                          "hybrid_pairs": candidate_pairs(topology),
                          "live_diagnostics": live,
+                         "live_diagnostics_at": snapshot_at.timestamp(),
+                         "configuration_audit": public_summary(getattr(history,"configuration_audit",None)),
                          "area_metrics": area_overview(topology, energy_history if energy and not energy.save_failed else {}, live),
                          "history": history.overview(topology) if history else {},
                          "history_save_failed": history.save_failed if history else False,
                          "thermal_diagnostics": history.diagnostics(topology, journal.entries) if history and journal else {},
                          "weather_observations": history.weather_observations(topology) if history else {}})
     connection.send_result(msg["id"], overview)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/adjustment_session",
+    vol.Required("entry_id"): str,
+    vol.Required("manifold_id"): str,
+    vol.Required("action"): vol.In(("start","ready","cancel","continue")),
+    vol.Optional("token"): str,
+    vol.Optional("confirmed",default=False): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_adjustment_session(hass, connection, msg):
+    entry=resolve_entry(hass,msg["entry_id"])
+    runtime=hass.data.get(DOMAIN,{})
+    journal=runtime.get("journals",{}).get(msg["entry_id"])
+    if entry is None or journal is None or msg["entry_id"] not in runtime.get("active_entries",set()):
+        connection.send_error(msg["id"],"not_found","No active journal")
+        return
+    topology=entry.options.get("topology",empty_topology())
+    history=runtime.get("histories",{}).get(msg["entry_id"])
+    advice={}
+    if msg["action"]=="start" and history:
+        manifold=next((m for m in topology["manifolds"] if m["id"]==msg["manifold_id"]),None)
+        if manifold:
+            row=history.advice(topology,journal.entries,journal.reviews,valve_positions=journal.valve_positions).get(manifold["zone_id"],{})
+            advice={k:deepcopy(row[k]) for k in ("status","window_start","window_end","advice_basis","rooms") if k in row}
+    try:
+        result=await journal.async_session_action(topology,msg["manifold_id"],msg["action"],
+            token=msg.get("token"),confirmed=msg["confirmed"],advice=advice)
+    except ValueError as exc:
+        connection.send_error(msg["id"],"invalid_session",str(exc))
+        return
+    except Exception:
+        _LOGGER.exception("Could not save adjustment session")
+        connection.send_error(msg["id"],"save_failed","Session save failed")
+        return
+    if msg["action"] in ("start","ready","cancel"):
+        hydraulic_runtime.cancel_window(journal,msg["manifold_id"])
+    connection.send_result(msg["id"],{"session":result,"unchanged_at":deepcopy(journal.unchanged_at)})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/valve_positions",
+    vol.Required("entry_id"): str,
+    vol.Required("manifold_id"): str,
+    vol.Required("fully_open_ids"): [str],
+    vol.Required("expected_ids"): [str],
+    vol.Required("confirmed"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_valve_positions(hass,connection,msg):
+    entry=resolve_entry(hass,msg["entry_id"])
+    journal=hass.data.get(DOMAIN,{}).get("journals",{}).get(msg["entry_id"])
+    if entry is None or journal is None:
+        connection.send_error(msg["id"],"not_found","No active journal")
+        return
+    try:
+        result=await journal.async_set_valve_positions(entry.options.get("topology",empty_topology()),
+            msg["manifold_id"],msg["fully_open_ids"],msg["expected_ids"],confirmed=msg["confirmed"])
+    except ValueError as exc:
+        connection.send_error(msg["id"],"invalid_position",str(exc))
+        return
+    except Exception:
+        _LOGGER.exception("Could not save valve positions")
+        connection.send_error(msg["id"],"save_failed","Valve positions not saved")
+        return
+    connection.send_result(msg["id"],result)
 
 
 @websocket_api.websocket_command({
@@ -172,9 +278,14 @@ def ws_overview(hass, connection, msg):
     vol.Required("phase"): vol.In(("observation", "before", "after", "adjustment")),
     vol.Optional("previous_id"): str,
     vol.Optional("adjusted_circuit_ids"): [str],
+    vol.Optional("fully_open_ids"): [str],
     vol.Optional("manifold_total_lmin"): vol.Any(int, float),
     vol.Optional("source_total_m3h"): vol.Any(int, float),
     vol.Optional("source_flow_entity_id"): str,
+    vol.Optional("hub_workflow",default=False): bool,
+    vol.Optional("measurement_token"): str,
+    vol.Optional("session_token"): str,
+    vol.Optional("unchanged_valves",default=False): bool,
     vol.Optional("note", default=""): vol.All(str, vol.Length(max=2000)),
 })
 @websocket_api.require_admin
@@ -206,15 +317,23 @@ async def ws_journal_append(hass, connection, msg):
             source_total = sample["value"]
             context["source_flow"] = {"method": "sensor", "entity_id": source_entity,
                 "value_m3h": source_total, "reported_at": sample["timestamp"]}
+            if msg["hub_workflow"]:
+                window,signature=hydraulic_runtime.finish_window(hass,journal,topology,msg["manifold_id"],source_entity,msg.get("measurement_token"))
+                source_total=window["median_m3h"]
+                context["source_flow"].update(value_m3h=source_total,window=window,topology_signature=signature,
+                                              unchanged_valves=msg["unchanged_valves"] and msg["phase"]=="observation")
         elif source_total is not None:
-            context["source_flow"] = {"method": "manual", "value_m3h": source_total}
+            context["source_flow"] = {"method": "manual", "value_m3h": source_total,
+                                      "window":{"status":"manual_unverified"}, "unchanged_valves":msg["unchanged_valves"] and msg["phase"]=="observation"}
+        elif msg["hub_workflow"]:
+            context["source_flow"] = {"method":"unknown","window":{"status":"unavailable"}, "unchanged_valves":msg["unchanged_valves"] and msg["phase"]=="observation"}
         result = await journal.async_append(
             topology, msg["manifold_id"], msg["readings"],
             phase=msg["phase"], previous_id=msg.get("previous_id"),
-            adjusted_circuit_ids=msg.get("adjusted_circuit_ids"),
+            adjusted_circuit_ids=msg.get("adjusted_circuit_ids"), fully_open_ids=msg.get("fully_open_ids"),
             manifold_total_lmin=msg.get("manifold_total_lmin"),
             source_total_m3h=source_total,
-            note=msg["note"], context=context,
+            note=msg["note"], context=context, hub_workflow=msg["hub_workflow"], session_token=msg.get("session_token"),
         )
     except ValueError as exc:
         connection.send_error(msg["id"], "invalid_observation", str(exc))
@@ -223,7 +342,31 @@ async def ws_journal_append(hass, connection, msg):
         _LOGGER.exception("Could not save hydraulic observation")
         connection.send_error(msg["id"], "save_failed", "Journal save failed")
         return
+    if msg["hub_workflow"]:
+        hydraulic_runtime.cancel_window(journal,msg["manifold_id"])
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/measurement_start",
+    vol.Required("entry_id"): str,
+    vol.Required("manifold_id"): str,
+    vol.Required("entity_id"): str,
+})
+@websocket_api.require_admin
+@callback
+def ws_measurement_start(hass,connection,msg):
+    entry=resolve_entry(hass,msg["entry_id"])
+    journal=hass.data.get(DOMAIN,{}).get("journals",{}).get(msg["entry_id"])
+    if entry is None or journal is None:
+        connection.send_error(msg["id"],"not_found","No active journal")
+        return
+    try:
+        result=hydraulic_runtime.start_window(hass,journal,entry.options.get("topology",empty_topology()),msg["manifold_id"],msg["entity_id"])
+    except ValueError as exc:
+        connection.send_error(msg["id"],"invalid_observation",str(exc))
+        return
+    connection.send_result(msg["id"],result)
 
 
 @websocket_api.websocket_command({
@@ -418,6 +561,8 @@ def _thermal_review_inputs(hass, entry_id):
     if (history is None or journal is None or history.save_failed
             or history.configuration_hash != history.fingerprint(topology)):
         raise ValueError("configuration_changed")
+    if journal.adjustment_session is not None:
+        raise ValueError("adjustment_session_active")
     return topology, history, journal
 
 
@@ -531,8 +676,7 @@ def ws_flow_trial(hass, connection, msg):
             raise ValueError("configuration_changed")
         now = dt_util.utcnow().timestamp()
         result = trial_candidate(
-            topology, recommendations(topology, history.data, now, journal.entries,
-                                      history.configuration_since, journal.reviews),
+            topology, history.advice(topology, journal.entries, journal.reviews, valve_positions=journal.valve_positions),
             journal.reviews, history.configuration_since, journal.entries,
             read_telemetry(hass, topology), now, msg["zone_id"], msg["room_id"],
             series=history.data, modes=read_modes(hass, topology, now),
@@ -783,7 +927,18 @@ async def ws_intelligence(hass, connection, msg):
     now=dt_util.utcnow().timestamp()
     data,rows=monitor.overview_snapshot(now,msg["offset"],
         topology=entry.options.get("topology",empty_topology()),journal=journal.entries)
+    initial_revision=revision(entry)
     data["summary"]=await hass.async_add_executor_job(intelligence_summary,rows,now)
+    # Cache only the latest analyzed forecast from this exact configuration.
+    if revision(entry)==initial_revision and not monitor.save_failed:
+        history=runtime.get("histories",{}).get(entry.entry_id)
+        topology=entry.options.get("topology",empty_topology())
+        if history and not history.save_failed and history.configuration_hash==history.fingerprint(topology):
+            monitor.hub_forecast_cache={"epoch":f"{getattr(history,'configuration_epoch_hash',None) or history.configuration_hash}:{history.configuration_since}","hour":int(now)//3600*3600,
+                                        "forecasts":data["summary"].get("30d",{}).get("weather_predictions",[])}
+        else:monitor.hub_forecast_cache=None
+        from ..predictive_advice import snapshot as predictive_snapshot
+        data["hub_prediction"]=predictive_snapshot(hass,entry,topology)
     if runtime.get("intelligence_monitors",{}).get(msg["entry_id"]) is not monitor or msg["entry_id"] not in runtime.get("active_entries",set()):
         connection.send_error(msg["id"],"invalid_reference","Installation changed during analysis")
         return
@@ -808,7 +963,10 @@ async def async_register(hass):
         websocket_api.async_register_command(hass, ws_weekly_report)
         websocket_api.async_register_command(hass, ws_intelligence)
         websocket_api.async_register_command(hass, ws_overview)
+        websocket_api.async_register_command(hass, ws_adjustment_session)
+        websocket_api.async_register_command(hass, ws_valve_positions)
         websocket_api.async_register_command(hass, ws_journal_append)
+        websocket_api.async_register_command(hass, ws_measurement_start)
         websocket_api.async_register_command(hass, ws_adjustment_review)
         websocket_api.async_register_command(hass, ws_flow_trial)
         websocket_api.async_register_command(hass, ws_profile_create)

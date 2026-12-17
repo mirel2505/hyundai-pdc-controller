@@ -94,9 +94,11 @@ def observed_hour(topology,rows,start,*,changed=False):
         all_bindings=topology.get("telemetry",[])
         if source.get("power_boundary_confirmed") is True and len(ids)==2 and len(set(ids))==2 and all(isinstance(e,str) and sum(b.get("entity_id")==e for b in all_bindings)==1 for e in ids):
             paired=[]
+            expected={b["role"]:b["entity_id"] for b in bindings}
             for stamp in slots:
                 row=rows.get(str(stamp),{});at=capture_time(row,stamp)
                 if at is None or regime(row,source,roles[sid],at)!="heating":continue
+                if any(sample(row,sid,role).get("entity_id")!=entity for role,entity in expected.items()):continue
                 q=value(row,sid,"thermal_power",at,"W");e=value(row,sid,"electrical_power",at,"W")
                 if finite(q) and finite(e) and q>0 and e>0 and abs(sample(row,sid,"thermal_power")["timestamp"]-sample(row,sid,"electrical_power")["timestamp"])<=300:
                     paired.append((q,e))
@@ -155,6 +157,8 @@ def observed_hour(topology,rows,start,*,changed=False):
         rid=room["id"]
         sensors=[b["entity_id"] for b in topology.get("bindings",[]) if b["room_id"]==rid]
         zones={mids.get(c["manifold_id"]) for c in topology.get("circuits",[]) if c.get("room_id")==rid}
+        terminal_zone=room.get("hub_terminal",{}).get("zone_id")
+        if terminal_zone in {z["id"] for z in topology["zones"]}:zones.add(terminal_zone)
         relevant=[sid for sid,s in sources.items() if zones & set(s.get("zone_ids",[]))]
         readings={}
         for sensor in sorted(set(sensors)):

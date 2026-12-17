@@ -1,5 +1,7 @@
 # VALIDATION — probleme deschise și criterii de acceptare
 
+> **Document istoric.** Starea curentă a proiectului (v0.7.29, 17 decembrie 2026) este în [AGENTS.md](AGENTS.md) și [docs/ISTORIC-VERSIUNI.md](docs/ISTORIC-VERSIUNI.md). Conținutul de mai jos descrie o etapă anterioară și rămâne păstrat pentru deciziile din el.
+
 Actualizat 2026-12-08, pentru v0.5.17. Fără telemetrie privată publicată. Starea de mai jos se referă la ultima verificare de referință; reverifică HA înainte de intervenții.
 
 ## Prioritate 1 — Recorder citește istoricul dar nu produce ferestre utile

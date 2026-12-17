@@ -18,6 +18,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 DOMAIN = "hyundai_controller"
 LEGACY = "irpat_efficiency"
@@ -26,6 +27,10 @@ OPTION = "thermelyvo_embedded"
 BRIDGE = "hyundai_controller_thermelyvo_bridge"
 UPSTREAM = "0.1.0-rc.5"
 _LOGGER = logging.getLogger(__name__)
+
+
+def audit_signal(owner):
+    return f"hyundai_controller_thermal_audit_{owner.entry_id}"
 
 
 def available():
@@ -88,6 +93,7 @@ async def _start(hass, owner):
             views.pop(sid, None)
         raise
     runtime(hass)["owners"][owner.entry_id] = sid
+    async_dispatcher_send(hass,audit_signal(owner))
     return True
 
 
@@ -117,6 +123,13 @@ async def async_stop_embedded(hass, owner):
 def async_release_owner(hass, owner):
     # No store removal. Explicit backups and recovery remain possible.
     runtime(hass)["owners"].pop(owner.entry_id, None)
+
+
+def catalog_ready(hass, owner):
+    """The equipment catalog is persisted independently of analysis runtime.
+    An existing standalone installation still requires explicit migration.
+    """
+    return owner is not None and available() and OPTION in owner.options and not old_active(hass) and all(stopped(e) for e in old_entries(hass))
 
 
 def status(hass, owner):
@@ -189,6 +202,12 @@ async def initialize(hass, owner, action):
             info = owner.options[OPTION]
             return {"mode": "embedded", "transferred": info["transferred"], "missing": info["missing"]}
         if OPTION in owner.options:
+            if action == "fresh" and owner.options[OPTION].get("imported_from") is None:
+                # A fresh catalog may already have been provisioned at setup.
+                # This is idempotent and NEVER resets existing configuration.
+                await _start(hass, owner)
+                info = owner.options[OPTION]
+                return {"mode": "embedded", "transferred": info["transferred"], "missing": info["missing"]}
             raise ValueError("Embedded installation already configured")
         if not available():
             raise ValueError("Embedded engine package missing")
@@ -253,7 +272,7 @@ async def ws_initialize(hass, connection, msg):
 
 
 
-async def reset_configuration(hass, owner, mode):
+async def reset_configuration(hass, owner, mode, replacement_builder=None):
     """Stop only the embedded engine; create a clean generation without deleting data."""
     from . import thermelyvo_engine as engine
     from .thermelyvo_engine.storage_identity import STORE_KINDS, fresh_options, storage_key
@@ -268,6 +287,7 @@ async def reset_configuration(hass, owner, mode):
             view = runtime_data.get("entry_views", {}).get(sid)
             if view is None or old_active(hass):
                 raise ValueError("Embedded runtime unavailable")
+            replacement=replacement_builder(view) if replacement_builder else None
             if not await engine.async_unload_entry(hass, view):
                 raise RuntimeError("Could not stop the embedded engine safely")
             runtime_data.get("entry_views", {}).pop(sid, None)
@@ -289,7 +309,28 @@ async def reset_configuration(hass, owner, mode):
                                  "source_entry_id": sid, "title": previous["title"],
                                  "data": previous["data"], "options": previous["options"],
                                  "kinds": kinds, "visible": mode == "archive"})
-                info = {**previous, "data": {}, "options": fresh_options(), "archives": archives}
+                options = fresh_options()
+                if previous["options"].get("hub_catalog_initialized"):
+                    options["hub_catalog_initialized"] = True
+                # Equipment catalog is shared with the source-control tab.
+                # Reset only the building/analysis topology, never drop source
+                # identities or their sensor mappings as an incidental effect.
+                old_topology = previous["options"].get("topology", {})
+                kept = [deepcopy(s) for s in old_topology.get("sources", [])]
+                for source in kept:
+                    source["zone_ids"] = []
+                retained = {s["id"] for s in kept}
+                options["topology"]["sources"] = kept
+                options["topology"]["telemetry"] = [deepcopy(x) for x in old_topology.get("telemetry", [])
+                    if x["group"] == "sources" and x["owner_id"] in retained]
+                if not kept:
+                    options["topology"].pop("telemetry", None)
+                # Preserve equipment inventory, detach old room/zone references.
+                if old_topology.get("hub_devices"):
+                    options["topology"]["hub_devices"]=[{**deepcopy(d),"zone_id":None,"room_id":None,"source_id":d.get("source_id") if d.get("source_id") in retained else None} for d in old_topology["hub_devices"]]
+                if replacement is not None:
+                    options["topology"]=replacement
+                info = {**previous, "data": {}, "options": options, "archives": archives}
                 hass.config_entries.async_update_entry(owner, options={**owner.options, OPTION: info})
                 committed = True
                 await _start(hass, owner)
