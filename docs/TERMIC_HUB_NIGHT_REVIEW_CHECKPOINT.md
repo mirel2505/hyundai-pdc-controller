@@ -70,3 +70,8 @@ Eight new pure Python tests executed locally and passed (four mode tests, four c
 ## Lot 4d — repeated analysis cost and fail-closed behavior
 
 Memoize only expensive historical night evidence and reference quality within one committed history snapshot and exact analysis window/settings/room inputs. Clear on every successful sample; cached evidence is copied before live guards so unavailable sensors never poison or bypass future results. This is not a reduction in physical polling. Guard legacy comparison exceptions too, returning insufficient evidence rather than daytime directions. Two targeted cache tests passed locally (14/14 lot-4 Python tests including prior 12); cache/test blob hashes c8ffe49900f8b1a332d03493583ca40d3207e259 and 7ec4bf154690a7580a8c775dd1e8fa33c32013bf. Full integration test pending. No HA writes.
+
+
+## Lot 4e — Modbus/HA report freshness in Home
+
+Legacy heat-pump temperature and frequency tiles and boiler telemetry now distinguish old or unverified HA state values with an asterisk and timestamp tooltip. Missing/incompatible values are unavailable. Keep existing 900-second telemetry freshness and 300-second delta alignment rules. Updates still arrive from HA events, no firmware/module or polling change; no claim of faster physical Modbus communication. One isolated Node method test passed locally; full panel suite pending. Current native audit observed fresh aligned pump temperature and flow, but cannot establish full historical reporting freshness. No HA writes.

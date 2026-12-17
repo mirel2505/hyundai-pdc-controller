@@ -261,3 +261,19 @@ test("in-flight inventory read cannot overwrite mapping returned by a save",asyn
   pending[1].resolve({revision:"fresh"});await request;
   assert.equal(panel.sourceInventory.revision,"fresh");
 });
+
+test("legacy live metrics mark old and unverified readings without replacing fresh values",()=>{
+  const panel=Object.create(HyundaiPanel.prototype),now=Date.now();
+  const state={state:"35",attributes:{unit_of_measurement:"°C"},last_reported:new Date(now-901000).toISOString()};
+  assert.equal(panel.reportedMetric(state,"°C",now).status,"stale");
+  assert.match(panel.reportedMetric(state,"°C",now).text,/\*$/);
+  state.last_reported="";
+  assert.equal(panel.reportedMetric(state,"°C",now).status,"unverified");
+  state.last_reported=new Date(now).toISOString();
+  assert.equal(panel.reportedMetric(state,"°C",now).status,"reported");
+  assert.doesNotMatch(panel.reportedMetric(state,"°C",now).text,/\*$/);
+  state.state="unavailable";
+  assert.equal(panel.reportedMetric(state,"°C",now).status,"unavailable");
+  state.state="35";
+  assert.equal(panel.reportedMetric(state,"Hz",now).status,"unavailable");
+});

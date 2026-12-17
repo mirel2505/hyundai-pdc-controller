@@ -1097,6 +1097,16 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     return matches.length===1?matches[0]:null;
   }
   boilerState(suffix,domain="sensor"){return this._hass.states[this.boilerId(suffix,domain)]?.state;}
+  reportedMetric(state,unit,now=Date.now()){
+    const en=this.uiLanguage==="en";
+    const v=state?.attributes?.unit_of_measurement===unit?number(state?.state):null;
+    const stamp=Date.parse(state?.last_reported||state?.last_updated);
+    const age=now-stamp;
+    const status=v===null?"unavailable":!Number.isFinite(age)||age<0?"unverified":age>900000?"stale":"reported";
+    const note=status==="reported"?(en?"Recent HA report":"Raportare HA recentă"):status==="stale"?(en?"Old HA reading":"Valoare HA veche"):status==="unverified"?(en?"HA report time unverified":"Ora raportării HA neconfirmată"):(en?"Unavailable or incompatible unit":"Indisponibil sau unitate incompatibilă");
+    const time=Number.isFinite(stamp)?" · "+new Date(stamp).toLocaleString():"";
+    return {text:display(v,unit)+(v!==null&&status!=="reported"?" *":""),status,title:note+time};
+  }
   // Match the existing engine age/skew gates without creating new sensor reports.
   reportedTemperatureDelta(supply,ret,now=Date.now()){
     const age=s=>now-Date.parse(s?.last_reported||s?.last_updated);
@@ -1117,7 +1127,10 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     set("pdc-target-details","");
     set("boiler-dial-label",weather==="off"?"Țintă manuală":"Tur cerut");
     set("boiler-mode",weather==="on"?"Compensare meteo":weather==="off"?"Temperatură fixă":"Mod indisponibil");
-    for(const [key,unit] of [["ch_flow_temp","°C"],["ch_return_temp","°C"],["outside_temp","°C"],["heating_circuit_pressure","bar"],["signal_strength","%"]])set("boiler-"+key,display(n(key),unit));
+    for(const [key,unit] of [["ch_flow_temp","°C"],["ch_return_temp","°C"],["outside_temp","°C"],["heating_circuit_pressure","bar"],["signal_strength","%"]]){
+      const metric=this.reportedMetric(this._hass.states[this.boilerId(key)],unit),node=this.$("#boiler-"+key);
+      node.textContent=metric.text;node.title=metric.title;node.dataset.reportStatus=metric.status;
+    }
     const delta=this.reportedTemperatureDelta(this._hass.states[this.boilerId("ch_flow_temp")],this._hass.states[this.boilerId("ch_return_temp")]);
     set("boiler-delta",display(delta,"°C"));this.$("#boiler-delta").title=delta===null?(this.uiLanguage==="en"?"Missing, old or unaligned HA temperatures":"Temperaturi HA lipsă, vechi sau nealiniate"):"";
     const curve=this.boilerCurveId(),curveValue=this._hass.states[curve]?.state;
@@ -2575,8 +2588,12 @@ main{padding:18px 12px 52px;box-sizing:border-box}main>header{gap:16px;padding:0
     txt("dial-mode",this.state("mode")!=="Heat"?"Tur încălzire indisponibil":weather==="on"?"Compensare meteo":weather==="off"?"Reglare manuală":"Mod indisponibil");
     this.refreshDialPower();
     txt("goal",display(valid?target:null,"°C"));
-    for(const key of ["flow","back","outside"])txt(key,display(n(key),"°C"));
-    txt("freq",display(n("freq"),"Hz")+" / "+display(n("freq_target"),"Hz"));
+    for(const key of ["flow","back","outside"]){
+      const metric=this.reportedMetric(this.entity(key),"°C"),node=this.$("#"+key);
+      node.textContent=metric.text;node.title=metric.title;node.dataset.reportStatus=metric.status;
+    }
+    const freq=this.reportedMetric(this.entity("freq"),"Hz"),freqTarget=this.reportedMetric(this.entity("freq_target"),"Hz");
+    txt("freq",freq.text+" / "+freqTarget.text);this.$("#freq").title=freq.title+" / "+freqTarget.title;
     const delta=this.reportedTemperatureDelta(this.entity("flow"),this.entity("back"));
     txt("delta",display(delta,"°C"));this.$("#delta").title=delta===null?(this.uiLanguage==="en"?"Missing, old or unaligned HA temperatures":"Temperaturi HA lipsă, vechi sau nealiniate"):"";
     txt("source",this.pumpTitle());
