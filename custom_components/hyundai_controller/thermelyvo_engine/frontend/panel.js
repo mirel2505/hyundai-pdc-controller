@@ -2950,6 +2950,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     };
     const stepHeading=this.node("div",undefined,"hero-heading");stepHeading.append(this.icon(["home","rooms","sensor","loops","heat","check"][this.setupStep]),this.node("h2",steps[this.setupStep][1]));section.append(stepHeading);
     if(this.setupStep===0) {
+      {
       const night=this.node("details",undefined,"setup-item");night.append(this.node("summary",this.t("Interval nocturn de echilibrare","Night balancing interval")));
       const cfg=d.night_review_hours||{start:18,end:8};
       const opts=Array.from({length:24},(_,h)=>[String(h),String(h).padStart(2,"0")+":00"]);
@@ -2958,6 +2959,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const to=this.setupField(f.form,this.t("Sfârșit (ora locală HA)","End (HA local time)"),"select",String(cfg.end),opts);
       f.form.append(this.node("small",this.t("Se aplică datelor existente din ciclul curent. Nu resetează termenul de 14 zile și nu schimbă debitele.","Applies to available data in the current cycle. Does not reset the 14-day deadline or change flows."),"muted"));
       f.finish();section.append(night);
+      }
       section.append(this.buildingDetailsForm(t),this.advancedContextForm(t));
       section.append(this.node("p",this.t("Selectează explicit camerele pe care vrei să le monitorizezi. Zonele HA neimportate nu participă la termoreglare. Camerele existente și circuitele lor rămân neschimbate.","Explicitly select the rooms to monitor. Unimported HA areas do not participate in thermal regulation. Existing rooms and their circuits are unchanged.")));
       const areas=Object.entries(d.native_areas),nativeFloors=Object.entries(d.native_floors);

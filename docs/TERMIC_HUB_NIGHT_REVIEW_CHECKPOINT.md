@@ -80,3 +80,8 @@ Legacy heat-pump temperature and frequency tiles and boiler telemetry now distin
 ## Consolidated validation gate
 
 Enable the existing candidate and HA Core jobs on the isolated night-review development branch. Existing release-only publication guard is unchanged; this push cannot publish an update. Local lot-4 validation: 14 Python + 4 isolated Node tests passed (18 targeted tests); earlier stages separately tested. Full regeneration, Node/browser and HA Core results still pending. Full live historical replay remains unverified because the read-only bridge does not provide the integration's aligned retained sample history. No private raw measurements in GitHub; no HA live writes or firmware changes. Do not publish until the consolidated validation passes and remaining issues are reviewed.
+
+
+## Consolidated CI correction
+
+Run 49983211675 on 76d9fdd45fcdba3e0898c22400a6548f12eaee5d: upstream 575 Python tests, repository 103 Python tests and 26 Node panel tests passed; HA Core job passed. Candidate stopped on JS syntax because the new night settings form declared f in the same scope as the existing floor form. Fixed by isolating the new editor in a block, including its reproducible vendor patch. Parsed the entire corrected vendored frontend successfully with the JavaScript compiler (new Function, no DOM execution). New-commit CI required; no release was published.
