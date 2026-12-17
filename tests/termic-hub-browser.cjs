@@ -58,6 +58,10 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
           return row;
         }
         if(req.type.endsWith("/configuration_action")&&window.rejectThermal)throw Object.assign(Error("object_in_use"),{code:"object_in_use"});
+        if(req.type.endsWith("/configuration_action")&&req.action==="night_review_hours"){
+          window.nightSettings=req.payload;
+          return {revision:"night-settings",topology,native_floors:{},native_areas:{},entities:[],room_temperatures:entry.room_temperatures,night_review_hours:req.payload};
+        }
         if(req.type.endsWith("/configuration_action")&&req.action==="hub_climate"){
           window.climateSelection=req.payload;
           topology.hub_climate={provider:"meteo_romania",entity_id:req.payload.entity_id};
@@ -369,6 +373,16 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
     await root.locator("#thermal-configure").click();
     await child.locator(".setup-nav").waitFor();
     assert.equal(await child.locator(".setup-nav button").first().evaluate(el=>getComputedStyle(el).borderRadius),"14px");
+    const nightEditor=child.locator("details.setup-item").filter({hasText:"Interval nocturn de echilibrare"});
+    await nightEditor.locator("summary").click();
+    assert.equal(await nightEditor.getByLabel("Început (ora locală HA)").inputValue(),"18");
+    assert.equal(await nightEditor.getByLabel("Sfârșit (ora locală HA)").inputValue(),"8");
+    await nightEditor.getByLabel("Început (ora locală HA)").selectOption("21");
+    await nightEditor.getByLabel("Sfârșit (ora locală HA)").selectOption("7");
+    await nightEditor.getByRole("button",{name:"Salvează intervalul nocturn"}).click();
+    await page.waitForFunction(()=>!!window.nightSettings);
+    assert.deepEqual(await page.evaluate(()=>window.nightSettings),{start:21,end:7});
+    await child.getByText("✓ Modificare salvată",{exact:true}).waitFor();
     await child.locator(".setup-nav button").nth(4).click();
     assert.equal(await child.getByRole("button",{name:"Adaugă sursă",exact:true}).count(),0);
     await child.getByLabel("Cum funcționează sistemul?").selectOption("alternate");

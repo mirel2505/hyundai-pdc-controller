@@ -85,3 +85,6 @@ Enable the existing candidate and HA Core jobs on the isolated night-review deve
 ## Consolidated CI correction
 
 Run 49983211675 on 76d9fdd45fcdba3e0898c22400a6548f12eaee5d: upstream 575 Python tests, repository 103 Python tests and 26 Node panel tests passed; HA Core job passed. Candidate stopped on JS syntax because the new night settings form declared f in the same scope as the existing floor form. Fixed by isolating the new editor in a block, including its reproducible vendor patch. Parsed the entire corrected vendored frontend successfully with the JavaScript compiler (new Function, no DOM execution). New-commit CI required; no release was published.
+
+
+Run 49983461815: regenerated JavaScript parses, Python and Node panel suites passed; mobile browser test failed on its old synthetic frequency sensor lacking units/timestamps (actual unavailable versus expected Hz). Corrected fixture to include genuine HA-style metadata, and added mobile outage/recovery and embedded night-settings editor regressions. Production guards remain intact. Rerun on this new commit only; publication remains disabled.
