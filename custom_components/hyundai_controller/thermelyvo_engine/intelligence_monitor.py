@@ -68,6 +68,17 @@ class IntelligenceMonitor:
             from .valve_limits import positions_at
             advice=history.advice(self.topology,entries,reviews,now=end,valve_positions=positions_at(getattr(journal,"valve_positions",{}),end)) if (
                 same and hour==end and stamp-end<SLOT and not history.save_failed and journal.adjustment_session is None) else {}
+            if advice:
+                try:
+                    from .night_review_runtime import attach_night_review
+                    since=history.configuration_since if history.configuration_hash == history.fingerprint(self.topology) else None
+                    attach_night_review(self.topology,history.data,end,entries,since,advice,
+                                        tz=dt_util.get_time_zone(self.hass.config.time_zone))
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception("Night review failed; preserving hourly report")
+                    for row in advice.values():
+                        row["night_review"]={"status":"analysis_error","shadow":True}
             report=make_report(self.topology,self.epoch,self.start,self.pending,journal.entries,advice,
                                configuration_changed=self.changed)
             updated=append_report(self.reports,report)

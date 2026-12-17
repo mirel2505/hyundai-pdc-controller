@@ -1,0 +1,53 @@
+"""Attach a shadow night review to the existing hourly intelligence report.
+
+This stage does not replace legacy directions or relax any existing guard.
+"""
+from .curve_gate import coupled_zones, group_inputs
+from .shared_thermal_groups import project
+from .primary_relative_review import primary_source
+from .night_cycle import cycle_anchor, review_window
+from .night_balance import review_nights, valid, SLOT
+
+
+def attach_night_review(topology, series, now, journal, since, advice, *, tz,
+                        start_hour=18, end_hour=8):
+    _, observations, groups = project(topology, series)
+    mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
+    for zid, row in advice.items():
+        zones = coupled_zones(topology, zid)
+        expected = {}
+        for circuit in topology["circuits"]:
+            mid = circuit["manifold_id"]
+            if mids.get(mid) in zones:
+                expected.setdefault(mid, set()).add(circuit["id"])
+        anchor = cycle_anchor(journal, expected)
+        row["night_cycle"] = anchor
+        if anchor["status"] != "ready":
+            continue
+        window = review_window(now, anchor["anchor_at"], since)
+        row["night_cycle"] = {**anchor, **window}
+        if window["status"] not in ("active", "final"):
+            continue
+        rooms, _ = group_inputs(topology, zid, journal)
+        if tz is None or not rooms:
+            row["night_review"] = {"status": "insufficient_data", "reason": "configuration_unconfirmed", "shadow": True}
+            continue
+        source = primary_source(topology, zones)
+        sid = source["id"] if source else None
+        other_ids = [s["id"] for s in topology.get("sources", [])
+                     if s["id"] != sid and set(s.get("zone_ids", [])) & zones]
+        result = review_nights(rooms, observations, window["window_start"], window["window_end"],
+                               tz=tz, source_id=sid, other_source_ids=other_ids,
+                               start_hour=start_hour, end_hour=end_hour)
+        result["shadow"] = True
+        result["primary_source_confirmed"] = source is not None
+        # The clock window can end before this report's most recent slot.
+        # Never present a fresh candidate when the current shared reference is missing.
+        latest = str(int(now) // SLOT * SLOT - SLOT)
+        missing = [r["id"] for r in rooms if not valid(observations.get(r["id"], {}).get(latest))]
+        if missing or not valid(observations.get("__outdoor__", {}).get(latest)):
+            result.update(status="insufficient_data", reason="latest_common_sample_missing", missing_room_ids=missing)
+            for evidence in result["rooms"].values():
+                evidence.update(status="insufficient_data", direction="observe")
+        result["measurement_groups"] = {r["id"]: groups.get(r["id"], [r["id"]]) for r in rooms}
+        row["night_review"] = result
