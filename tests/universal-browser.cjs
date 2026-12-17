@@ -5,15 +5,16 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  const page=await browser.newPage({viewport:{width:393,height:852}}),errors=[];
  page.on("pageerror",e=>errors.push(String(e)));
  const dir=path.join(__dirname,"../custom_components/hyundai_controller");
+ const version=JSON.parse(fs.readFileSync(path.join(dir,"manifest.json"),"utf8")).version;
  await page.route("http://universal.test/**",async route=>{
  const p=new URL(route.request().url()).pathname;
  if(p==="/")return route.fulfill({contentType:"text/html",body:"<html><body style='margin:0'></body></html>"});
- const file=p.endsWith("/panel-0.7.28.js")?"panel.js":p.endsWith("/catalog-0.7.28.js")?"catalog.js":null;
+ const file=p.endsWith("/panel-"+version+".js")?"panel.js":p.endsWith("/catalog-"+version+".js")?"catalog.js":null;
  return file?route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,file),"utf8")}):route.fulfill({status:404});
  });
  await page.goto("http://universal.test/");
- await page.evaluate(async()=>{
- await import("/hyundai_controller/panel-0.7.28.js");
+ await page.evaluate(async version=>{
+ await import("/hyundai_controller/panel-"+version+".js");
  const el=document.createElement("hyundai-pdc-panel-v0601");
  window.commands=[];window.saved=[];window.cascadeCommands=[];window.restoreRequests=[];
  const states={"binary_sensor.burner":{entity_id:"binary_sensor.burner",state:"off",attributes:{friendly_name:"Arzător"}},
@@ -35,7 +36,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=r
  throw Error(req.type);
  },callService:async()=>{throw Error("Unexpected direct service call");}};
  document.body.append(el);
- });
+ },version);
  const root=page.locator("hyundai-pdc-panel-v0601");
  await root.getByRole("heading",{name:"Centrală generică"}).waitFor();
  assert.equal(await root.locator("#primary-legacy").isVisible(),false);

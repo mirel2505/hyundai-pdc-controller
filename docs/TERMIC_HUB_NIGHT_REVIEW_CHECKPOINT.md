@@ -94,3 +94,5 @@ Run 49983742186: mobile and HA Core passed; embedded browser failed at line 272 
 
 
 Validation run 49984325442 on df3c1a1bc4d630dd1f90b0f049e99503ed94e231 completed successfully. Prepare 0.7.29 release branch with existing mandatory candidate/core publication gates; publication only after both pass on release commit. Real synchronized historical replay remains unverified. User authorized publication. No live installation changes.
+
+Release run 49991283837: Core passed; mobile failed importing versioned module. Mobile source already derives version from manifest, so exact cause of its reported import failure is not established; other two browser fixtures definitely hardcode 0.7.28 and are corrected to use manifest. Publication remains gated. No live changes.

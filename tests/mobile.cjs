@@ -18,7 +18,7 @@ const dir=path.join(__dirname,"../custom_components/hyundai_controller");
       if(url.origin!==host)return route.abort();
       if(url.pathname==="/")return route.fulfill({contentType:"text/html",body:'<html><body style="margin:0"></body></html>'});
       const files={["/hyundai_controller/panel-"+version+".js"]:"panel.js",["/hyundai_controller/catalog-"+version+".js"]:"catalog.js"};
-      if(files[url.pathname])return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,files[url.pathname]),"utf8")});
+      if(Object.hasOwn(files,url.pathname))return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(dir,files[url.pathname]),"utf8")});
       if(url.pathname==="/hyundai_controller/brand-icon-"+version+".png")return route.fulfill({contentType:"image/png",body:fs.readFileSync(path.join(dir,"brand/icon.png"))});
       return route.fulfill({status:404,body:"Not found"});
     });
