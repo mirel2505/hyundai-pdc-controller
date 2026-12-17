@@ -39,6 +39,7 @@ class RoomHistory:
         self.entry = entry
         self.store = Store(hass, 1, storage_key(entry, "history"))
         self.data = {}
+        self._night_cache = {}
         self.daily_archive = {}
         self.alerts = AlertState()
         self._cancel = None
@@ -66,8 +67,9 @@ class RoomHistory:
         since = self.configuration_since if self.configuration_hash == self.fingerprint(topology) and not self.save_failed else None
         from .night_activation import activate, apply_directions
         stamp = dt_util.utcnow().timestamp() if now is None else now
-        legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions)
+        legacy = {z["id"]: {"name": z["name"], "status": "insufficient_data", "rooms": {}} for z in topology["zones"]}
         try:
+            legacy = recommendations(topology, self.data, stamp, journal, since, reviews, valve_positions=valve_positions)
             from .night_report import hours as validate_hours, attach_previous
             hours = validate_hours(self.entry.options.get("night_review_hours"))
             missing = set()
@@ -81,7 +83,7 @@ class RoomHistory:
             timezone = self.hass.config.time_zone
             result = activate(topology, self.data, stamp, journal, since, reviews, legacy,
                               tz=dt_util.get_time_zone(timezone), valve_positions=valve_positions,
-                              start_hour=hours["start"], end_hour=hours["end"], current_missing=missing)
+                              start_hour=hours["start"], end_hour=hours["end"], current_missing=missing, cache=self._night_cache)
             for row in result.values():
                 row["night_settings"] = {**hours, "timezone": timezone}
             monitor = self.hass.data.get(DOMAIN, {}).get("intelligence_monitors", {}).get(self.entry.entry_id)
@@ -184,6 +186,7 @@ class RoomHistory:
                                           self.configuration_since, fingerprint,
                                           stamp, values, archive=self.daily_archive, configuration_audit=audit, epoch_hash=self.configuration_epoch_hash)
                 self.data = saved["rooms"]
+                self._night_cache.clear()
                 self.daily_archive = saved["daily_archive"]
                 self.configuration_hash = saved["configuration_hash"]
                 self.configuration_since = saved["configuration_since"]

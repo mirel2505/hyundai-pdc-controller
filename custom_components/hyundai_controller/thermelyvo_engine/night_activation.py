@@ -116,17 +116,18 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
 
 
 def activate(topology, series, now, journal, since, reviews, advice, *, tz,
-             valve_positions=None, start_hour=18, end_hour=8, current_missing=()):
+             valve_positions=None, start_hour=18, end_hour=8, current_missing=(), cache=None):
     from .night_review_runtime import attach_night_review
     from .curve_gate import group_inputs
     from .shared_thermal_groups import project
     from .directional_quality import directional_quality
+    from .night_cache import cached
     from .adjustment_effect import latest_effect
     from .adjustment_memory import enrich_effect, effect_token
     from .valve_limits import apply_valve_limits
 
     attach_night_review(topology, series, now, journal, since, advice, tz=tz,
-                        start_hour=start_hour, end_hour=end_hour)
+                        start_hour=start_hour, end_hour=end_hour, cache=cache)
     _, observations, groups = project(topology, series)
     aliases = {rid: rep for rep, ids in groups.items() for rid in ids}
     mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
@@ -148,8 +149,10 @@ def activate(topology, series, now, journal, since, reviews, advice, *, tz,
         if cycle.get("status") in ("active", "final"):
             rooms, _ = group_inputs(topology, zid, journal)
             if rooms:
-                quality = directional_quality(observations, rooms, cycle["window_start"],
-                                              cycle["window_end"], complete_window=False)
+                key = (since, cycle["window_start"], cycle["window_end"],
+                       tuple(tuple(sorted(r.items())) for r in rooms))
+                quality = cached(cache, ("quality", zid), key, lambda: directional_quality(
+                    observations, rooms, cycle["window_start"], cycle["window_end"], complete_window=False))
                 refs = {r["id"] for r in rooms}
                 missing = "__outdoor__" in current_missing or any(aliases.get(r, r) in refs for r in current_missing)
                 effect = enrich_effect(latest_effect(topology, series, now, journal, since, zid,

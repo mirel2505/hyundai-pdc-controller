@@ -7,10 +7,11 @@ from .shared_thermal_groups import project
 from .primary_relative_review import primary_source
 from .night_cycle import cycle_anchor, review_window
 from .night_balance import review_nights, valid, SLOT
+from .night_cache import cached
 
 
 def attach_night_review(topology, series, now, journal, since, advice, *, tz,
-                        start_hour=18, end_hour=8):
+                        start_hour=18, end_hour=8, cache=None):
     _, observations, groups = project(topology, series)
     mids = {m["id"]: m["zone_id"] for m in topology["manifolds"]}
     for zid, row in advice.items():
@@ -36,9 +37,12 @@ def attach_night_review(topology, series, now, journal, since, advice, *, tz,
         sid = source["id"] if source else None
         other_ids = [s["id"] for s in topology.get("sources", [])
                      if s["id"] != sid and set(s.get("zone_ids", [])) & zones]
-        result = review_nights(rooms, observations, window["window_start"], window["window_end"],
-                               tz=tz, source_id=sid, other_source_ids=other_ids,
-                               start_hour=start_hour, end_hour=end_hour)
+        key = (since, window["window_start"], window["window_end"], str(tz), start_hour, end_hour,
+               tuple(tuple(sorted(r.items())) for r in rooms), sid, tuple(other_ids))
+        result = cached(cache, ("evidence", zid), key, lambda: review_nights(
+            rooms, observations, window["window_start"], window["window_end"],
+            tz=tz, source_id=sid, other_source_ids=other_ids,
+            start_hour=start_hour, end_hour=end_hour))
         result["shadow"] = True
         result["primary_source_confirmed"] = source is not None
         # The clock window can end before this report's most recent slot.
