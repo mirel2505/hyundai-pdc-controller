@@ -26,7 +26,7 @@ def remember(previous, report, zone_ids):
     for zid, row in report.get("diagnostics", {}).items():
         cycle, evidence = row.get("night_cycle", {}), row.get("night_review", {})
         key = identity(cycle, row.get("night_settings"), report.get("epoch"))
-        if zid not in zone_ids or key is None or cycle.get("status") not in ("active", "final") or not evidence:
+        if zid not in zone_ids or key is None or cycle.get("status") not in ("active", "final") or evidence.get("status") != "observed":
             continue
         old = result.get(zid, {})
         if old.get("identity") == key and old.get("report_end", 0) >= report["end"]:
@@ -43,7 +43,7 @@ def remember(previous, report, zone_ids):
 
 
 def attach_previous(advice, saved, epoch, now):
-    """Expired cycles expose historical evidence, never resurrect directions."""
+    """Retain the last valid manual direction for the same completed cycle."""
     for zid, row in advice.items():
         cycle = row.get("night_cycle", {})
         old = saved.get(zid, {})
@@ -51,4 +51,16 @@ def attach_previous(advice, saved, epoch, now):
         if (cycle.get("status") == "expired" and key is not None and old.get("identity") == key
                 and old.get("report_end", now + 1) <= now):
             row["night_previous"] = deepcopy(old)
+            if row.get("retained_advice_blocked", True):
+                continue
+            for rid, r in row.get("rooms", {}).items():
+                prior = old.get("rooms", {}).get(rid, {})
+                direction = prior.get("direction")
+                if direction in ("increase", "decrease", "hold"):
+                    r["night_evidence"] = deepcopy(prior.get("evidence", {}))
+                    r["relative_error_c"] = r["night_evidence"].get("night_relative_c")
+                    r["review_candidate"] = {"direction": direction, "basis": "retained_night", "report_end": old["report_end"]}
+            if any(r.get("review_candidate") for r in row.get("rooms", {}).values()):
+                row["status"] = "review_conditions"
+                row["retained_advice"] = True
     return advice

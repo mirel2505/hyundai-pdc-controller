@@ -76,9 +76,11 @@ def review_nights(rooms, series, start, end, *, tz, source_id,
         finish_date = date + timedelta(days=int(start_hour > end_hour))
         finish = datetime(finish_date.year, finish_date.month, finish_date.day, end_hour, tzinfo=tz)
         a, b = int(begin.timestamp()), int(finish.timestamp())
-        if a < start or b > end or b <= a:
+        if b <= start or a >= end or b <= a:
             continue
-        expected = (b - a) // SLOT
+        expected = (min(b, end) - max(a, start)) // SLOT
+        if expected < 6 * 3600 // SLOT:
+            continue
         temperatures = [s for s, _, _, _ in samples if s is not None]
         observed = [(s, m, h) for s, m, _, h in samples if s is not None and m is not None]
         row = {"date": date.isoformat(), "coverage": min(1., len(observed) / expected),

@@ -28,6 +28,13 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(current["z"]["rooms"]["living"]["direction"], "observe")
         self.assertEqual(current["z"]["night_previous"]["rooms"]["living"]["direction"], "increase")
 
+    def test_retained_candidate_requires_current_safety(self):
+        saved = remember({}, report(), {"z"})
+        current = {"z": {"night_cycle": {"status": "expired", "anchor_at": 1}, "night_settings": SETTINGS, "retained_advice_blocked": False, "rooms": {"living": {"direction": "observe"}}}}
+        attach_previous(current, saved, "e", 200)
+        self.assertEqual(current["z"]["rooms"]["living"]["review_candidate"]["direction"], "increase")
+        self.assertEqual(current["z"]["status"], "review_conditions")
+
     def test_partial_and_new_cycle_or_settings(self):
         saved = remember({}, report("active"), {"z"})
         self.assertFalse(saved["z"]["final"])
