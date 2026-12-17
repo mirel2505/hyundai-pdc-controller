@@ -1,7 +1,7 @@
 name: Termic Hub Universal — development validation
 on:
   push:
-    branches: [development/termic-hub-universal, release/termic-hub-0.7.28]
+    branches: [development/termic-hub-universal, development/termic-hub-night-review, release/termic-hub-0.7.28]
   workflow_dispatch:
 permissions:
   contents: read

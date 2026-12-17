@@ -75,3 +75,8 @@ Memoize only expensive historical night evidence and reference quality within on
 ## Lot 4e — Modbus/HA report freshness in Home
 
 Legacy heat-pump temperature and frequency tiles and boiler telemetry now distinguish old or unverified HA state values with an asterisk and timestamp tooltip. Missing/incompatible values are unavailable. Keep existing 900-second telemetry freshness and 300-second delta alignment rules. Updates still arrive from HA events, no firmware/module or polling change; no claim of faster physical Modbus communication. One isolated Node method test passed locally; full panel suite pending. Current native audit observed fresh aligned pump temperature and flow, but cannot establish full historical reporting freshness. No HA writes.
+
+
+## Consolidated validation gate
+
+Enable the existing candidate and HA Core jobs on the isolated night-review development branch. Existing release-only publication guard is unchanged; this push cannot publish an update. Local lot-4 validation: 14 Python + 4 isolated Node tests passed (18 targeted tests); earlier stages separately tested. Full regeneration, Node/browser and HA Core results still pending. Full live historical replay remains unverified because the read-only bridge does not provide the integration's aligned retained sample history. No private raw measurements in GitHub; no HA live writes or firmware changes. Do not publish until the consolidated validation passes and remaining issues are reviewed.
