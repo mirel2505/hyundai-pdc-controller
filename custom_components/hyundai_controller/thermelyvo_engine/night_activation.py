@@ -95,7 +95,7 @@ UNSAFE_EFFECTS = {"invalid_journal", "unconfirmed_flow_change", "unfinished_adju
                   "missing_reference", "incomplete_flows", "incompatible_flows", "unavailable"}
 
 
-def apply_directions(row, physical, quality, effect, *, current_missing=()):
+def apply_directions(row, physical, quality, effect, *, current_missing=(), sensor_changes=()):
     """Replace day-based directions, retaining a diagnostic legacy comparison.
 
     Physical is the zone's room inventory, mapped to independent references.
@@ -186,6 +186,17 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
             r["confidence_level"] = None
             r["blocked_reason"] = ("sensor_quality_excluded" if rep in blocking_quality
                                    or rid in blocking_quality else "current_sensor_missing")
+        # A swapped sensor keeps the cycle and the verdict; only this
+        # room's confidence drops until new nights confirm the instrument.
+        change = next((c for c in sensor_changes
+                       if c.get("room_id") in (rep, rid)), None)
+        if change is not None:
+            r["sensor_changed_at"] = change.get("observed_at")
+            r["sensor_change_note"] = "sensor_swapped_confidence_reduced"
+            if isinstance(r.get("confidence"), (int, float)):
+                r["confidence"] = round(r["confidence"] * 0.7, 3)
+                from .night_balance import _confidence_level
+                r["confidence_level"] = _confidence_level(r["confidence"])
         if item.get("shared_room_ids"):
             r["shared_room_ids"] = item["shared_room_ids"]
             r["hydraulic_status"] = "shared_reference_direction"
@@ -239,7 +250,7 @@ def apply_directions(row, physical, quality, effect, *, current_missing=()):
 
 def activate(topology, series, now, journal, since, reviews, advice, *, tz,
              valve_positions=None, start_hour=18, end_hour=8, current_missing=(), cache=None,
-             room_quality_overrides=None):
+             room_quality_overrides=None, sensor_changes=()):
     from .night_review_runtime import attach_night_review
     from .curve_gate import group_inputs
     from .shared_thermal_groups import project
@@ -290,7 +301,8 @@ def activate(topology, series, now, journal, since, reviews, advice, *, tz,
                     room_quality_overrides=room_quality_overrides), reviews, since)
                 if effect.get("status") == "observed_effect" and "saved_review" not in effect:
                     effect = {**effect, "review_token": effect_token(effect)}
-        apply_directions(row, physical, quality, effect, current_missing=missing)
+        apply_directions(row, physical, quality, effect, current_missing=missing,
+                         sensor_changes=sensor_changes)
     apply_valve_limits(topology, advice, valve_positions or {})
     for row in advice.values():
         if "actionability" in row:

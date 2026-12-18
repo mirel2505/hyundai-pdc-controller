@@ -214,6 +214,18 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const blocker=a.status==="insufficient_data"?this.nightBlockerText(a):null;
       parent.append(this.node("p",blocker||missing[a.status]||this.t("Încă nu există un verdict ferm (stare: ","No firm verdict yet (status: ")+a.status+this.t("). Monitorizarea continuă; verifică debitmetrele de mai sus și detaliile analizei mai jos.","). Monitoring continues; check the meters above and the analysis details below.")));
     }
+    for(const change of (a.sensor_changes||[])){
+      const when=Number.isFinite(change.observed_at)?new Date(change.observed_at*1000).toLocaleString():"";
+      let text=this.t("Senzor schimbat","Sensor changed")+(change.room_name?" · "+change.room_name:"")+(when?" · "+when:"")+
+        this.t(": ciclul și recomandările rămân, istoricul camerei continuă cu noul senzor; încrederea acestei camere e temporar redusă până la nopți noi cu noul senzor.",
+               ": the cycle and recommendations stay, the room history continues with the new sensor; this room's confidence is temporarily reduced until new nights with the new sensor.");
+      if(change.large_difference&&Number.isFinite(change.difference_c))
+        text+=" "+this.t("Atenție: noul senzor citește în medie cu ","Warning: the new sensor reads on average ")+
+          Math.abs(change.difference_c).toFixed(2)+" °C "+(change.difference_c>0?this.t("mai mult","more"):this.t("mai puțin","less"))+
+          this.t(" decât senzorul vechi în aceeași perioadă; verifică amplasarea/calibrarea, recomandările nu au fost aruncate.",
+                 " than the old sensor over the same period; check placement/calibration, the recommendations were not discarded.");
+      parent.append(this.node("p",text));
+    }
     if(Number.isFinite(since))parent.append(this.node("small",
       this.t("Colectează de la: ","Collecting since: ")+new Date(since*1000).toLocaleString()+
       (Number.isFinite(elapsed)?" · "+elapsed.toFixed(1)+this.t(" h scurse"," h elapsed"):""),"muted"));

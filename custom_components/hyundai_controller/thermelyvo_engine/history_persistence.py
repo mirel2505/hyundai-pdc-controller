@@ -10,12 +10,18 @@ def valid_timestamp(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
 
 
-async def save_sample(store, data, saved_hash, since, current_hash, timestamp, values, *, archive=None, configuration_audit=None, epoch_hash=None):
-    """Publish the returned snapshot only after saving succeeds."""
+async def save_sample(store, data, saved_hash, since, current_hash, timestamp, values, *, archive=None, configuration_audit=None, epoch_hash=None, preserve_epoch=False):
+    """Publish the returned snapshot only after saving succeeds.
+
+    ``preserve_epoch`` is set when only a temperature sensor was swapped:
+    the instrument changed, not the house, so the evidence epoch (and with
+    it the balancing cycle and its validated nights) is kept while the
+    stored configuration hash moves to the new sensor identity.
+    """
     if not valid_timestamp(timestamp):
         raise ValueError('invalid_timestamp')
     daily = archive_days(archive, data, saved_hash, since, timestamp) if archive is not None else None
-    if saved_hash != current_hash or not valid_timestamp(since):
+    if not valid_timestamp(since) or (saved_hash != current_hash and not preserve_epoch):
         since = timestamp
         epoch_hash = current_hash
     prospective = deepcopy(data)

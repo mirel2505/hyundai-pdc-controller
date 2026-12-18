@@ -121,3 +121,32 @@ def hydraulic_fingerprint(topology):
           "manifolds":t.get("manifolds",[]),"circuits":t.get("circuits",[]),
           "telemetry":[b for b in t.get("telemetry",[]) if b.get("role") in ("flow","pressure","pump","pump_pwm")]}
     return "hydraulic-v1:"+legacy_fingerprint(keep)
+
+def binding_map(topology):
+    """Room -> sorted temperature-sensor identity tuples (entity, attribute, offset)."""
+    result = {}
+    for b in topology.get("bindings", []) if isinstance(topology, dict) else []:
+        if not isinstance(b, dict) or not b.get("room_id"):
+            continue
+        result.setdefault(b["room_id"], []).append(
+            [b.get("entity_id"), b.get("attribute") or "", b.get("offset_c", 0)])
+    return {rid: sorted(rows) for rid, rows in sorted(result.items())}
+
+def fingerprint_without_sensor_identity(topology):
+    """Thermal identity ignoring which physical sensor measures a room.
+
+    Swapping a room temperature sensor (or the outdoor sensor) changes the
+    measuring instrument, not the house, circuits or flows. The balancing
+    cycle and its validated nights must survive such a swap; only the
+    affected room's confidence is reduced and the swap is marked.
+    """
+    t = thermal_configuration(topology)
+    t.pop("outdoor_entity_id", None)
+    for row in t.get("bindings", []):
+        for key in ("entity_id", "attribute", "offset_c"):
+            row.pop(key, None)
+    if isinstance(t.get("bindings"), list):
+        t["bindings"] = sorted(t["bindings"],
+                               key=lambda r: dumps(r, sort_keys=True,
+                                                   separators=(",", ":")))
+    return "thermal-nosensor-v1:" + legacy_fingerprint(t)
