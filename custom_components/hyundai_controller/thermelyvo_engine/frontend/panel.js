@@ -164,6 +164,24 @@ class IrpatEfficiencyPanel extends HTMLElement {
           " · "+this.t("abatere ","error ")+effect.before_error_c.toFixed(2)+" → "+effect.after_error_c.toFixed(2)+" °C":""),"muted"));
   }
 
+  nightBlockerText(a) {
+    // Exact cause, never a generic "insufficient coverage": when the
+    // temperatures are collected but the operating-mode evidence is
+    // missing, the panel says precisely that.
+    const n=a?.night_review||{};
+    const counts=n.nights_by_reason||{};
+    if(n.reason==="operating_evidence_missing"||(!n.reason&&counts.operating_evidence_missing))
+      return this.t("Temperaturile sunt colectate, dar lipsește dovada regimului pompei (Heating/compresor) și debitul stocat pentru nopți, deci nopțile nu pot fi validate încă. Acum: verifică senzorul de regim și debitul pompei (comunicația Modbus); colectarea continuă fără expirare și nopțile deja colectate se validează retroactiv din debit, dacă debitul există.",
+        "Temperatures are collected, but the heat-pump operating-mode evidence (Heating/compressor) and the stored flow for the nights are missing, so the nights cannot be validated yet. Now: check the operating-mode and flow sensors (Modbus communication); collection continues without expiry and already-collected nights are validated retroactively from flow when flow exists.");
+    if(n.reason==="temperature_coverage")
+      return this.t("Lipsesc citiri de temperatură comune (camere/exterior) pe nopți. Acum: verifică senzorii de cameră și cel exterior; colectarea continuă fără expirare.",
+        "Common temperature readings (rooms/outdoor) are missing on the nights. Now: check the room and outdoor sensors; collection continues without expiry.");
+    if(n.reason==="conflicting_operation")
+      return this.t("Nopțile colectate au alt regim sau altă sursă activă (de exemplu centrala), deci nu sunt comparabile pentru echilibrare. Acum: lasă încălzirea normală; monitorizarea continuă fără expirare.",
+        "The collected nights had another operating mode or another active source (for example the boiler), so they are not comparable for balancing. Now: keep normal heating; monitoring continues without expiry.");
+    return null;
+  }
+
   appendAdviceStatus(parent,entry,a) {
     // Never leave the user with a bare "insufficient data": always state what
     // is missing, since when data is collected, when a decision is possible
@@ -193,7 +211,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
         shared_reference_incompatible:this.t("Referințe de temperatură incompatibile. Acum: verifică țintele și calibrarea camerelor cu senzor comun.","Incompatible temperature references. Now: check targets and calibration of rooms sharing a sensor."),
         night_cycle_expired:this.t("Cele 48 h au trecut: monitorizarea continuă fără expirare, cu reevaluare orară. Acum: urmărește recomandările lângă debitmetre; dacă nu poți regla fizic azi, ele rămân vizibile și se actualizează.","The 48 h have passed: monitoring continues without expiry, reassessed hourly. Now: follow the advice beside the meters; if you cannot adjust physically today, it stays visible and keeps updating.")
       };
-      parent.append(this.node("p",missing[a.status]||this.t("Încă nu există un verdict ferm (stare: ","No firm verdict yet (status: ")+a.status+this.t("). Monitorizarea continuă; verifică debitmetrele de mai sus și detaliile analizei mai jos.","). Monitoring continues; check the meters above and the analysis details below.")));
+      const blocker=a.status==="insufficient_data"?this.nightBlockerText(a):null;
+      parent.append(this.node("p",blocker||missing[a.status]||this.t("Încă nu există un verdict ferm (stare: ","No firm verdict yet (status: ")+a.status+this.t("). Monitorizarea continuă; verifică debitmetrele de mai sus și detaliile analizei mai jos.","). Monitoring continues; check the meters above and the analysis details below.")));
     }
     if(Number.isFinite(since))parent.append(this.node("small",
       this.t("Colectează de la: ","Collecting since: ")+new Date(since*1000).toLocaleString()+
@@ -2127,10 +2146,25 @@ class IrpatEfficiencyPanel extends HTMLElement {
       c.status==="collecting"?this.t("Colectare automată · prima analiză după minimum 48 h (nopți comparabile). Până atunci nu regla după temperaturile de zi.","Automatic collection · first review after at least 48 h (comparable nights). Until then do not adjust from daytime temperatures."):
       c.status==="unconfirmed_intervention"?this.t("Reglaj neconfirmat: verifică jurnalul și salvează citirile, ca monitorizarea să continue pe baza corectă.","Unconfirmed adjustment: review the journal and save the readings so monitoring continues on the right basis."):
       n.status==="observed"?this.t("Recomandări actualizate automat din date nocturne comparabile, vizibile nonstop lângă debitmetre.","Advice updated automatically from comparable nights, visible at all times beside the meters."):
-      this.t("Încă nu sunt destule nopți comparabile pentru un verdict","Not enough comparable nights for a verdict yet")+
+      (this.nightBlockerText(a)||(this.t("Încă nu sunt destule nopți comparabile pentru un verdict","Not enough comparable nights for a verdict yet")+
         (evidence.comparableNights!==null?" ("+evidence.comparableNights+this.t(" până acum"," so far")+")":"")+
-        this.t(". Lipsește acoperire nocturnă validă (regim confirmat, citiri comune); verifică senzorii, lasă încălzirea normală și nu regla după zi. Colectarea continuă fără expirare.",". Valid night coverage is missing (confirmed operation, common readings); check the sensors, keep normal heating and do not adjust from daytime data. Collection continues without expiry.");
+        this.t(". Verifică senzorii, lasă încălzirea normală și nu regla după zi. Colectarea continuă fără expirare.",". Check the sensors, keep normal heating and do not adjust from daytime data. Collection continues without expiry.")));
     box.append(this.node("p",status,"muted"));
+    if(Number.isFinite(n.flow_validated_nights)&&n.flow_validated_nights>0){
+      const threshold=Number.isFinite(n.flow_evidence_threshold_m3h)?n.flow_evidence_threshold_m3h.toFixed(2):"0.30";
+      box.append(this.node("small",this.t("Dovadă debit: ","Flow evidence: ")+n.flow_validated_nights+
+        this.t(" nopți validate retroactiv cu debitul stocat (≥"," nights validated retroactively with the stored flow (≥")+threshold+
+        this.t(" m³/h), nu cu regimul raportat. Marcarea rămâne în jurnal/raport."," m³/h), not with the reported operating mode. The marking stays in the journal/report."),"muted"));
+    }
+    const retention=c.retention||{};
+    if(retention.truncated){
+      box.append(this.node("small",this.t("Istoric: datele de la începutul ciclului au ieșit din retenția de ","History: data from the start of the cycle has left the ")+(retention.retention_days||14)+
+        this.t(" zile; verdictul folosește doar nopțile recente. Monitorizarea continuă fără expirare.","-day retention; the verdict uses recent nights only. Monitoring continues without expiry."),"status-warm"));
+    }else if(retention.warning&&Number.isFinite(retention.truncates_at)){
+      box.append(this.node("small",this.t("Avertisment istoric: datele de la începutul ciclului ies din retenția de ","History warning: data from the start of the cycle leaves the ")+(retention.retention_days||14)+
+        this.t(" zile la ","-day retention on ")+new Date(retention.truncates_at*1000).toLocaleString()+
+        this.t("; după aceea verdictul folosește doar nopțile recente. Dacă vrei concluzia pe tot ciclul, reglează sau înregistrează debitele înainte.","; after that the verdict uses recent nights only. To keep the conclusion over the whole cycle, adjust or record the flows before then."),"status-warm"));
+    }
     const nights=n.nights||[];
     if(nights.length){
       const counts=[["temperature_coverage",this.t("Nopți cu temperaturi lipsă","Nights with missing temperatures")],["operating_evidence_missing",this.t("Nopți cu regim neconfirmat","Nights with unconfirmed operation")],["conflicting_operation",this.t("Nopți cu alt regim/sursă","Nights with other operation/source")]];
@@ -2234,7 +2268,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
       zone.append(this.node("strong",stage,"advice-stage"));
       if(a.balance_hours===24)zone.append(this.node("small",this.t("Echilibru relativ al referințelor de temperatură pe 24 h; nu certifică echilibrul individual al camerelor cu senzor comun.","Relative balance of temperature references over 24 h; does not certify individual balance of rooms with a shared sensor."),"muted"));
       if(a.status!=="review_conditions"){
-        zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Unele citiri trebuie verificate; valoarea constantă 24 h e o notă informativă (inerție pardoseală) și nu blochează restul casei.","Some readings need review; a flat 24 h value is an informative note (floor inertia) and does not block the rest of the house."):labels[a.status]||(a.status==="night_cycle_expired"?this.t("48 h au trecut · monitorizare continuă, reevaluare orară","48 h passed · monitoring continues, hourly reassessment"):a.status)));
+        zone.append(this.node("p",a.status==="sensor_quality_review"?this.t("Unele citiri trebuie verificate; valoarea constantă 24 h e o notă informativă (inerție pardoseală) și nu blochează restul casei.","Some readings need review; a flat 24 h value is an informative note (floor inertia) and does not block the rest of the house."):(a.status==="insufficient_data"?this.nightBlockerText(a):null)||labels[a.status]||(a.status==="night_cycle_expired"?this.t("48 h au trecut · monitorizare continuă, reevaluare orară","48 h passed · monitoring continues, hourly reassessment"):a.status)));
         this.qualityAndAdaptiveDetails(zone,a,names);
         if(a.status==="weather_not_comparable" && a.weather_diagnostics){
           const w=a.weather_diagnostics, fmt=v=>Number.isFinite(v)?v.toFixed(2)+" °C":"—";

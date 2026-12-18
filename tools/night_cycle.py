@@ -15,8 +15,14 @@ HOUR = 3600
 MIN_SECONDS = 48 * HOUR
 # Evidence span cap per review window / history retention. NOT a deadline:
 # the cycle does not expire when this much time has passed since the anchor.
+# Raw five-minute history is retained for exactly this span (plus the
+# grace hour below, so the sliding window never reads already-pruned
+# slots); storage stays bounded at 14 days of samples per series.
 MAX_SECONDS = 14 * 24 * HOUR
 RETENTION_GRACE_SECONDS = HOUR
+# Warn in the panel this long before the start of the current cycle
+# slides out of the retained window, so evidence loss is never silent.
+RETENTION_WARNING_SECONDS = 48 * HOUR
 REVIEW_INTERVAL_SECONDS = HOUR
 
 
@@ -126,6 +132,19 @@ def review_window(now, anchor, epoch):
               "elapsed_hours": (now - anchor) / HOUR,
               "earliest_review_at": start + MIN_SECONDS,
               "next_review_at": end + REVIEW_INTERVAL_SECONDS}
+    # Retention guard: the retained history/window spans MAX_SECONDS.
+    # Once the cycle is older than that, its earliest evidence slides
+    # out and the verdict rests on recent nights only. That must be
+    # announced before it happens, never discovered after the fact.
+    truncates_at = start + MAX_SECONDS
+    result["retention"] = {
+        "retention_days": MAX_SECONDS // (24 * HOUR),
+        "evidence_from": start,
+        "truncates_at": truncates_at,
+        "warning": now >= truncates_at - RETENTION_WARNING_SECONDS,
+        "truncated": end - MAX_SECONDS > start,
+        "hours_until_truncation": max(0.0, (truncates_at - now) / HOUR),
+    }
     if end < start + MIN_SECONDS:
         result["remaining_hours"] = max(0.0, (start + MIN_SECONDS - now) / HOUR)
         return result

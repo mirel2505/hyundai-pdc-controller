@@ -61,6 +61,10 @@ def build_actionability(row, night, cycle):
     elif status == "review_conditions" and actions and all(
             a["direction"] == "hold" for a in actions):
         do_now = ["no_change_needed"]
+    elif status == "insufficient_data" and night.get("reason") == "operating_evidence_missing":
+        # Temperatures are collected; the missing piece is specifically
+        # the operating-mode/flow evidence, not generic coverage.
+        do_now = ["check_operating_mode_and_flow_sensors", "keep_collecting"]
     elif status == "insufficient_data":
         do_now = ["keep_collecting", "check_sensor_coverage"]
     if row.get("single_change_warning"):
@@ -77,6 +81,10 @@ def build_actionability(row, night, cycle):
             "comparable_nights": min(comparable) if comparable else night.get("comparable_nights"),
             "valid_nights": night.get("valid_nights"),
             "comparable_nights_needed": night.get("comparable_nights_needed"),
+            "evidence_basis": night.get("evidence_basis"),
+            "flow_validated_nights": night.get("flow_validated_nights"),
+            "nights_by_reason": night.get("nights_by_reason"),
+            "retention": cycle.get("retention"),
             "recommended_actions": actions,
             "what_user_can_do_now": do_now}
 

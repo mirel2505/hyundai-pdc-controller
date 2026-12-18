@@ -32,15 +32,26 @@ def configure_mode(topology, source_id, entity_id=None, **states):
     return data
 
 
-def classify_mode(binding, raw, reported_at, now, *, max_age=300):
-    """Identify only the reported snapshot, not a confirmed continuous interval."""
+def classify_mode(binding, raw, reported_at, now, *, max_age=None):
+    """Classify the entity's current operating state.
+
+    The mode is a persistent state, not a periodic report: sensors such
+    as Modbus ``operating_mode`` only report on change, so an unchanged
+    "Heating" is still the current mode while the entity is available.
+    There is deliberately no report-age gate here (``max_age`` is kept
+    only for call compatibility and ignored); consumers that need proof
+    the communication link is alive check the moving sensors instead
+    (see night_operation.communication_alive). An unavailable entity or
+    a future/invalid timestamp is never classified.
+    """
     result = {'mode': None, 'status': 'not_configured', 'interval_confirmed': False}
     if not binding:
         return result
     if raw is None or raw in ('unknown', 'unavailable'):
         return {**result, 'status': 'unavailable'}
     if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and isfinite(v)
-               for v in (reported_at, now, max_age)) or max_age <= 0 or not 0 <= now-reported_at <= max_age:
+               for v in (reported_at, now)) or reported_at > now:
         return {**result, 'status': 'stale'}
     mode = binding['mapping'].get(raw) if isinstance(raw, str) else None
-    return {**result, 'mode': mode, 'status': 'reported' if mode in MODES else 'unmapped'}
+    return {**result, 'mode': mode, 'status': 'reported' if mode in MODES else 'unmapped',
+            'persistent': True}

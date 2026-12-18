@@ -55,6 +55,7 @@ Senzorii comuni compatibili nu mai blochează direcțiile pe circuitele asociate
 | 0.7.28 | Poziția «deschis complet» per circuit; referință termică automată ±0,5 °C |
 | 0.7.29 | Analiză nocturnă configurabilă și raport zi/noapte; monitorizare cumulativă orară |
 | 0.7.30 | Robustețe: salturi de contor implauzibile excluse și marcate, flacără necunoscută păstrată necunoscută, avertisment la pornire dacă pragurile AHS diferă, notificare când analiza de 48 h e gata, salvări atomice și mai rare, panou mai rapid și doar pentru administratori |
+| 0.7.31 | Regim pompă persistent: „Heating” neschimbat nu mai e respins ca necunoscut (prospețimea comunicației se dovedește din debit/frecvență/tur-retur), nopțile deja colectate se validează retroactiv cu debitul stocat (marcat ca dovadă debit), panoul spune cauza exactă când lipsește dovada regimului, avertisment înainte ca istoricul ciclului să iasă din retenția de 14 zile |
 
 [Ultimele versiuni publicate](https://github.com/mirel2505/hyundai-pdc-controller/releases) · [Istoricul complet al versiunilor](docs/ISTORIC-VERSIUNI.md)
 
@@ -114,6 +115,7 @@ Compatible shared sensors no longer suppress directions for their linked circuit
 | 0.7.28 | Per-circuit fully-open position; automatic thermal reference ±0.5 °C |
 | 0.7.29 | Configurable night analysis with day/night report; cumulative hourly monitoring |
 | 0.7.30 | Robustness: implausible counter jumps excluded and marked, unknown flame kept unknown, startup warning if AHS thresholds differ, notification when the 48 h analysis is ready, atomic and less frequent saves, faster admin-only panel |
+| 0.7.31 | Persistent heat-pump mode: an unchanged "Heating" is no longer rejected as unknown (communication freshness is proven by flow/frequency/supply-return), already-collected nights are validated retroactively from the stored flow (marked as flow evidence), the panel names the exact cause when mode evidence is missing, and warns before cycle history leaves the 14-day retention |
 
 [Latest published releases](https://github.com/mirel2505/hyundai-pdc-controller/releases) · [Full version history](docs/ISTORIC-VERSIUNI.md)
 
