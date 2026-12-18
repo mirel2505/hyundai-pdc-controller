@@ -49,11 +49,15 @@ def build_actionability(row, night, cycle):
         missing.append("current_sensor_missing")
     comparable = [r["comparable_nights"] for r in rooms.values()
                   if isinstance(r.get("comparable_nights"), int)]
-    can_act = any(a["direction"] in ("increase", "decrease") and not a.get("candidate")
-                  for a in actions)
+    # A candidate direction (prior adjustment effect not yet reviewed)
+    # is still the actionable recommendation beside the meter: a small
+    # gradual step, with the unreviewed effect named, never silence.
+    can_act = any(a["direction"] in ("increase", "decrease") for a in actions)
     do_now = []
     if can_act:
         do_now = ["adjust_circuits_gradually", "record_new_flows_after_adjustment"]
+        if any(a.get("candidate") for a in actions):
+            do_now.append("review_prior_effect")
     elif status == "settling":
         do_now = ["wait_until_earliest_review"]
     elif status == "initial_flow_reference_required":
@@ -67,6 +71,12 @@ def build_actionability(row, night, cycle):
         do_now = ["check_operating_mode_and_flow_sensors", "keep_collecting"]
     elif status == "insufficient_data":
         do_now = ["keep_collecting", "check_sensor_coverage"]
+    observe_rooms = [{"room_id": rid, "reason": room.get("observe_reason")}
+                     for rid, room in rooms.items()
+                     if room.get("direction") == "observe"
+                     and not room.get("review_candidate")]
+    if observe_rooms and status == "review_conditions" and not can_act:
+        do_now = do_now or ["keep_collecting"]
     if row.get("single_change_warning"):
         do_now.append("wait_48h_between_changes")
     return {"status": "ready" if can_act else status,
@@ -86,6 +96,7 @@ def build_actionability(row, night, cycle):
             "nights_by_reason": night.get("nights_by_reason"),
             "retention": cycle.get("retention"),
             "recommended_actions": actions,
+            "observe_rooms": observe_rooms,
             "what_user_can_do_now": do_now}
 
 BLOCKED = {"configure_operation", "configure_rooms", "configure_outdoor",
@@ -229,6 +240,20 @@ def apply_directions(row, physical, quality, effect, *, current_missing=(), sens
                                      "prior_effect_unresolved": True,
                                      "confidence": evidence.get("confidence"),
                                      "comparable_nights": evidence.get("comparable_nights", 0)}
+    for r in row["rooms"].values():
+        if r.get("direction") != "observe" or r.get("review_candidate"):
+            continue
+        # Never a vague "continue analysis": name exactly why this room
+        # has no direction yet, so the panel can say what is missing and
+        # when it can become actionable.
+        if r.get("blocked_reason"):
+            r["observe_reason"] = r["blocked_reason"]
+        elif r.get("effect_guard"):
+            r["observe_reason"] = "prior_effect_review"
+        elif r.get("night_evidence", {}).get("status") == "observed":
+            r["observe_reason"] = "nights_disagree_around_tolerance"
+        else:
+            r["observe_reason"] = "insufficient_night_evidence"
     # Never infer source-level balance from daytime evidence alone. The older
     # stricter curve gate still applies, even when all nighttime references agree.
     balanced = bool(row["rooms"]) and all(r["direction"] == "hold" for r in row["rooms"].values())

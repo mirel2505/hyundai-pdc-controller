@@ -47,13 +47,28 @@ def attach_night_review(topology, series, now, journal, since, advice, *, tz,
         result["primary_source_confirmed"] = source is not None
         # The clock window can end before this report's most recent slot.
         # Never present a fresh candidate when the current shared reference is missing.
-        latest = str(int(now) // SLOT * SLOT - SLOT)
-        missing = [r["id"] for r in rooms if not valid(observations.get(r["id"], {}).get(latest))]
-        # A missing latest sample degrades only its own room; complete
-        # nights still decide for the rest of the house (Mirel's spec).
-        outdoor_missing = not valid(observations.get("__outdoor__", {}).get(latest))
-        if missing or outdoor_missing:
+        latest = int(now) // SLOT * SLOT - SLOT
+        # Sampling runs every five minutes from an arbitrary offset, so
+        # the exact latest slot is routinely not written yet. One missing
+        # current sample must not cancel a verdict drawn from complete
+        # nights (Mirel, 18 Dec 2026: all loops fell back to "continue
+        # analysis" at 18:06 because the 18:00 sample was not stored
+        # yet). A room only loses its direction when it has produced no
+        # valid sample for over half an hour; within that grace the
+        # staleness is reported, the night verdict stands.
+        grace_slots = 6
+        def recent(identifier):
+            series = observations.get(identifier, {})
+            return any(valid(series.get(str(latest - i * SLOT)))
+                       for i in range(grace_slots + 1))
+        stale = [r["id"] for r in rooms
+                 if not valid(observations.get(r["id"], {}).get(str(latest)))]
+        missing = [rid for rid in stale if not recent(rid)]
+        outdoor_stale = not valid(observations.get("__outdoor__", {}).get(str(latest)))
+        outdoor_missing = outdoor_stale and not recent("__outdoor__")
+        if stale or outdoor_stale:
             result.update(current_data_stale=True, missing_room_ids=missing,
+                          stale_room_ids=stale,
                           outdoor_current_missing=outdoor_missing)
             for rid in missing:
                 evidence = result["rooms"].get(rid)

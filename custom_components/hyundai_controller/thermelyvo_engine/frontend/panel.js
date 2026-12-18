@@ -2121,10 +2121,40 @@ class IrpatEfficiencyPanel extends HTMLElement {
         this.t("Colectare în curs · pașii sunt sub distribuitoare","Collecting · next steps are below the manifolds")));
       loop.append(mark);return;
     }
-    if(advice.candidate)mark.append(this.node("small",this.t("Probă manuală","Manual trial")));
+    if(advice.candidate)mark.append(this.node("small",advice.candidate.prior_effect_unresolved?
+      this.t("Pas mic recomandat · efectul reglajului anterior încă neevaluat","Small step recommended · prior adjustment effect not yet reviewed"):
+      this.t("Probă manuală","Manual trial")));
     if(advice.status==="fully_open")mark.append(this.node("small",this.t("Redistribuire","Redistribution")));
     const delta=advice.row?.balance_reference_delta_c??advice.row?.relative_error_c;
     if(Number.isFinite(delta))mark.append(this.node("small",(delta>0?"+":"")+delta.toFixed(2)+"°C"));
+    // Confidence and evidence size belong beside the meter, visible
+    // without opening details: the user must see how firm the direction
+    // is at the moment he decides to touch the flowmeter.
+    const visibleConfidence=this.confidenceLabel(advice.row?.confidence??advice.candidate?.confidence);
+    const visibleNights=advice.row?.comparable_nights??advice.row?.night_evidence?.comparable_nights;
+    if(visibleConfidence!==null||Number.isFinite(visibleNights))
+      mark.append(this.node("small",(visibleConfidence!==null?this.t("Încredere ","Confidence ")+visibleConfidence:"")+
+        (visibleConfidence!==null&&Number.isFinite(visibleNights)?" · ":"")+
+        (Number.isFinite(visibleNights)?this.t("din ","from ")+visibleNights+this.t(" nopți comparabile"," comparable nights"):"")));
+    if(advice.status==="observe"&&!advice.candidate){
+      // Exact reason, never a vague "continue analysis": what is
+      // missing and when this room can become actionable.
+      const reason=advice.row?.observe_reason;
+      const residuals=advice.row?.night_evidence?.night_residuals_c;
+      const spread=Array.isArray(residuals)&&residuals.length?
+        " ("+residuals.map(v=>(v>0?"+":"")+v.toFixed(2)).join(" / ")+"°C)":"";
+      const text=reason==="nights_disagree_around_tolerance"?
+          this.t("Diferență neclară între nopți","Unclear difference between nights")+spread+
+          this.t(" · prag ±0,50°C; reevaluare orară, următoarea noapte comparabilă poate decide"," · ±0.50°C threshold; hourly reassessment, the next comparable night may decide"):
+        reason==="prior_effect_review"||advice.row?.effect_guard?
+          this.t("Evaluează efectul ultimului reglaj înainte de alt reglaj pe acest circuit","Review the last adjustment effect before adjusting this loop again"):
+        reason==="sensor_quality_excluded"||advice.row?.sensor_quality_status==="excluded"?
+          this.t("Verifică senzorul acestei camere; restul casei își păstrează recomandările","Review this room sensor; the rest of the house keeps its advice"):
+        reason==="current_sensor_missing"?
+          this.t("Senzorul camerei nu raportează acum; recomandarea revine când raportează din nou","The room sensor is not reporting now; advice returns when it reports again"):
+          this.t("Mai e nevoie de nopți comparabile; reevaluare orară, fără expirare","More comparable nights are needed; hourly reassessment, no expiry");
+      mark.append(this.node("small",text));
+    }
     const detail=this.node("details");detail.append(this.node("summary",this.t("Detalii","Details")));
     if(advice.status==="fully_open")detail.append(this.node("small",this.t("Nu mai deschide. Verifică redistribuirea debitului prin celelalte circuite.","Do not open further. Review redistribution through the other loops.")));
     if(advice.shared)detail.append(this.node("small",this.t("Senzor comun · direcție comună","Shared sensor · shared direction")));

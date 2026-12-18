@@ -40,10 +40,16 @@ class NightReviewRuntimeTest(unittest.TestCase):
                 self.assertEqual(advice["z"]["rooms"]["living"]["direction"], "decrease")
                 del series["living"][str(end - SLOT)]
                 attach(topology, series, end, journal, start, advice, tz=TZ)
-                # Degradare grațioasă: doar camera fără eșantion curent cade,
-                # verdictul nopților complete rămâne pentru restul casei.
+                # Un singur eșantion curent lipsă (încă nesalvat) nu anulează
+                # verdictul nopților complete; doar prospețimea se raportează.
                 self.assertEqual(advice["z"]["night_review"]["status"], "observed")
                 self.assertTrue(advice["z"]["night_review"]["current_data_stale"])
+                self.assertEqual(advice["z"]["night_review"]["rooms"]["living"]["direction"], "increase")
+                # Tăcere lungă (>30 min): degradare grațioasă, doar camera
+                # fără eșantioane cade, restul casei își păstrează verdictul.
+                for i in range(2, 9):
+                    series["living"].pop(str(end - i * SLOT), None)
+                attach(topology, series, end, journal, start, advice, tz=TZ)
                 self.assertEqual(advice["z"]["night_review"]["rooms"]["living"]["direction"], "observe")
                 fresh_advice = {"z": {}}
                 attach(topology, series, start + MAX_SECONDS + HOUR, journal, start, fresh_advice, tz=TZ)
