@@ -13,9 +13,31 @@ def _flow(value):
         raise ValueError("invalid_flow")
     return float(value)
 
+# Physical manifold meters carry two scales: 1-6 l/min on one side and
+# 0.25-1.5 US gallons per minute (GPM) on the other. Internal storage
+# stays l/min; the entered value+unit are kept alongside for the journal.
+GPM_TO_LMIN = 3.78541
+FLOW_UNITS = ("l/min", "gpm")
+
+
+def entered_to_lmin(value, unit):
+    """Convert one physically read meter value to internal l/min."""
+    if unit not in FLOW_UNITS:
+        raise ValueError("invalid_flow_unit")
+    value = _flow(value)
+    if value is None:
+        raise ValueError("invalid_flow")
+    return value * GPM_TO_LMIN if unit == "gpm" else value
+
+
+def lmin_to_gpm(value):
+    return None if value is None else value / GPM_TO_LMIN
+
+
 
 def make_snapshot(topology, manifold_id, readings, *, phase="observation", previous=None,
-                  manifold_total_lmin=None, source_total_m3h=None, note="", now=None, adjusted_circuit_ids=None):
+                  manifold_total_lmin=None, source_total_m3h=None, note="", now=None, adjusted_circuit_ids=None,
+                  entered_readings=None):
     """Validate a partial or complete manual snapshot against the manifold."""
     if phase not in ("observation", "before", "after", "adjustment"):
         raise ValueError("invalid_phase")
@@ -34,6 +56,19 @@ def make_snapshot(topology, manifold_id, readings, *, phase="observation", previ
     if not readings or not set(readings) <= allowed:
         raise ValueError("invalid_circuit")
     flows = {key: _flow(value) for key, value in readings.items()}
+    entered = {}
+    if entered_readings is not None:
+        if not isinstance(entered_readings, dict) or not set(entered_readings) <= allowed:
+            raise ValueError("invalid_entered_readings")
+        for cid, row in entered_readings.items():
+            if not isinstance(row, dict) or set(row) != {"value", "unit"}:
+                raise ValueError("invalid_entered_readings")
+            converted = entered_to_lmin(row["value"], row["unit"])
+            # The stored l/min must be exactly what the user read on the
+            # physical scale, converted; a mismatch means a broken client.
+            if flows.get(cid) is None or abs(flows[cid] - converted) > 1e-6:
+                raise ValueError("entered_reading_mismatch")
+            entered[cid] = {"value": float(row["value"]), "unit": row["unit"]}
     if not any(value is not None for value in flows.values()):
         raise ValueError("no_readings")
     adjusted = [] if adjusted_circuit_ids is None else adjusted_circuit_ids
@@ -66,7 +101,9 @@ def make_snapshot(topology, manifold_id, readings, *, phase="observation", previ
     return {"adjusted_circuit_ids": adjusted, "flow_changes": changes,
             "id": uuid4().hex, "timestamp": stamp.isoformat(), "manifold_id": manifold_id,
             "phase": phase, "previous_id": previous["id"] if previous else None,
-            "flows_lmin": flows, "manifold_total_lmin": total, "total_provenance": provenance,
+            "flows_lmin": flows, "entered_readings": entered,
+            "manifold_total_lmin": total, "manifold_total_gpm": lmin_to_gpm(total),
+            "total_provenance": provenance,
             "source_total_m3h": source, "note": note.strip()}
 
 

@@ -152,6 +152,11 @@ class IrpatEfficiencyPanel extends HTMLElement {
     return {m3h:total,cumulative:true,field:"states.cumulative_sources"};
   }
 
+  // Proportional live estimate for one loop: it keeps its manual share
+  // of the live total, whatever the loop count (10, 20, ...). Total
+  // 1.5 -> 1.0 m3/h scales every loop by the same 2/3 factor.
+  liveEstimate(share, liveM3h) { return share*liveM3h*1000/60; }
+
   updateLiveFlowmeters() {
     if(!this.shadowRoot||!this.entries?.length)return;
     for(const el of this.shadowRoot.querySelectorAll("[data-live-manifold]")){
@@ -162,15 +167,25 @@ class IrpatEfficiencyPanel extends HTMLElement {
       if(!live)continue;
       const liveLmin=live.m3h*1000/60;
       if(el.dataset.liveTotal!==undefined){
-        el.textContent=(live.cumulative?this.t("Debit total live folosit (cumulat pompă + centrală): ","Live total flow used (heat-pump pump + boiler combined): "):
-          this.t("Debit sursă live folosit pentru plutitoare: ","Live source flow used for the floats: "))+
-          live.m3h.toFixed(2)+" m³/h ("+liveLmin.toFixed(1)+" l/min)";
+        const m3hEl=el.querySelector("[data-live-m3h]");
+        if(m3hEl){
+          m3hEl.textContent=live.m3h.toFixed(2);
+          const lminEl=el.querySelector("[data-live-lmin]");
+          if(lminEl)lminEl.textContent=liveLmin.toFixed(1)+" l/min";
+          const caption=el.querySelector("[data-live-caption]");
+          if(caption)caption.textContent=live.cumulative?this.t("cumulat pompă + centrală","heat-pump pump + boiler combined"):
+            this.t("sursa de căldură","heat source");
+        }else{
+          el.textContent=(live.cumulative?this.t("Debit total live folosit (cumulat pompă + centrală): ","Live total flow used (heat-pump pump + boiler combined): "):
+            this.t("Debit sursă live folosit pentru plutitoare: ","Live source flow used for the floats: "))+
+            live.m3h.toFixed(2)+" m³/h ("+liveLmin.toFixed(1)+" l/min)";
+        }
       }
       const share=Number(el.dataset.liveShare);
       if(Number.isFinite(share)){
-        const estimated=share*liveLmin;
+        const estimated=this.liveEstimate(share,live.m3h);
         const float=el.querySelector(".meter-float");
-        if(float)float.style.bottom="calc("+Math.min(100,Math.max(0,estimated/6*100)).toFixed(1)+"% - 2px)";
+        if(float)float.style.top="calc("+this.floatTopPercent(estimated).toFixed(1)+"% - 2px)";
         const label=el.querySelector("[data-live-estimated]");
         if(label)label.textContent="≈ "+estimated.toFixed(2)+this.t(" l/min acum (estimat)"," l/min now (estimated)");
       }
@@ -328,9 +343,20 @@ class IrpatEfficiencyPanel extends HTMLElement {
     return e;
   }
 
-  flowSummary(circuits, flows) {
-    const values=circuits.map(c=>this.parseFlowValue(flows[c.id])).filter(v=>v!==null&&v>=0);
-    return {count:values.length,total:values.reduce((a,b)=>a+b,0),complete:circuits.length>0&&values.length===circuits.length};
+  // Physical meters: 1-6 l/min on one side, 0.25-1.5 US GPM on the
+  // other (1 GPM = 3.78541 l/min). Entry may use either scale per loop;
+  // storage and totals stay l/min, GPM shown alongside.
+  flowToLmin(value, unit) { return value===null?null:(unit==="gpm"?value*3.78541:value); }
+  lminToGpm(value) { return value===null?null:value/3.78541; }
+  // Real scale reads top to bottom: small flow at the top, large flow
+  // at the bottom. Opening the valve increases flow and the float
+  // SINKS. Position is % from the top of the 0-6 l/min tube.
+  floatTopPercent(flowLmin) { return Math.min(100,Math.max(0,flowLmin/6*100)); }
+
+  flowSummary(circuits, flows, units={}) {
+    const values=circuits.map(c=>this.flowToLmin(this.parseFlowValue(flows[c.id]),units[c.id])).filter(v=>v!==null&&v>=0);
+    const total=values.reduce((a,b)=>a+b,0);
+    return {count:values.length,total,totalGpm:this.lminToGpm(total),complete:circuits.length>0&&values.length===circuits.length};
   }
 
   journalFlowValue(state) {
@@ -429,6 +455,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     draft=draft||{flows:{},phase:ref?"observation":"before",previous_id:"",total:"",source:"",note:"",open:!ref,message:"",editing:!ref};
     if(active){draft.open=true;draft.editing=active.stage==="reading";}
     draft.fullyOpen=draft.fullyOpen||Object.fromEntries(savedOpen.map(id=>[id,true]));
+    draft.units=draft.units||{};
     if(!ref&&!active){draft.phase="before";draft.editing=true;}
     this.journalDrafts.set(key,draft);
     const box=this.node("details",undefined,"journal");
@@ -521,20 +548,20 @@ class IrpatEfficiencyPanel extends HTMLElement {
       input.addEventListener("input",()=>update(input.value));
       label.append(input);return label;
     };
-    const totalLabel=this.node("label",this.t("Debit total distribuitor (l/min)","Manifold total (l/min)"));
+    const totalLabel=this.node("label",this.t("Debit total distribuitor (l/min · GPM)","Manifold total (l/min · GPM)"));
     const total=this.node("input");total.type="text";total.readOnly=true;total.placeholder="—";
     const coverage=this.node("small",undefined,"muted");
     totalLabel.append(total,coverage);
     let updateReady=()=>{}, starting=false;
     const updateTotal=()=>{
-      const sum=this.flowSummary(circuits,draft.flows);
-      total.value=sum.count?sum.total.toFixed(2):"";
+      const sum=this.flowSummary(circuits,draft.flows,draft.units);
+      total.value=sum.count?sum.total.toFixed(2)+" l/min · "+sum.totalGpm.toFixed(2)+" GPM":"";
       coverage.textContent=sum.count+"/"+circuits.length+" · "+(sum.complete?this.t("Total calculat automat","Automatically calculated total"):this.t("Sumă parțială — nu este totalul distribuitorului","Partial sum — not manifold total"));
       updateReady();
     };
     for(const circuit of circuits){
       const room=entry.topology?.rooms?.find(r=>r.id===circuit.room_id);
-      const caption=circuit.position+". "+(room?.name||circuit.name)+" (l/min)";
+      const caption=circuit.position+". "+(room?.name||circuit.name);
       const item=this.node("div");
       const flag=this.node("label",this.t("Reglat fizic","Physically adjusted"));
       const check=this.node("input");check.type="checkbox";check.checked=!!draft.adjusted[circuit.id];flag.prepend(check);
@@ -543,7 +570,16 @@ class IrpatEfficiencyPanel extends HTMLElement {
       if(ref)item.append(this.node("small",this.t("Ultima citire: ","Last reading: ")+(ref.flows_lmin[circuit.id]?.toFixed(2)??"—")+" l/min"));
       const recommendation=this.recommendationLabel(this.circuitRecommendation(entry,manifold,circuit));
       if(recommendation&&(adjusting()||active))item.append(this.node("small",recommendation,"muted"));
-      item.append(numeric(caption,draft.flows[circuit.id],v=>{draft.flows[circuit.id]=v;updateTotal();}));if(adjusting())item.append(flag);
+      const unitSelect=this.node("select");unitSelect.setAttribute("aria-label",this.t("Unitatea citită pe debitmetru","Unit read on the meter"));
+      unitSelect.append(new Option("l/min","l/min"),new Option("GPM","gpm"));
+      unitSelect.value=draft.units[circuit.id]==="gpm"?"gpm":"l/min";
+      const converted=this.node("small",undefined,"muted");
+      const showConverted=()=>{const v=this.parseFlowValue(draft.flows[circuit.id]);
+        converted.textContent=v===null?"":(unitSelect.value==="gpm"?"= "+this.flowToLmin(v,"gpm").toFixed(2)+" l/min":"= "+this.lminToGpm(v).toFixed(3)+" GPM");};
+      unitSelect.addEventListener("change",()=>{draft.units[circuit.id]=unitSelect.value;showConverted();updateTotal();this.persistJournalDrafts();});
+      const field=numeric(caption,draft.flows[circuit.id],v=>{draft.flows[circuit.id]=v;showConverted();updateTotal();});
+      field.append(unitSelect,converted);showConverted();
+      item.append(field);if(adjusting())item.append(flag);
       if(adjusting()||draft.phase==="before"){
         const limit=this.node("label",this.t("Deschis complet","Fully open"));const checked=this.node("input");checked.type="checkbox";checked.checked=!!draft.fullyOpen[circuit.id];limit.prepend(checked);
         checked.addEventListener("change",()=>{draft.fullyOpen[circuit.id]=checked.checked;updateReady();});item.append(limit);
@@ -591,7 +627,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     };
     start.onclick=async()=>{
       if(starting||!select.value)return;
-      if(this.flowSummary(circuits,draft.flows).count&&!window.confirm(this.t("Repornești doar fereastra de măsurare a debitului sursă. Citirile introduse rămân; verifică să nu fi mai reglat între timp.","Only the source-flow measurement window restarts. Entered readings are kept; make sure no valve changed meanwhile.")))return;
+      if(this.flowSummary(circuits,draft.flows,draft.units).count&&!window.confirm(this.t("Repornești doar fereastra de măsurare a debitului sursă. Citirile introduse rămân; verifică să nu fi mai reglat între timp.","Only the source-flow measurement window restarts. Entered readings are kept; make sure no valve changed meanwhile.")))return;
       starting=true;draft.windowError="";method.disabled=select.disabled=true;showWindow();
       try{
         draft.measurement=await this._hass.callWS({type:"hyundai_controller_thermelyvo/measurement_start",entry_id:entry.entry_id,manifold_id:manifold.id,entity_id:select.value});
@@ -605,24 +641,26 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const noteLabel=this.node("label",this.t("Observații","Notes"));
     const note=this.node("textarea");note.maxLength=2000;note.value=draft.note;
     note.addEventListener("input",()=>{draft.note=note.value;});noteLabel.append(note);form.append(noteLabel);
-    form.append(this.node("p",this.t("Debitele acceptă zecimale estimate între gradații: 1,2 sau 1.2 l/min.","Flows accept decimals estimated between graduations: 1,2 or 1.2 l/min."),"muted"));
+    form.append(this.node("p",this.t("Citește scala pe care o vezi: 1–6 l/min sau 0,25–1,5 GPM, alege unitatea la fiecare circuit și introdu valoarea cu zecimale estimate între gradații (1,2 sau 1.2). Conversia se face automat; totalul jos e în l/min și GPM.","Read whichever scale you see: 1–6 l/min or 0.25–1.5 GPM, pick the unit per loop and enter decimals estimated between graduations (1,2 or 1.2). Conversion is automatic; the total below is in l/min and GPM."),"muted"));
     form.append(this.node("p",this.t("Completează toate citirile fizice. După reglaj, recitește și circuitele neatinse. Integrarea nu comandă debitmetrele.","Complete all physical readings. After adjustment, reread untouched loops too. The integration does not control flow meters."),"muted"));
     const unchanged=this.node("input");unchanged.type="checkbox";
     if(ref&&draft.phase==="observation"){unchanged.required=true;unchanged.checked=!!draft.unchanged;unchanged.addEventListener("change",()=>{draft.unchanged=unchanged.checked;updateReady();});const label=this.node("label",this.t("Confirm că nu am modificat fizic niciun debitmetru și regimul hidraulic este comparabil.","I confirm no physical valve adjustment and comparable hydraulic conditions."));label.prepend(unchanged);form.append(label);}
     const save=this.node("button",active?this.t("Finalizează reglajele","Finish adjustments"):ref?this.t("Salvează noile citiri","Save new readings"):this.t("Salvează referința inițială","Save initial reference"));save.type="submit";save.disabled=this.journalSaving||!circuits.length;
     const message=this.node("p",draft.message,"muted");message.setAttribute("role","status");
     form.append(save,message);
-    updateReady=()=>{const complete=this.flowSummary(circuits,draft.flows).complete;const sensor=method.value==="sensor";const sourceValue=this.parseFlowValue(draft.source);const manualOK=active?(sourceValue!==null&&sourceValue>0):draft.source===""||(sourceValue!==null&&sourceValue>=0);const adjustedOK=!adjusting()||(!!draft.previous_id&&circuits.some(c=>draft.adjusted[c.id]));save.disabled=this.journalSaving||starting||!complete||!adjustedOK||(unchanged.required&&!unchanged.checked)||(sensor?(!windowOpen()||elapsed()<20):!manualOK);};
+    updateReady=()=>{const complete=this.flowSummary(circuits,draft.flows,draft.units).complete;const sensor=method.value==="sensor";const sourceValue=this.parseFlowValue(draft.source);const manualOK=active?(sourceValue!==null&&sourceValue>0):draft.source===""||(sourceValue!==null&&sourceValue>=0);const adjustedOK=!adjusting()||(!!draft.previous_id&&circuits.some(c=>draft.adjusted[c.id]));save.disabled=this.journalSaving||starting||!complete||!adjustedOK||(unchanged.required&&!unchanged.checked)||(sensor?(!windowOpen()||elapsed()<20):!manualOK);};
     updateReady();
     if(draft.editing){const tick=()=>{if(!form.isConnected)return;updateSource();showWindow();setTimeout(tick,1000);};setTimeout(tick,1000);}
     form.addEventListener("submit",async event=>{
       event.preventDefault();
       if(this.journalSaving||!this._hass||save.disabled) return;
-      const readings=Object.fromEntries(circuits.filter(c=>this.parseFlowValue(draft.flows[c.id])!==null).map(c=>[c.id,this.parseFlowValue(draft.flows[c.id])]));
+      const entered=circuits.filter(c=>this.parseFlowValue(draft.flows[c.id])!==null);
+      const readings=Object.fromEntries(entered.map(c=>[c.id,this.flowToLmin(this.parseFlowValue(draft.flows[c.id]),draft.units[c.id])]));
+      const enteredReadings=Object.fromEntries(entered.map(c=>[c.id,{value:this.parseFlowValue(draft.flows[c.id]),unit:draft.units[c.id]==="gpm"?"gpm":"l/min"}]));
       if(Object.keys(readings).length!==circuits.length|| (adjusting()&&!draft.previous_id)){
         message.textContent=this.t("Introdu toate debitele circuitelor.","Enter every circuit flow reading.");return;
       }
-      const request={type:"hyundai_controller_thermelyvo/journal_append",entry_id:entry.entry_id,manifold_id:manifold.id,readings,phase:draft.phase,note:draft.note,hub_workflow:true,unchanged_valves:unchanged.checked};
+      const request={type:"hyundai_controller_thermelyvo/journal_append",entry_id:entry.entry_id,manifold_id:manifold.id,readings,entered_readings:enteredReadings,phase:draft.phase,note:draft.note,hub_workflow:true,unchanged_valves:unchanged.checked};
       if(active)request.session_token=active.token;
       if(adjusting()||draft.phase==="before")request.fully_open_ids=circuits.filter(c=>draft.fullyOpen[c.id]).map(c=>c.id);
       if(adjusting()){
@@ -672,7 +710,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
       const phaseLabel={before:this.t("Înainte","Before"),after:this.t("După","After"),observation:this.t("Observație","Observation"),adjustment:this.t("Reglaj efectuat","Adjustment made")};
       row.append(this.node("strong",new Date(record.timestamp).toLocaleString()+" · "+(phaseLabel[record.phase]||record.phase)));
       const labels=new Map(circuits.map(c=>[c.id,c.name]));
-      for(const [id,value] of Object.entries(record.flows_lmin||{}))row.append(this.node("small",(labels.get(id)||this.t("Circuit arhivat","Archived circuit"))+": "+(value==null?"—":value.toFixed(2)+" l/min")));
+      for(const [id,value] of Object.entries(record.flows_lmin||{})){const enteredRow=record.entered_readings?.[id];
+        row.append(this.node("small",(labels.get(id)||this.t("Circuit arhivat","Archived circuit"))+": "+(value==null?"—":enteredRow&&enteredRow.unit==="gpm"?enteredRow.value.toFixed(2)+" GPM ("+value.toFixed(2)+" l/min)":value.toFixed(2)+" l/min")));}
       for(const [id,c] of Object.entries(record.flow_changes||{})){
         const diff=c.difference_lmin;
         const kind=c.direct_adjustment===true?this.t("Reglat fizic","Physically adjusted"):c.direct_adjustment===false?this.t("Nereglat direct","Not directly adjusted"):this.t("Reglaj necunoscut","Adjustment unknown");
@@ -680,7 +719,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         const recText=rec?this.recommendationLabel({direction:rec.direction,candidate:rec.candidate_direction,confidence:rec.confidence,directionLimit:rec.direction_limit,frozen:true}):null;
         row.append(this.node("small",(labels.get(id)||id)+" · "+kind+" · "+c.before_lmin.toFixed(2)+" → "+c.after_lmin.toFixed(2)+" l/min ("+(diff>=0?"+":"")+diff.toFixed(2)+")"+(recText?" · "+recText:"")));
       }
-      row.append(this.node("small",this.t("Total distribuitor: ","Manifold total: ")+(record.manifold_total_lmin==null?"—":record.manifold_total_lmin.toFixed(2)+" l/min")));
+      row.append(this.node("small",this.t("Total distribuitor: ","Manifold total: ")+(record.manifold_total_lmin==null?"—":record.manifold_total_lmin.toFixed(2)+" l/min · "+(record.manifold_total_gpm??this.lminToGpm(record.manifold_total_lmin)).toFixed(2)+" GPM")));
       row.append(this.node("small",this.t("Debit sursă: ","Source flow: ")+(record.source_total_m3h==null?"—":record.source_total_m3h.toFixed(2)+" m³/h")));
       const sourceInfo=record.context?.source_flow;
       if(sourceInfo?.method==="sensor")row.append(this.node("small",this.t("Senzor: ","Sensor: ")+sourceInfo.entity_id,"muted"));
@@ -3758,7 +3797,28 @@ class IrpatEfficiencyPanel extends HTMLElement {
       .loop-advice{border-top:1px solid var(--ir-edge);margin-top:5px;padding:4px 2px;line-height:1.25;overflow-wrap:anywhere;color:var(--secondary-text-color)}
       .loop-advice strong{display:block;font-size:.76rem}.loop-advice small{display:block}
       .loop-advice[data-advice-status=increase]{color:var(--ir-cold)}.loop-advice[data-advice-status=decrease]{color:var(--ir-warm)}.loop-advice[data-advice-status=hold]{color:var(--ir-good)}
-      .meter{position:relative;overflow:hidden}.meter-float{position:absolute;left:1px;right:1px;height:5px;border-radius:2px;background:var(--ir-cold);box-shadow:0 0 4px color-mix(in srgb,var(--ir-cold) 65%,transparent);transition:bottom .8s ease}
+      .meter{position:relative;overflow:hidden}.meter-float{position:absolute;left:1px;right:1px;height:5px;border-radius:2px;background:var(--ir-cold);box-shadow:0 0 4px color-mix(in srgb,var(--ir-cold) 65%,transparent);transition:top .8s ease}.meter-tick{position:absolute;right:1px;font-size:7px;line-height:1;color:var(--secondary-text-color);opacity:.75}
+      /* Physical flow meters: pink/violet transparent tube, red float,
+         red cap below; l/min scale left, GPM scale right, units above
+         each scale, both read top to bottom. */
+      .manifold-board{display:flex;gap:10px;align-items:flex-start}
+      .manifold-board .loops{flex:1;min-width:0}
+      .live-total-card{flex:0 0 118px;box-sizing:border-box;text-align:center;padding:10px 6px;border:1px solid var(--ir-edge);border-radius:12px;background:color-mix(in srgb,var(--ir-cold) 8%,var(--card-background-color))}
+      .live-total-card small{display:block;color:var(--secondary-text-color)}
+      .live-total-card .live-total-title{font-size:.66rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--ir-warm)}
+      .live-total-card strong{display:block;font-size:1.55rem;line-height:1.15;font-variant-numeric:tabular-nums}
+      .live-total-card .live-dot{color:var(--ir-good);font-size:.7rem}
+      .loop{flex-basis:98px}
+      .meter-wrap{display:flex;justify-content:center;align-items:flex-start;gap:2px;margin:3px auto 0}
+      .meter-scale{display:flex;flex-direction:column;height:118px;font-size:8px;line-height:1;color:var(--secondary-text-color)}
+      .meter-scale-unit{height:12px;font-size:8.5px;font-weight:700;white-space:nowrap}
+      .meter-scale-marks{flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:2px 0}
+      .meter-scale-lmin{text-align:right}.meter-scale-lmin .meter-scale-unit{color:var(--ir-cold)}
+      .meter-scale-gpm{text-align:left;color:var(--ir-warm)}.meter-scale-gpm .meter-scale-unit{color:var(--ir-warm)}
+      .meter-wrap .meter{width:34px;height:104px;margin:14px 0 0;border:2px solid color-mix(in srgb,var(--primary-text-color) 35%,transparent);border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,rgba(210,80,180,.14),rgba(190,60,160,.42));box-shadow:inset 3px 0 5px rgba(255,255,255,.25),inset -3px 0 5px rgba(0,0,0,.18)}
+      .meter-wrap .meter-float{left:2px;right:2px;height:7px;border-radius:3px;background:#e23b2e;box-shadow:0 0 5px rgba(226,59,46,.65)}
+      .meter-cap{width:48px;height:22px;margin:2px auto 0;background:linear-gradient(180deg,#d64533,#b52f21);border-radius:5px 5px 10px 10px;box-shadow:inset 0 2px 3px rgba(255,255,255,.3)}
+      @media(max-width:600px){.live-total-card{flex-basis:96px}.live-total-card strong{font-size:1.3rem}}
       .analysis-details{margin:6px 0}.analysis-details>summary{cursor:pointer;color:var(--ir-accent);font-weight:600;padding:6px 0;min-height:28px}.live-total{font-weight:600}
       .setup{max-width:900px;margin:4px auto}.setup-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:5px 0}.setup-nav button{display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;padding:5px 3px;position:relative}.setup-nav .line-icon{width:16px;height:16px}.setup-nav button small{display:none}.setup-nav button[data-complete=true]::after{content:"✓";color:var(--ir-good);font-size:.8rem}.setup-nav button[aria-current=step]{border:1px solid var(--ir-violet);background:color-mix(in srgb,var(--ir-violet) 17%,var(--card-background-color))}.setup-item{padding:6px 8px;margin:4px 0;border-radius:9px;background:color-mix(in srgb,var(--ir-violet) 4%,transparent)}.setup-item>summary{min-height:32px;box-sizing:border-box;font-weight:600;cursor:pointer}.sensor-item[data-linked=true]{border-inline-start:3px solid var(--ir-good)}.sensor-item[data-linked=false]{border-inline-start:3px solid var(--ir-warm)}
       .setup .setup-form{gap:5px;margin:5px 0}.setup .inline-form{grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:5px}.setup .inline-form button{max-width:124px}.setup .remove-confirm{margin:3px 0}.setup .remove-confirm summary{font-size:.78rem}.setup [role=status]:empty{display:none}
@@ -3924,37 +3984,48 @@ class IrpatEfficiencyPanel extends HTMLElement {
           const manualComplete=circuits.length>0&&manualValues.length===circuits.length;
           const live=this.liveManifoldTotal(entry,manifold);
           const liveLmin=live?live.m3h*1000/60:null;
-          if(live){const liveTotal=this.node("p",
-            (live.cumulative?this.t("Debit total live folosit (cumulat pompă + centrală): ","Live total flow used (heat-pump pump + boiler combined): "):
-              this.t("Debit sursă live folosit pentru plutitoare: ","Live source flow used for the floats: "))+
-            live.m3h.toFixed(2)+" m³/h ("+liveLmin.toFixed(1)+" l/min)"+
-            (live.cumulative?"":this.t(" · totalul cumulat AHS nu e confirmat separat de backend"," · the combined AHS total is not confirmed separately by the backend"))+
-            (manualComplete?"":this.t(" · citiri manuale incomplete, ponderi parțiale"," · manual readings incomplete, partial shares")),"live-total");
-            liveTotal.dataset.liveEntry=entry.entry_id;liveTotal.dataset.liveManifold=manifold.id;liveTotal.dataset.liveTotal="";
-            section.append(liveTotal);}
-          else section.append(this.node("p",this.t("Debit total live indisponibil · plutitoarele arată ultima citire manuală.","Live total flow unavailable · floats show the latest manual reading."),"muted"));
+          const board=this.node("div",undefined,"manifold-board");
+          const liveCard=this.node("div",undefined,"live-total-card");
+          liveCard.dataset.liveEntry=entry.entry_id;liveCard.dataset.liveManifold=manifold.id;liveCard.dataset.liveTotal="";
+          const liveM3h=this.node("strong",live?live.m3h.toFixed(2):"—");liveM3h.dataset.liveM3h="";
+          const liveLminEl=this.node("small",live?liveLmin.toFixed(1)+" l/min":"— l/min");liveLminEl.dataset.liveLmin="";
+          const liveCaption=this.node("small",live?(live.cumulative?this.t("cumulat pompă + centrală","heat-pump pump + boiler combined"):this.t("sursa de căldură","heat source")):this.t("indisponibil · plutitoarele arată ultima citire manuală","unavailable · floats show the latest manual reading"));liveCaption.dataset.liveCaption="";
+          liveCard.append(this.node("small",this.t("Debit total live","Live total flow"),"live-total-title"),liveM3h,this.node("small","m³/h"),liveLminEl,liveCaption,this.node("small","● live Modbus","live-dot"));
+          if(live&&!manualComplete)liveCard.append(this.node("small",this.t("citiri manuale incomplete, ponderi parțiale","manual readings incomplete, partial shares")));
+          board.append(liveCard);
           const trialForms=[];
           for (const circuit of circuits) {
             const loop = this.node("div",undefined,"loop");
             const label = this.node("strong",String(circuit.position));
             const meter = this.node("div",undefined,"meter");
             const reading=readings.get(circuit.id);
-            // Live float: each loop keeps its manual share of the live total,
-            // so floats rise and fall with the modulating pump. Without a
-            // live total the float stays at the manual reading. Scale 0–6.
-            const estimated=reading.value!==null&&live&&manualSum>0?reading.value/manualSum*liveLmin:null;
+            // Live float: each loop keeps its manual share of the live total.
+            // The physical scale reads top to bottom (1 at the top, 6 at
+            // the bottom): more flow makes the float SINK, like the real
+            // meter. Without a live total it stays at the manual reading.
+            const estimated=reading.value!==null&&live&&manualSum>0?this.liveEstimate(reading.value/manualSum,live.m3h):null;
             if(reading.value!==null&&manualSum>0){loop.dataset.liveEntry=entry.entry_id;loop.dataset.liveManifold=manifold.id;loop.dataset.liveShare=String(reading.value/manualSum);}
             const shown=estimated??reading.value;
+            const meterWrap=this.node("div",undefined,"meter-wrap");
+            const scaleLmin=this.node("div",undefined,"meter-scale meter-scale-lmin");
+            const marksLmin=this.node("div",undefined,"meter-scale-marks");
+            for(const mark of [1,2,3,4,5,6])marksLmin.append(this.node("span",String(mark)));
+            scaleLmin.append(this.node("span","l/min","meter-scale-unit"),marksLmin);
+            const scaleGpm=this.node("div",undefined,"meter-scale meter-scale-gpm");
+            const marksGpm=this.node("div",undefined,"meter-scale-marks");
+            for(const mark of ["0,25","0,5","0,75","1","1,25","1,5"])marksGpm.append(this.node("span",mark));
+            scaleGpm.append(this.node("span","GPM","meter-scale-unit"),marksGpm);
+            meterWrap.append(scaleLmin,meter,scaleGpm);
             if(shown!==null){
               const float=this.node("div",undefined,"meter-float");
-              float.style.bottom="calc("+Math.min(100,Math.max(0,shown/6*100)).toFixed(1)+"% - 2px)";
+              float.style.top="calc("+this.floatTopPercent(shown).toFixed(1)+"% - 2px)";
               meter.append(float);
             }
             const recorded=reading.value===null?this.t("Debit neînregistrat","Flow not recorded"):
               estimated!==null?this.t("Debit manual înregistrat; plutitor estimat din debitul total live","Recorded manual flow; float estimated from the live total flow"):
               this.t("Debit manual înregistrat","Recorded manual flow");
             meter.setAttribute("aria-label",recorded);
-            loop.append(label,meter,this.node("div",undefined,"supply"),this.node("div",undefined,"pipe"),this.node("div",undefined,"return"),this.node("div",circuit.name,"label"),this.node("small",rooms.get(circuit.room_id)?.name||this.t("Neasociat","Unassigned"),"muted"),this.node("div",reading.value===null?"— l/min":reading.value.toFixed(2)+" l/min","muted"));
+            loop.append(label,meterWrap,this.node("div",undefined,"meter-cap"),this.node("div",undefined,"supply"),this.node("div",undefined,"pipe"),this.node("div",undefined,"return"),this.node("div",circuit.name,"label"),this.node("small",rooms.get(circuit.room_id)?.name||this.t("Neasociat","Unassigned"),"muted"),this.node("div",reading.value===null?"— l/min":reading.value.toFixed(2)+" l/min","muted"));
             if(estimated!==null){const estimatedLabel=this.node("small","≈ "+estimated.toFixed(2)+this.t(" l/min acum (estimat)"," l/min now (estimated)"),"muted");estimatedLabel.dataset.liveEstimated="";loop.append(estimatedLabel);}
             loop.append(this.node("small",reading.timestamp?new Date(reading.timestamp).toLocaleString():"","muted"));
             if(entry.valve_positions?.[circuit.id]?.fully_open===true)loop.append(this.node("small",this.t("Poziție: deschis complet","Position: fully open"),"muted"));
@@ -3971,7 +4042,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
             loops.append(loop);
           }
           if (!circuits.length) section.append(this.node("p",this.t("Nu există circuite adăugate.","No circuits added."),"muted"));
-          section.append(this.node("small",live?this.t("Valorile l/min sunt ultima observație manuală; plutitorul și valoarea ≈ sunt estimate proporțional din debitul total live și ponderile manuale. Lipsa unei citiri este afișată cu —.","The l/min values are the latest manual observation; the float and ≈ value are estimated proportionally from the live total flow and manual shares. Missing readings are shown as —."):this.t("Ultima observație manuală din jurnal, nu debit live. Lipsa unei citiri este afișată cu —.","Latest manual journal observation, not live flow. Missing readings are shown as —."),"muted"),loops,...trialForms,this.journalForm(entry,manifold,circuits));
+          board.append(loops);
+          section.append(this.node("small",live?this.t("Valorile l/min sunt ultima observație manuală; plutitorul și valoarea ≈ sunt estimate proporțional din debitul total live și ponderile manuale. Lipsa unei citiri este afișată cu —.","The l/min values are the latest manual observation; the float and ≈ value are estimated proportionally from the live total flow and manual shares. Missing readings are shown as —."):this.t("Ultima observație manuală din jurnal, nu debit live. Lipsa unei citiri este afișată cu —.","Latest manual journal observation, not live flow. Missing readings are shown as —."),"muted"),board,...trialForms,this.journalForm(entry,manifold,circuits));
         }
         main.append(section);
       }

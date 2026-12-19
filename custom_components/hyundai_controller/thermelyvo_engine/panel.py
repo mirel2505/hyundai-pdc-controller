@@ -344,6 +344,8 @@ async def ws_room_quality_override(hass,connection,msg):
     vol.Optional("session_token"): str,
     vol.Optional("unchanged_valves",default=False): bool,
     vol.Optional("note", default=""): vol.All(str, vol.Length(max=2000)),
+    vol.Optional("entered_readings"): {str: {vol.Required("value"): vol.Any(int, float),
+                                              vol.Required("unit"): vol.In(("l/min", "gpm"))}},
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -396,6 +398,7 @@ async def ws_journal_append(hass, connection, msg):
             manifold_total_lmin=msg.get("manifold_total_lmin"),
             source_total_m3h=source_total,
             note=msg["note"], context=context, hub_workflow=msg["hub_workflow"], session_token=msg.get("session_token"),
+            entered_readings=msg.get("entered_readings"),
         )
     except ValueError as exc:
         connection.send_error(msg["id"], "invalid_observation", str(exc))
