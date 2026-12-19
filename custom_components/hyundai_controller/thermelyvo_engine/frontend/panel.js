@@ -31,18 +31,25 @@ class IrpatEfficiencyPanel extends HTMLElement {
   set hass(value) {
     this._hass = value;
     if (!this.loaded && !this.busy && this.isConnected && value) this.refresh();
+    else if (value && this.isConnected) this.updateLiveFlowmeters();
   }
 
   connectedCallback() {
     this.render();
     if (this._hass && !this.busy) this.refresh();
     if (this.timer === null) this.timer = setInterval(() => { if (!document.hidden) this.refresh(true); }, 30000);
+    // Live flow: floats follow the real Modbus total every second,
+    // in normal operation and during adjustments alike. Only the
+    // tagged live elements are touched, never the whole page/form.
+    if (!this.liveTimer) this.liveTimer = setInterval(() => { if (!document.hidden) this.updateLiveFlowmeters(); }, 1000);
   }
 
   disconnectedCallback() {
     this.clearExportUrls();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    if (this.liveTimer) clearInterval(this.liveTimer);
+    this.liveTimer = null;
   }
 
   hasUnsavedForm() {
@@ -99,10 +106,84 @@ class IrpatEfficiencyPanel extends HTMLElement {
     return Number.isFinite(parsed)?parsed:null;
   }
 
+  stateAgeSeconds(state) {
+    const stamp=Date.parse(state?.last_reported||state?.last_updated||"");
+    return Number.isFinite(stamp)?(Date.now()-stamp)/1000:null;
+  }
+
+  liveTotalFromStates(entry, manifold) {
+    // The overview response is refreshed every 30 s and cached 15 s;
+    // the live total must not wait for it. HA pushes state changes to
+    // the panel, so compute the same cumulative total the backend
+    // computes (direct manifold meter, else every source serving the
+    // zone: heat-pump pump + boiler in AHS) from the current states.
+    // An unchanged Modbus value is still current while the entity is
+    // available and a moving sensor on the same source reported
+    // within 15 minutes; a dead link yields no live total.
+    const topology=entry.topology||{}, telemetry=topology.telemetry||[];
+    const flowValue=(entityId)=>{
+      const state=this._hass?.states?.[entityId];
+      const value=this.journalFlowValue(state);
+      if(value===null)return null;
+      const age=this.stateAgeSeconds(state);
+      if(age===null||age<0)return null;
+      if(age<=90)return value;
+      const owners=new Set(telemetry.filter(b=>b.entity_id===entityId&&b.role==="flow").map(b=>b.owner_id));
+      const alive=telemetry.some(b=>owners.has(b.owner_id)&&b.entity_id!==entityId&&
+        ["supply_temperature","return_temperature","compressor_frequency"].includes(b.role)&&
+        this._hass?.states?.[b.entity_id]&&!["unknown","unavailable"].includes(this._hass.states[b.entity_id].state)&&
+        (this.stateAgeSeconds(this._hass.states[b.entity_id])??Infinity)<=900);
+      return alive?value:null;
+    };
+    const direct=telemetry.filter(b=>b.group==="manifolds"&&b.owner_id===manifold.id&&b.role==="flow"&&b.entity_id);
+    if(direct.length){
+      const value=flowValue(direct[0].entity_id);
+      return value===null?null:{m3h:value,cumulative:true,field:"states.manifold_meter"};
+    }
+    const sourceIds=new Set((topology.sources||[]).filter(src=>(src.zone_ids||[]).includes(manifold.zone_id)).map(src=>src.id));
+    const entities=[...new Set(telemetry.filter(b=>b.group==="sources"&&sourceIds.has(b.owner_id)&&b.role==="flow"&&b.entity_id).map(b=>b.entity_id))];
+    if(!entities.length)return null;
+    let total=0;
+    for(const entityId of entities){
+      const value=flowValue(entityId);
+      if(value===null)return null;
+      total+=value;
+    }
+    return {m3h:total,cumulative:true,field:"states.cumulative_sources"};
+  }
+
+  updateLiveFlowmeters() {
+    if(!this.shadowRoot||!this.entries?.length)return;
+    for(const el of this.shadowRoot.querySelectorAll("[data-live-manifold]")){
+      const entry=this.entries.find(e=>e.entry_id===el.dataset.liveEntry);
+      const manifold=entry?.topology?.manifolds?.find(m=>m.id===el.dataset.liveManifold);
+      if(!entry||!manifold)continue;
+      const live=this.liveTotalFromStates(entry,manifold)||this.liveManifoldTotal(entry,manifold);
+      if(!live)continue;
+      const liveLmin=live.m3h*1000/60;
+      if(el.dataset.liveTotal!==undefined){
+        el.textContent=(live.cumulative?this.t("Debit total live folosit (cumulat pompă + centrală): ","Live total flow used (heat-pump pump + boiler combined): "):
+          this.t("Debit sursă live folosit pentru plutitoare: ","Live source flow used for the floats: "))+
+          live.m3h.toFixed(2)+" m³/h ("+liveLmin.toFixed(1)+" l/min)";
+      }
+      const share=Number(el.dataset.liveShare);
+      if(Number.isFinite(share)){
+        const estimated=share*liveLmin;
+        const float=el.querySelector(".meter-float");
+        if(float)float.style.bottom="calc("+Math.min(100,Math.max(0,estimated/6*100)).toFixed(1)+"% - 2px)";
+        const label=el.querySelector("[data-live-estimated]");
+        if(label)label.textContent="≈ "+estimated.toFixed(2)+this.t(" l/min acum (estimat)"," l/min now (estimated)");
+      }
+    }
+    this.persistJournalDrafts();
+  }
+
   liveManifoldTotal(entry, manifold) {
     // Prefer an explicitly cumulative live total (heat-pump pump + boiler in
     // AHS). source_live_m3h is the single recorded source sensor, so it is
     // used for the floats but never presented as a confirmed AHS total.
+    const fromStates=this.liveTotalFromStates(entry,manifold);
+    if(fromStates)return fromStates;
     const hydraulic=entry.hub_hydraulic?.[manifold.id]||{};
     const cumulative=[["hub_hydraulic.total_live_m3h",hydraulic.total_live_m3h],
       ["hub_hydraulic.manifold_total_live_m3h",hydraulic.manifold_total_live_m3h],
@@ -278,6 +359,63 @@ class IrpatEfficiencyPanel extends HTMLElement {
     if(action==="start"||action==="ready")this.shadowRoot.querySelector('[data-hub-manifold="'+manifold.id+'"]')?.scrollIntoView({block:"start"});
   }
 
+  persistJournalDrafts() {
+    try {
+      for(const [key,draft] of this.journalDrafts){
+        if(draft&&Object.keys(draft.flows||{}).length)
+          sessionStorage.setItem("termic-hub.journal-draft:"+key,JSON.stringify(draft));
+      }
+    } catch(e) {}
+  }
+
+  restoreJournalDraft(key, active) {
+    try {
+      const raw=sessionStorage.getItem("termic-hub.journal-draft:"+key);
+      if(!raw)return null;
+      const draft=JSON.parse(raw);
+      if(!draft||typeof draft!=="object")return null;
+      if(active&&draft.sessionToken!==active.token)return null;
+      if(!active&&draft.sessionToken)return null;
+      return draft;
+    } catch(e) { return null; }
+  }
+
+  forgetJournalDraft(key) {
+    this.journalDrafts.delete(key);
+    try { sessionStorage.removeItem("termic-hub.journal-draft:"+key); } catch(e) {}
+  }
+
+  circuitRecommendation(entry, manifold, circuit) {
+    const session=entry.adjustment_session;
+    const frozen=session?.manifold_id===manifold.id?session.advice?.rooms:null;
+    const rooms=frozen||entry.balance_advice?.[manifold.zone_id]?.rooms||{};
+    for(const row of Object.values(rooms)){
+      const found=(row.circuits||[]).find(c=>c.id===circuit.id);
+      if(found)return {direction:row.direction,
+        candidate:row.review_candidate?.direction||null,
+        confidence:row.confidence,directionLimit:found.direction_limit||null,
+        frozen:!!frozen};
+    }
+    return null;
+  }
+
+  recommendationLabel(rec) {
+    if(!rec)return null;
+    const direction=["increase","decrease"].includes(rec.direction)?rec.direction:
+      ["increase","decrease"].includes(rec.candidate)?rec.candidate:rec.direction;
+    const labels={increase:this.t("Crește debitul","Increase flow"),
+      decrease:this.t("Scade debitul","Decrease flow"),
+      hold:this.t("Lasă așa","Leave as is"),
+      observe:this.t("Neclar încă","Not clear yet")};
+    let text=(rec.frozen?this.t("Recomandare la începerea reglajului: ","Recommendation when adjustment started: "):
+      this.t("Recomandare: ","Recommendation: "))+(labels[direction]||direction||"—");
+    if(rec.directionLimit==="fully_open")
+      text+=this.t(" · deschis complet, nu mai poate crește"," · fully open, cannot increase further");
+    const confidence=this.confidenceLabel(rec.confidence);
+    if(confidence)text+=this.t(" · încredere "," · confidence ")+confidence;
+    return text;
+  }
+
   journalForm(entry, manifold, circuits) {
     const key = entry.entry_id+":"+manifold.id;
     const ids=new Set(circuits.map(c=>c.id)),validRef=r=>r&&ids.size&&Object.keys(r.flows_lmin||{}).length===ids.size&&[...ids].every(id=>Number.isFinite(r.flows_lmin[id]));
@@ -285,7 +423,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const session=entry.adjustment_session;
     const active=session?.manifold_id===manifold.id?session:null;
     const savedOpen=circuits.filter(c=>entry.valve_positions?.[c.id]?.fully_open===true).map(c=>c.id);
-    let draft=this.journalDrafts.get(key);
+    let draft=this.journalDrafts.get(key)||this.restoreJournalDraft(key,active);
     if(active&&draft?.sessionToken!==active.token)draft={sessionToken:active.token,flows:{},adjusted:{},phase:"adjustment",previous_id:active.reference_id,total:"",source:"",note:"",open:true,message:"",editing:active.stage==="reading"};
     if(!active&&draft?.sessionToken)draft=null;
     draft=draft||{flows:{},phase:ref?"observation":"before",previous_id:"",total:"",source:"",note:"",open:!ref,message:"",editing:!ref};
@@ -329,7 +467,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
         const checks=circuits.map(c=>{const label=this.node("label","#"+c.position+" · "+c.name+" · "+this.t("Deschis complet","Fully open"));const check=this.node("input");check.type="checkbox";check.checked=savedOpen.includes(c.id);label.prepend(check);positions.append(label);return [c.id,check];});
         const savePositions=this.node("button",this.t("Salvează pozițiile","Save positions"));savePositions.type="button";
         savePositions.onclick=async()=>{if(this.journalSaving)return;this.journalSaving=true;savePositions.disabled=true;
-          try{entry.valve_positions=await this._hass.callWS({type:"hyundai_controller_thermelyvo/valve_positions",entry_id:entry.entry_id,manifold_id:manifold.id,fully_open_ids:checks.filter(([,b])=>b.checked).map(([id])=>id),expected_ids:savedOpen,confirmed:true});this.journalDrafts.delete(key);}
+          try{entry.valve_positions=await this._hass.callWS({type:"hyundai_controller_thermelyvo/valve_positions",entry_id:entry.entry_id,manifold_id:manifold.id,fully_open_ids:checks.filter(([,b])=>b.checked).map(([id])=>id),expected_ids:savedOpen,confirmed:true});this.forgetJournalDraft(key);}
           catch(e){this.reportActionError(e?.message||this.t("Poziții nesalvate","Positions not saved"),"valve_positions");return;}
           finally{this.journalSaving=false;savePositions.disabled=false;}
           await this.refresh();this.render();
@@ -374,7 +512,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     phaseLabel.append(phase);
     const form=this.node("form");
     form.append(adjustmentHint);
-    if(ref&&draft.editing&&!active){const cancel=this.node("button",this.t("Anulează","Cancel"));cancel.type="button";cancel.onclick=()=>{this.journalDrafts.delete(key);this.render();};form.append(cancel);}
+    if(ref&&draft.editing&&!active){const cancel=this.node("button",this.t("Anulează","Cancel"));cancel.type="button";cancel.onclick=()=>{this.forgetJournalDraft(key);this.render();};form.append(cancel);}
     const fields=this.node("div",undefined,"flow-fields");
     const numeric=(caption,value,update)=>{
       const label=this.node("label",caption);
@@ -403,6 +541,8 @@ class IrpatEfficiencyPanel extends HTMLElement {
       check.addEventListener("change",()=>{draft.adjusted[circuit.id]=check.checked;updateReady();});
       flag.hidden=!adjusting();adjustmentChecks.push(flag);
       if(ref)item.append(this.node("small",this.t("Ultima citire: ","Last reading: ")+(ref.flows_lmin[circuit.id]?.toFixed(2)??"—")+" l/min"));
+      const recommendation=this.recommendationLabel(this.circuitRecommendation(entry,manifold,circuit));
+      if(recommendation&&(adjusting()||active))item.append(this.node("small",recommendation,"muted"));
       item.append(numeric(caption,draft.flows[circuit.id],v=>{draft.flows[circuit.id]=v;updateTotal();}));if(adjusting())item.append(flag);
       if(adjusting()||draft.phase==="before"){
         const limit=this.node("label",this.t("Deschis complet","Fully open"));const checked=this.node("input");checked.type="checkbox";checked.checked=!!draft.fullyOpen[circuit.id];limit.prepend(checked);
@@ -439,7 +579,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     const measurementStatus=this.node("p","","muted");measurementStatus.setAttribute("role","status");
     const elapsed=()=>draft.measurement&&Number.isFinite(draft.measurementReceivedAt)?Math.max(0,Math.floor((Date.now()-draft.measurementReceivedAt)/1000)):null;
     const windowOpen=()=>elapsed()!==null&&elapsed()<1200;
-    const clearReadings=()=>{draft.flows={};for(const input of fields.querySelectorAll("input[inputmode=decimal]"))input.value="";updateTotal();};
+    const keepReadings=()=>{updateTotal();};
     const showWindow=()=>{
       const sensor=method.value==="sensor",age=elapsed(),open=windowOpen();
       start.hidden=measurementStatus.hidden=!sensor;
@@ -451,11 +591,11 @@ class IrpatEfficiencyPanel extends HTMLElement {
     };
     start.onclick=async()=>{
       if(starting||!select.value)return;
-      if(this.flowSummary(circuits,draft.flows).count&&!window.confirm(this.t("O nouă fereastră necesită recitirea debitmetrelor. Înlocuiești citirile introduse?","A new window requires fresh readings. Replace entered readings?")))return;
+      if(this.flowSummary(circuits,draft.flows).count&&!window.confirm(this.t("Repornești doar fereastra de măsurare a debitului sursă. Citirile introduse rămân; verifică să nu fi mai reglat între timp.","Only the source-flow measurement window restarts. Entered readings are kept; make sure no valve changed meanwhile.")))return;
       starting=true;draft.windowError="";method.disabled=select.disabled=true;showWindow();
       try{
         draft.measurement=await this._hass.callWS({type:"hyundai_controller_thermelyvo/measurement_start",entry_id:entry.entry_id,manifold_id:manifold.id,entity_id:select.value});
-        draft.measurementReceivedAt=Date.now();clearReadings();
+        draft.measurementReceivedAt=Date.now();keepReadings();this.persistJournalDrafts();
       }catch(e){draft.measurement=null;draft.windowError=e.message||"—";}
       finally{starting=false;method.disabled=select.disabled=false;showWindow();}
     };
@@ -474,7 +614,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
     form.append(save,message);
     updateReady=()=>{const complete=this.flowSummary(circuits,draft.flows).complete;const sensor=method.value==="sensor";const sourceValue=this.parseFlowValue(draft.source);const manualOK=active?(sourceValue!==null&&sourceValue>0):draft.source===""||(sourceValue!==null&&sourceValue>=0);const adjustedOK=!adjusting()||(!!draft.previous_id&&circuits.some(c=>draft.adjusted[c.id]));save.disabled=this.journalSaving||starting||!complete||!adjustedOK||(unchanged.required&&!unchanged.checked)||(sensor?(!windowOpen()||elapsed()<20):!manualOK);};
     updateReady();
-    if(draft.editing){const tick=()=>{if(!form.isConnected)return;showWindow();setTimeout(tick,250);};setTimeout(tick,250);}
+    if(draft.editing){const tick=()=>{if(!form.isConnected)return;updateSource();showWindow();setTimeout(tick,1000);};setTimeout(tick,1000);}
     form.addEventListener("submit",async event=>{
       event.preventDefault();
       if(this.journalSaving||!this._hass||save.disabled) return;
@@ -490,6 +630,14 @@ class IrpatEfficiencyPanel extends HTMLElement {
         request.adjusted_circuit_ids=circuits.filter(c=>draft.adjusted[c.id]).map(c=>c.id);
         if(draft.phase==="adjustment"&&!request.adjusted_circuit_ids.length){message.textContent=this.t("Bifează debitmetrul reglat fizic.","Tick the physically adjusted meter.");this.reportActionError(message.textContent,"journal_append");return;}
         if(request.adjusted_circuit_ids.some(id=>!(id in readings))){message.textContent=this.t("Introdu debitul nou al fiecărui circuit reglat.","Enter the new reading for each adjusted loop.");this.reportActionError(message.textContent,"journal_append");return;}
+        const unmarked=circuits.filter(c=>(savedOpen.includes(c.id)!==!!draft.fullyOpen[c.id])&&!draft.adjusted[c.id]);
+        if(unmarked.length){
+          const labels=unmarked.map(c=>"#"+c.position+" "+(entry.topology?.rooms?.find(r=>r.id===c.room_id)?.name||c.name)).join(", ");
+          message.textContent=this.t("Ai schimbat „Deschis complet” la ","You changed \u201cFully open\u201d on ")+labels+
+            this.t(", dar nu ai bifat „Reglat fizic” acolo. Bifează „Reglat fizic” la acele circuite sau revino cu „Deschis complet” cum era. Citirile introduse rămân.",", but did not tick \u201cPhysically adjusted\u201d there. Tick it for those loops or restore \u201cFully open\u201d as it was. Entered readings are kept.");
+          this.persistJournalDrafts();
+          this.reportActionError(message.textContent,"journal_append");return;
+        }
       }
       // The server calculates the manifold total only from complete readings.
       if(draft.sourceMethod==="sensor"){
@@ -501,11 +649,16 @@ class IrpatEfficiencyPanel extends HTMLElement {
       try{
         await this._hass.callWS(request);
         if(active)entry.adjustment_session=null;
-        this.journalDrafts.delete(key);
+        this.forgetJournalDraft(key);
       }catch(error){
-        draft.message=error?.code==="invalid_observation"&&String(error.message).includes("source_flow")?
-          this.t("Senzorul de debit este indisponibil, prea vechi sau incompatibil. Verifică-l ori alege introducerea manuală.","Flow sensor is unavailable, stale or incompatible. Review it or choose manual entry."):
-          this.t("Salvarea nu a fost confirmată. Verifică jurnalul înainte de a reîncerca.","Save not confirmed. Check journal before retrying.");
+        const rawError=String(error?.message||"");
+        draft.message=rawError.startsWith("mark_directly_adjusted_valves")?
+          this.t("Ai schimbat „Deschis complet” la ","You changed \u201cFully open\u201d on ")+(rawError.split(":").slice(1).join(":")||"")+
+            this.t(", dar nu ai bifat „Reglat fizic” acolo. Bifează-l la acele circuite sau revino cu „Deschis complet” cum era, apoi salvează din nou. Citirile rămân introduse.",", but did not tick \u201cPhysically adjusted\u201d there. Tick it for those loops or restore \u201cFully open\u201d as it was, then save again. Readings stay entered."):
+          error?.code==="invalid_observation"&&rawError.includes("source_flow")?
+          this.t("Debitul sursă nu poate fi dovedit acum (entitate indisponibilă sau comunicație oprită). Citirile rămân introduse: verifică senzorul sau alege introducerea manuală a debitului total, apoi salvează din nou.","The source flow cannot be proven right now (entity unavailable or communication down). Readings stay entered: check the sensor or choose manual entry of the total flow, then save again."):
+          this.t("Salvarea nu a fost confirmată. Verifică jurnalul înainte de a reîncerca. Citirile rămân introduse.","Save not confirmed. Check journal before retrying. Readings stay entered.");
+        this.persistJournalDrafts();
         message.textContent=draft.message;
         return;
       }finally{this.journalSaving=false;updateReady();}
@@ -523,7 +676,9 @@ class IrpatEfficiencyPanel extends HTMLElement {
       for(const [id,c] of Object.entries(record.flow_changes||{})){
         const diff=c.difference_lmin;
         const kind=c.direct_adjustment===true?this.t("Reglat fizic","Physically adjusted"):c.direct_adjustment===false?this.t("Nereglat direct","Not directly adjusted"):this.t("Reglaj necunoscut","Adjustment unknown");
-        row.append(this.node("small",(labels.get(id)||id)+" · "+kind+" · "+c.before_lmin.toFixed(2)+" → "+c.after_lmin.toFixed(2)+" l/min ("+(diff>=0?"+":"")+diff.toFixed(2)+")"));
+        const rec=record.recommended_directions?.[id];
+        const recText=rec?this.recommendationLabel({direction:rec.direction,candidate:rec.candidate_direction,confidence:rec.confidence,directionLimit:rec.direction_limit,frozen:true}):null;
+        row.append(this.node("small",(labels.get(id)||id)+" · "+kind+" · "+c.before_lmin.toFixed(2)+" → "+c.after_lmin.toFixed(2)+" l/min ("+(diff>=0?"+":"")+diff.toFixed(2)+")"+(recText?" · "+recText:"")));
       }
       row.append(this.node("small",this.t("Total distribuitor: ","Manifold total: ")+(record.manifold_total_lmin==null?"—":record.manifold_total_lmin.toFixed(2)+" l/min")));
       row.append(this.node("small",this.t("Debit sursă: ","Source flow: ")+(record.source_total_m3h==null?"—":record.source_total_m3h.toFixed(2)+" m³/h")));
@@ -3769,12 +3924,14 @@ class IrpatEfficiencyPanel extends HTMLElement {
           const manualComplete=circuits.length>0&&manualValues.length===circuits.length;
           const live=this.liveManifoldTotal(entry,manifold);
           const liveLmin=live?live.m3h*1000/60:null;
-          if(live)section.append(this.node("p",
+          if(live){const liveTotal=this.node("p",
             (live.cumulative?this.t("Debit total live folosit (cumulat pompă + centrală): ","Live total flow used (heat-pump pump + boiler combined): "):
               this.t("Debit sursă live folosit pentru plutitoare: ","Live source flow used for the floats: "))+
             live.m3h.toFixed(2)+" m³/h ("+liveLmin.toFixed(1)+" l/min)"+
             (live.cumulative?"":this.t(" · totalul cumulat AHS nu e confirmat separat de backend"," · the combined AHS total is not confirmed separately by the backend"))+
-            (manualComplete?"":this.t(" · citiri manuale incomplete, ponderi parțiale"," · manual readings incomplete, partial shares")),"live-total"));
+            (manualComplete?"":this.t(" · citiri manuale incomplete, ponderi parțiale"," · manual readings incomplete, partial shares")),"live-total");
+            liveTotal.dataset.liveEntry=entry.entry_id;liveTotal.dataset.liveManifold=manifold.id;liveTotal.dataset.liveTotal="";
+            section.append(liveTotal);}
           else section.append(this.node("p",this.t("Debit total live indisponibil · plutitoarele arată ultima citire manuală.","Live total flow unavailable · floats show the latest manual reading."),"muted"));
           const trialForms=[];
           for (const circuit of circuits) {
@@ -3786,6 +3943,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
             // so floats rise and fall with the modulating pump. Without a
             // live total the float stays at the manual reading. Scale 0–6.
             const estimated=reading.value!==null&&live&&manualSum>0?reading.value/manualSum*liveLmin:null;
+            if(reading.value!==null&&manualSum>0){loop.dataset.liveEntry=entry.entry_id;loop.dataset.liveManifold=manifold.id;loop.dataset.liveShare=String(reading.value/manualSum);}
             const shown=estimated??reading.value;
             if(shown!==null){
               const float=this.node("div",undefined,"meter-float");
@@ -3797,7 +3955,7 @@ class IrpatEfficiencyPanel extends HTMLElement {
               this.t("Debit manual înregistrat","Recorded manual flow");
             meter.setAttribute("aria-label",recorded);
             loop.append(label,meter,this.node("div",undefined,"supply"),this.node("div",undefined,"pipe"),this.node("div",undefined,"return"),this.node("div",circuit.name,"label"),this.node("small",rooms.get(circuit.room_id)?.name||this.t("Neasociat","Unassigned"),"muted"),this.node("div",reading.value===null?"— l/min":reading.value.toFixed(2)+" l/min","muted"));
-            if(estimated!==null)loop.append(this.node("small","≈ "+estimated.toFixed(2)+this.t(" l/min acum (estimat)"," l/min now (estimated)"),"muted"));
+            if(estimated!==null){const estimatedLabel=this.node("small","≈ "+estimated.toFixed(2)+this.t(" l/min acum (estimat)"," l/min now (estimated)"),"muted");estimatedLabel.dataset.liveEstimated="";loop.append(estimatedLabel);}
             loop.append(this.node("small",reading.timestamp?new Date(reading.timestamp).toLocaleString():"","muted"));
             if(entry.valve_positions?.[circuit.id]?.fully_open===true)loop.append(this.node("small",this.t("Poziție: deschis complet","Position: fully open"),"muted"));
             const advice=this.loopAdvice(entry,manifold,circuit);

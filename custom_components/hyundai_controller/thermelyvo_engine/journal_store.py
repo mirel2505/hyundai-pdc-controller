@@ -208,6 +208,27 @@ class HydraulicJournal:
             snapshot["context"] = deepcopy(context or {})
             if session:
                 snapshot["context"]["adjustment_session"]=deepcopy(session)
+                # Freeze what the algorithm recommended when the session
+                # opened, per circuit, next to what was physically done
+                # (adjusted_circuit_ids / flow_changes). The journal then
+                # shows recommendation vs action without relying on the
+                # user's memory or notes.
+                recommended={}
+                for room_id,row in (session.get("advice") or {}).get("rooms",{}).items():
+                    if not isinstance(row,dict):
+                        continue
+                    candidate=(row.get("review_candidate") or {}).get("direction")
+                    for circuit in row.get("circuits") or []:
+                        if circuit.get("manifold_id") not in (None,manifold_id):
+                            continue
+                        recommended[circuit["id"]]={
+                            "room_id":room_id,
+                            "direction":row.get("direction"),
+                            "candidate_direction":candidate,
+                            "confidence":row.get("confidence"),
+                            "direction_limit":circuit.get("direction_limit")}
+                if recommended:
+                    snapshot["recommended_directions"]=recommended
                 if sum(snapshot["flows_lmin"].values())<=0:
                     raise ValueError("positive_manifold_total_required")
             from .valve_limits import update_positions, full_ids
@@ -217,8 +238,20 @@ class HydraulicJournal:
                 if not hub_workflow or snapshot["phase"] not in ("before","adjustment","after"):
                     raise ValueError("valve_position_requires_adjustment")
                 positions=update_positions(topology,manifold_id,positions,fully_open_ids)
-                if snapshot["phase"]!="before" and not (old ^ set(fully_open_ids)) <= set(snapshot["adjusted_circuit_ids"]):
-                    raise ValueError("mark_directly_adjusted_valves")
+                unmarked=(old ^ set(fully_open_ids)) - set(snapshot["adjusted_circuit_ids"])
+                if snapshot["phase"]!="before" and unmarked:
+                    # Name the exact circuits: a generic validation error
+                    # leaves the user guessing which tick is missing
+                    # while the entered readings wait unsaved.
+                    rooms={r["id"]:r.get("name") for r in topology.get("rooms",[])}
+                    labels=[]
+                    for circuit in topology.get("circuits",[]):
+                        if circuit["id"] in unmarked:
+                            room=rooms.get(circuit.get("room_id"))
+                            labels.append("#"+str(circuit.get("position"))
+                                          +(" "+room if room else ""))
+                    raise ValueError("mark_directly_adjusted_valves:"
+                                     +", ".join(sorted(labels)))
             elif snapshot["phase"] in ("adjustment","after"):
                 # Legacy clients cannot establish the new end stop of a moved valve.
                 moved=set(snapshot["adjusted_circuit_ids"]) or circuit_ids(topology,manifold_id)

@@ -367,14 +367,18 @@ async def ws_journal_append(hass, connection, msg):
         if source_entity is not None:
             if source_total is not None or not source_entity.startswith("sensor."):
                 raise ValueError("invalid_source_flow")
-            sample = read_telemetry(hass, {"telemetry": [{
-                "group": "sources", "owner_id": "journal", "role": "flow",
-                "entity_id": source_entity}]})[0]
-            if sample["status"] != "reported" or sample["value"] is None:
+            # Fresh re-read at the moment of saving. An unchanged
+            # Modbus flow value is still current while the entity is
+            # available and communication is proven; only a dead link
+            # or an unavailable entity blocks the save.
+            sample = hydraulic_runtime.flow_sample(hass, source_entity, topology)
+            if sample["value"] is None:
                 raise ValueError("unavailable_source_flow")
             source_total = sample["value"]
             context["source_flow"] = {"method": "sensor", "entity_id": source_entity,
-                "value_m3h": source_total, "reported_at": sample["timestamp"]}
+                "value_m3h": source_total, "reported_at": sample["timestamp"],
+                "report_age_seconds": sample["age_seconds"],
+                "freshness_basis": sample["basis"]}
             if msg["hub_workflow"]:
                 window,signature=hydraulic_runtime.finish_window(hass,journal,topology,msg["manifold_id"],source_entity,msg.get("measurement_token"))
                 source_total=window["median_m3h"]
