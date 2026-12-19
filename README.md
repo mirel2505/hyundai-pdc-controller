@@ -144,7 +144,7 @@ Equipment-specific controls require supported Hyundai/3DStar and Ariston entitie
 Capturi generate automat în Chromium din interfața reală, cu date demonstrative; nu sunt imagini din locuința unui utilizator. / Real Chromium UI test captures with synthetic data; not a user's private installation.
 
 <!-- SCREENSHOT_GALLERY_START -->
-**Capturi din / Captured from v0.7.27** · [Release](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.7.27)
+**Capturi din / Captured from v0.7.33** · [Release](https://github.com/mirel2505/hyundai-pdc-controller/releases/tag/v0.7.33)
 
 <table>
 <tr><th>Surse de căldură / Heating sources</th><th>Setări / Settings</th></tr>
