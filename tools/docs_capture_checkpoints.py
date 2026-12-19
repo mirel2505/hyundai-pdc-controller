@@ -10,7 +10,7 @@ checkpoints={
         '    await flow.screenshot({path:"termic-hub-adjustment-session.png",animations:"disabled"});',
     '    await readings.nth(1).fill("0.8");':
         '    await flow.screenshot({path:"termic-hub-final-readings.png",animations:"disabled"});',
-    '    await gate.getByText(/Avertisment, analiza continuă/).waitFor();':
+    '    await gate.getByText(/nu blochează recomandările/).waitFor();':
         '    await gate.screenshot({path:"termic-hub-sensor-warnings.png",animations:"disabled"});',
     '    assert.equal(await advice.filter({hasText:"Citire confirmată de tine"}).count(),1);':
         '    await child.locator(".loops").screenshot({path:"termic-hub-circuit-advice.png",animations:"disabled"});',
